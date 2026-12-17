@@ -287,7 +287,7 @@ fn gloss_above(lines: &[String], claim: usize) -> String {
 /// coverage figure the staging turns on is the same fact counted.
 ///
 /// TODO ´todo:code:the-record-fixes-that-an-unclaimed´: the record fixes that an unclaimed cell carries a placeholder, but no
-/// record fixes which character it is. (´[TOOLS-rule:lintcontracts:projections]´) marks an absent entry of its
+/// record fixes which character it is. (´rule:lintcontracts:projections´) marks an absent entry of its
 /// own class column with an em dash, which is a precedent rather than a rule
 /// reaching this table; promoting it to one is a record edit, not a code edit.
 ///

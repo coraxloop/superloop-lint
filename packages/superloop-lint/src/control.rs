@@ -6,7 +6,7 @@
 //!
 //! The three are modes of one command rather than three subcommands because they
 //! are three readings of one relation — what the tree holds against what the
-//! lists declare (´[TOOLS-rule:lintcontracts:maintenance]´). Bare verification is the
+//! lists declare (´rule:lintcontracts:maintenance´). Bare verification is the
 //! fourth reading and the default.
 //!
 //! *Audit* is read-only and formally selective: it takes a request naming the
@@ -17,7 +17,7 @@
 //! which is why it reads the list file permissively: a defect the ordinary
 //! loader refuses is a defect audit must be able to report.
 //!
-//! *Append* is the one growth door (´[TOOLS-rule:lintcontracts:burn-families]´).
+//! *Append* is the one growth door (´rule:lintcontracts:burn-families´).
 //! It re-reads the tree, and accepts a row only when that row names growth the
 //! tree currently holds and its ceiling equals exactly that current observation,
 //! so an append records a debt the tree already carries and cannot pre-authorize
@@ -32,13 +32,13 @@
 //!
 //! Request bytes are caller data rather than a delegated path: the command-line
 //! entrypoint reads them from standard input, and the library surface accepts the
-//! bytes directly (´[TOOLS-rule:lintcontracts:maintenance]´).
+//! bytes directly (´rule:lintcontracts:maintenance´).
 //!
 //! The response file and the stdout object are the same bytes, made durable as a
-//! file and then copied to stdout (´[TOOLS-rule:lintcontracts:maintenance]´).
+//! file and then copied to stdout (´rule:lintcontracts:maintenance´).
 //! The durable file is a direct child of the corpus root, selected through a
 //! lexical guard that never probes the response path
-//! (´[TOOLS-rule:lintcontracts:maintenance]´). The pair is the whole provenance the
+//! (´rule:lintcontracts:maintenance´). The pair is the whole provenance the
 //! corpus gets, since a direct hand edit leaves none.
 //!
 //! # Test index
@@ -110,7 +110,7 @@ impl Operation {
 /// The linter validates that all three strings are nonempty and preserves them
 /// byte for byte in the response. It neither decides that the named person may
 /// rule nor resolves the ruling reference, and no reader should read the receipt
-/// as authentication (´[TOOLS-rule:lintcontracts:burn-families]´).
+/// as authentication (´rule:lintcontracts:burn-families´).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Authority {
@@ -923,7 +923,7 @@ fn held_prefix(text: &str) -> Result<&str, String> {
 /// component were a policy name. And owner containment is asked only of a policy
 /// that divides the owner partition, because a census declared over the corpus
 /// root reaches every share at once and its rows stand at the activating owner
-/// wherever their files are (´[TOOLS-rule:lintcontracts:ownership]´).
+/// wherever their files are (´rule:lintcontracts:ownership´).
 trait ListContext {
     fn surface(&self) -> &SurfaceAst;
     fn deferred_policies(&self) -> &[crate::snapshot::DeferredPolicy];
@@ -1735,7 +1735,7 @@ fn audit(
 /// a defect anywhere in the file puts every row in the file at risk, and the pair
 /// being appended to is no safer for being clean itself. What the caller is owed
 /// is the list of rows a write would have dropped, so the refusal names them
-/// (´[TOOLS-rule:lintcontracts:burn-families]´).
+/// (´rule:lintcontracts:burn-families´).
 fn truncation_refusals(declared: &Declared, target: &Target) -> Vec<AppendRefusal> {
     if declared.dropped.is_empty() {
         return Vec::new();
@@ -2100,14 +2100,14 @@ fn lower_rows(rows: &mut Rows, observed: &BTreeMap<Identity, u64>) {
 ///
 /// A maintenance run may not overwrite the thing it is reporting on, so the
 /// response may name neither a declared configuration file nor a generated
-/// register (´[TOOLS-rule:lintcontracts:maintenance]´).
+/// register (´rule:lintcontracts:maintenance´).
 fn is_protected(root: &Path, output: &Path) -> bool {
     let output = normalize_lexically(output);
 
     // The declared surface is a directory rather than a filename list, so what is
     // protected is lexical membership of it. A parameter document that arrived
     // without this function being told about it is exactly the file a maintenance
-    // run must not land on (´[TOOLS-rule:lintcontracts:snapshot]´). Resolving the two
+    // run must not land on (´rule:lintcontracts:snapshot´). Resolving the two
     // paths lexically keeps an arbitrary response path from becoming a metadata
     // probe while still collapsing the relative components that could disguise a
     // declaration as an unrelated destination.
@@ -2327,7 +2327,7 @@ fn maintain_loaded(
     // an audit can answer them over exactly the configuration it reads
     // permissively. An audit reports them; an append refuses, because every
     // writing mode refuses to mutate under a snapshot that disagrees with the
-    // tree (´[TOOLS-rule:lintcontracts:verdicts]´). Header failures are
+    // tree (´rule:lintcontracts:verdicts´). Header failures are
     // the observation these modes compare and record, not configuration
     // disagreement, so they reach the target comparison instead of also making
     // the audit incoherent or blocking the append growth door.

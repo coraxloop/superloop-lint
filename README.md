@@ -7,3 +7,5 @@ This is the `superloop-lint` repository at <https://github.com/coraxloop/superlo
 Run `ci/gate.sh` from the repository root. Release qualification also compares predecessor behaviour and verifies the tools pack's cut, replay and archive acceptance.
 
 See `EXTRACTION.md` for source provenance and transformations.
+
+The linter's contracts and conformance documents are in `docs/spec/` under their original labels. The shared machine-output contract remains in the tools repository.

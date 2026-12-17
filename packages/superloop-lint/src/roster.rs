@@ -47,7 +47,7 @@
 //! distinct defects that happen to concern one file — a collision and a missing
 //! registration reported against the same package would become one tolerated row
 //! — so the identity is a digest of the defect's own fields
-//! (´[TOOLS-rule:lintcontracts:burn-families]´).
+//! (´rule:lintcontracts:burn-families´).
 //!
 //! # Test index
 //!

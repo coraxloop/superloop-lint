@@ -485,7 +485,7 @@ fn plan(asset: &CoveredAsset) -> Result<Option<(Repair, LineEdit)>, String> {
     // a break driven between them writes a comment the check refuses. The
     // judgment of what a claim line is comes from the standard-place
     // predicate in the profile module rather than a copy made here
-    // (´[TOOLS-rule:lintcontracts:burn-families]´).
+    // (´rule:lintcontracts:burn-families´).
     let separator_needed = |above: &str| !above.trim().is_empty() && !line_holds_claim(above);
     let separator_above_last = |lines: &[String]| {
         lines

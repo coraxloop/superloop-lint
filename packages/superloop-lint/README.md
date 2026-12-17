@@ -2,6 +2,8 @@
 
 The estate's label-calculus linter for repository prose and source code.
 
+Its contracts and conformance documents are in this repository's `docs/spec/` directory under their original labels. The shared machine-output specification remains in the tools repository.
+
 Every result and stderr record names the running build in `identity`, including informational results and refusals before a normal report exists. Both `--version` and `-V` emit one JSON version record on stderr with a readable message and the same identity. The artifact measurement comes from the running image, not a neighbouring build record; execute-only installs retain their commands and report a null digest with reason `unreadable`. Platforms without a running-image handle report `no-running-image-handle`. Unverified source provenance is explicitly unknown. The public envelope is defined in the tools repository’s ``docs/spec/output.md``; adding identity changes neither clean calculations nor exit statuses.
 
 When Python source is read, `runtime.python` names the implementation and version reported by the reader process, without a path. This is observed evidence separate from the build identity. An invocation that observes different readers refuses rather than attributing both to one interpreter; it publishes no result or success stamp. Non-Python operations need no interpreter and carry no runtime member. Build reports retain runtime evidence and remain byte-stable for equal input, build and runtime.

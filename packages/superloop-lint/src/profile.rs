@@ -423,7 +423,7 @@ pub fn is_sole_attestation(line: &str) -> bool {
 /// Whether a documentation line's sole occurrence is claim-kind, either form.
 ///
 /// The standard place owns this shared judgment so readers and writers cannot
-/// drift in their treatment of claim lines (´[TOOLS-rule:lintcontracts:burn-families]´).
+/// drift in their treatment of claim lines (´rule:lintcontracts:burn-families´).
 #[must_use]
 pub fn line_holds_claim(line: &str) -> bool {
     let spans = code_spans(line);
