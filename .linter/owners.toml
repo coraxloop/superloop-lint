@@ -1,0 +1,29 @@
+namespace = "org.superloop-lint.linter.owners"
+version = [1, 0, 0]
+root_owner = "SUPERLOOPLINT"
+owners = ["SUPERLOOPLINT", "TOOLS", "ORCHESTRATION", "SUPERLOOPBYTEMATCH"]
+partitions = [{ name = "all", owner = "SUPERLOOPLINT", pattern = '*VCHAR' }]
+
+[[imports]]
+owner = "TOOLS"
+registry = ".linter/imports/tools.toml"
+
+[[imports]]
+owner = "ORCHESTRATION"
+registry = ".linter/imports/orchestration.toml"
+
+[[imports]]
+owner = "SUPERLOOPBYTEMATCH"
+registry = ".linter/imports/byte-match.toml"
+
+[[may_cite]]
+owner = "SUPERLOOPLINT"
+target = "TOOLS"
+
+[[may_cite]]
+owner = "SUPERLOOPLINT"
+target = "ORCHESTRATION"
+
+[[may_cite]]
+owner = "SUPERLOOPLINT"
+target = "SUPERLOOPBYTEMATCH"

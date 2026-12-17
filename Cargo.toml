@@ -1,0 +1,73 @@
+[workspace]
+members = ["packages/superloop-lint", "packages/pulldown-cmark-to-cmark", "packages/superloop-publication-profile"]
+resolver = "3"
+
+[workspace.package]
+version = "0.23.0"
+edition = "2024"
+rust-version = "1.90"
+license = "GPL-3.0-or-later"
+publish = false
+authors = ["Orchestration helpers authors"]
+repository = "https://github.com/coraxloop/superloop-lint"
+
+[workspace.dependencies]
+superloop-byte-match = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "8860cf0f7ade010b190e503c39cd76448f5ea1be" }
+superloop-file-publication = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "8860cf0f7ade010b190e503c39cd76448f5ea1be" }
+superloop-machine-output = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "8860cf0f7ade010b190e503c39cd76448f5ea1be" }
+superloop-publication-selection = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "8860cf0f7ade010b190e503c39cd76448f5ea1be" }
+superloop-test-support = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "8860cf0f7ade010b190e503c39cd76448f5ea1be" }
+superloop-source-identity = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "8860cf0f7ade010b190e503c39cd76448f5ea1be" }
+superloop-publication-profile = { path = "packages/superloop-publication-profile" }
+pulldown-cmark-to-cmark = { path = "packages/pulldown-cmark-to-cmark" }
+clap = { version = "4", features = ["derive"] }
+petgraph = { version = "0.8", features = ["serde-1"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.11"
+syn = { version = "3", features = ["extra-traits", "full", "parsing", "printing", "proc-macro"] }
+tempfile = "3"
+toml = "1"
+tracing = "0.1"
+thiserror = "2"
+unicase = "2.6"
+nix = { version = "0.32", features = ["process", "signal", "fs", "term", "dir", "user", "mount", "time", "resource"] }
+
+[workspace.lints.rust]
+deprecated_safe = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+let_underscore = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+rust_2018_compatibility = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+rust_2021_compatibility = { level = "deny", priority = -1 }
+rust_2024_compatibility = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused = { level = "deny", priority = -2 }
+warnings = { level = "deny", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+complexity = { level = "deny", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+exit = { level = "deny", priority = 0 }
+nursery = { level = "warn", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+perf = { level = "deny", priority = -1 }
+print_stderr = { level = "deny", priority = 0 }
+print_stdout = { level = "deny", priority = 0 }
+style = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+
+[profile.gate]
+inherits = "dev"
+opt-level = 1
+debug = 0
+debug-assertions = true
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

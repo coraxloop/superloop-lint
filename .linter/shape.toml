@@ -1,0 +1,4 @@
+namespace = "org.superloop-lint.linter.shape"
+version = [1, 0, 0]
+universe = "git-tracked"
+ignore = []
