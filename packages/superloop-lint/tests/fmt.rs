@@ -16,6 +16,7 @@
 //! | [`traversal_failure_aborts_before_any_file_is_formatted`] | fmt | An unreadable directory aborts discovery before either formatter mode enters its per-file loop, so even an earlier reflowable file remains unchanged and no report is emitted. On uid 0 the test returns early because mode bits cannot make the directory unreadable. |
 //! | [`leaves_block_quotes_byte_identical_in_check_and_write_modes`] | fmt | Formatter check mode reports no changes or rejections for ordinary, multi-paragraph, and list-item block quotes, and write mode leaves the fixture byte-identical. |
 //! | [`leaves_reference_links_and_loose_lists_byte_identical_in_check_and_write_modes`] | fmt | Formatter check mode reports no changes or rejections for shortcut, collapsed, full-reference and image references beside loose, nested and quoted lists, and write mode leaves the fixture byte-identical. |
+//! | [`reflowing_one_list_item_keeps_accepted_neighbors_unchanged`] | fmt | Reflowing one item leaves accepted neighboring items byte-identical and a second write changes nothing. |
 //! | [`write_mode_records_a_rejection_and_formats_the_remaining_file`] | fmt | Formatter write mode records a guard rejection for one file of a directory, formats the other, and reports both in one object with the findings status, so one unsafe source no longer costs the tree its formatting. |
 
 use std::fs;
@@ -849,6 +850,61 @@ fn leaves_reference_links_and_loose_lists_byte_identical_in_check_and_write_mode
 
     assert_eq!(write_output.status.code(), Some(0));
     assert_eq!(fs::read_to_string(&path).expect("read fixture"), before);
+}
+
+/// Reflowing one list item changes only that item; accepted neighboring items
+/// keep their bytes, and a second write changes nothing.
+///
+/// # Panics
+/// Panics only if fixture IO fails or the formatter violates this criterion.
+///
+/// ´test:integration:reflowing-one-list-item-keeps-accepted-neighbors-unchanged´
+#[test]
+fn reflowing_one_list_item_keeps_accepted_neighbors_unchanged() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let path = root.path().join("list.md");
+    let accepted = concat!(
+        "- Budget is ~600-line today.\n",
+        "- Review takes ~30 minutes.\n",
+        "- Use A&B, x|y, and a stray [ bracket.\n",
+        "- Finish the report.\n",
+    );
+    let before = concat!(
+        "- Budget is ~600-line today.\n",
+        "- Review takes ~30 minutes.\n",
+        "- Use A&B, x|y, and a stray [ bracket.\n",
+        "- Finish the report.\n  Add its appendix.\n",
+    );
+    let expected = concat!(
+        "- Budget is ~600-line today.\n",
+        "- Review takes ~30 minutes.\n",
+        "- Use A&B, x|y, and a stray [ bracket.\n",
+        "- Finish the report. Add its appendix.\n",
+    );
+    fs::write(&path, accepted).expect("write accepted list");
+    let run = |check: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+        command.arg("fmt");
+        if check {
+            command.arg("--check");
+        }
+        command.arg(&path).output().expect("run formatter")
+    };
+    assert_eq!(run(true).status.code(), Some(0));
+    fs::write(&path, before).expect("insert continuation");
+    assert_eq!(run(true).status.code(), Some(3));
+    assert_eq!(fs::read_to_string(&path).expect("read after check"), before);
+    assert_eq!(run(false).status.code(), Some(0));
+    assert_eq!(
+        fs::read_to_string(&path).expect("read after write"),
+        expected
+    );
+    assert_eq!(run(true).status.code(), Some(0));
+    assert_eq!(run(false).status.code(), Some(0));
+    assert_eq!(
+        fs::read_to_string(&path).expect("read after second write"),
+        expected
+    );
 }
 
 /// Formatter write mode records a guard rejection for one file of a directory, formats the other, and reports both in one object with the findings status, so one unsafe source no longer costs the tree its formatting.

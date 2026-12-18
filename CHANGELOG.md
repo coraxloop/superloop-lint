@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1
+
+- Markdown formatting preserves accepted inline spelling in list items beside an item that needs reflow, including bare tildes.
+
 ## 0.24.0
 
 - Opt-in `labels.data-citations` checks declared TOML values and includes resolved sites in citation-sites export, public-cut input, and reverse lookup without minting graph edges.

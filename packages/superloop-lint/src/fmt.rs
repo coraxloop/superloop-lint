@@ -373,7 +373,16 @@ fn serialize_events(
         .process_with_source_range(
             events
                 .iter()
-                .map(|(event, range)| (event, Some(range.clone()))),
+                .map(|(event, range)| {
+                    // Reflowed soft breaks are synthetic text. Their original
+                    // newline cannot be reused as the spelling of a space.
+                    let source_range = if matches!(event, Event::Text(_)) && range.is_empty() {
+                        None
+                    } else {
+                        Some(range.clone())
+                    };
+                    (event, source_range)
+                }),
             source,
             &mut rendered,
         )
@@ -712,12 +721,12 @@ fn reflow_soft_breaks<'a>(
             _ => {}
         }
 
-        let event = if matches!(&event, Event::SoftBreak) && heading_depth == 0 && table_depth == 0
-        {
-            Event::Text(" ".into())
-        } else {
-            event
-        };
+        let (event, range) =
+            if matches!(&event, Event::SoftBreak) && heading_depth == 0 && table_depth == 0 {
+                (Event::Text(" ".into()), range.start..range.start)
+            } else {
+                (event, range)
+            };
 
         match &event {
             Event::End(TagEnd::Heading(_)) => heading_depth = heading_depth.saturating_sub(1),
