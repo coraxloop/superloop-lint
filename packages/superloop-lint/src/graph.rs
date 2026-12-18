@@ -117,8 +117,8 @@ pub struct MintSite {
 pub struct CitationSite {
     /// The owner the citing environment belongs to.
     pub owner: String,
-    /// The environment the citation stands in.
-    pub from: Label,
+    /// The containing mint, or `None` for a TOML citation with no source mint.
+    pub from: Option<Label>,
     /// Whether the citation crossed an ownership boundary.
     pub imported: bool,
     /// Where the citation stands.
@@ -159,7 +159,7 @@ pub struct Reverse {
     pub label: String,
     /// Every mint of that label, one per owner that mints it.
     pub mints: Vec<MintSite>,
-    /// Every resolved citation reaching those mints.
+    /// Graph citers of those mints plus resolved TOML sites, which have no graph edge.
     pub citers: Vec<CitationSite>,
 }
 
@@ -246,7 +246,7 @@ pub fn summarise(analysis: &Analysis, label: Option<&Label>, hubs: usize) -> Gra
         hubs: ranked,
         by_owner,
         by_area,
-        reverse: label.map(|label| reverse_lookup(graph, &sites, label)),
+        reverse: label.map(|label| reverse_lookup(analysis, &sites, label)),
     }
 }
 
@@ -283,7 +283,8 @@ fn mint_sites(graph: &ReferenceGraph) -> Vec<MintSite> {
 /// A label may be minted once per owner, so the lookup is over a set of mints
 /// rather than a single one; reporting them together is what lets a reader see
 /// that two owners mint the name before concluding anything about who cites it.
-fn reverse_lookup(graph: &ReferenceGraph, sites: &[MintSite], label: &Label) -> Reverse {
+fn reverse_lookup(analysis: &Analysis, sites: &[MintSite], label: &Label) -> Reverse {
+    let graph = analysis.graph();
     let mut mints = Vec::new();
     let mut citers = Vec::new();
 
@@ -299,11 +300,28 @@ fn reverse_lookup(graph: &ReferenceGraph, sites: &[MintSite], label: &Label) -> 
 
             citers.push(CitationSite {
                 owner: from.owner.as_str().to_owned(),
-                from: from.label.clone(),
+                from: Some(from.label.clone()),
                 imported: matches!(edge.weight().form, Form::ImportedCitation { .. }),
                 location: edge.weight().location.clone(),
             });
         }
+    }
+
+    for resolved in analysis.resolutions() {
+        if &resolved.target.label != label || !resolved.location.is_data() {
+            continue;
+        }
+        let owner = resolved
+            .location
+            .data_owner()
+            .unwrap_or_default()
+            .to_owned();
+        citers.push(CitationSite {
+            imported: owner != resolved.target.owner.as_str(),
+            owner,
+            from: None,
+            location: resolved.location.clone(),
+        });
     }
 
     citers.sort_by(|left, right| left.location.cmp(&right.location));

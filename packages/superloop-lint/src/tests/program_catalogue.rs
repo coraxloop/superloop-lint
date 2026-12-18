@@ -20,7 +20,7 @@ use crate::declaration::SetKind;
 use crate::snapshot::{POLICIES_FILE, Pair, Refusal};
 
 /// The declared set kinds the running binary adopts.
-const ADOPTED: [&str; 7] = [
+const ADOPTED: [&str; 8] = [
     "numbered-marks",
     "prefix-numbers",
     "literals",
@@ -28,6 +28,7 @@ const ADOPTED: [&str; 7] = [
     "copyright",
     "name-key",
     "name-prefix-ignore",
+    "toml-citation",
 ];
 
 /// Unification keeps the live policy catalogue's established order exactly,
@@ -50,6 +51,7 @@ fn the_programme_catalogue_keeps_policy_order() {
             "labels.citations-imported-resolve",
             "labels.citations-import-form",
             "labels.citations-layer-conform",
+            "labels.data-citations",
             "labels.generated-regions-conform",
             "labels.outlines-conform",
             "profile.tests-conform",

@@ -107,6 +107,11 @@ impl Occurrence {
         &self.location
     }
 
+    /// Retain another declaration selecting this data-carrier occurrence.
+    pub fn record_data_entry(&mut self, entry: &str) {
+        self.location.record_data_entry(entry);
+    }
+
     /// Whether this occurrence is a bare one, and so a candidate mint.
     #[must_use]
     pub const fn is_mint(&self) -> bool {

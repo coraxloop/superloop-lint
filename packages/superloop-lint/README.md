@@ -38,6 +38,34 @@ linter coverage --root . | jq .
 linter project --root . --write | jq .
 ```
 
+## Declared TOML citations
+
+Activate `labels.data-citations` for the file's owner and declare selected literal TOML files in `.linter/policy-data-citations.toml`. For example, a deployment edge can carry `endpoint = "PROJECTA::req:site:one"` inside `edges = [{ endpoint = "..." }]`:
+
+Add `{ owner = "PROJECTA", policy = "labels.data-citations" }` to `.linter/policies.toml`. The same owner also activates `labels.citations-local-resolve` and `labels.citations-imported-resolve`; the declared root owner activates `owners.reach-conform`. Keep those policies' own prerequisites active as required by the catalogue. Add this table to `.linter/lists.toml` even when there are no allowances:
+
+```toml
+[PROJECTA."labels.data-citations"]
+allowances = []
+```
+
+Then declare the selected values:
+
+```toml
+namespace = "class.linter.policy.labels.data-citations"
+version = [1, 0, 0]
+
+[set.toml-citation]
+endpoints = { segments = [{ key = "edges" }, { each = true }, { key = "endpoint" }] }
+
+[owners.PROJECTA.toml-citation]
+include = [{ name = "deployment-edges", toml-citation = "endpoints", pattern = '%s"docs/deployment-edges.toml"' }]
+```
+
+Only selected whole string values are citations; surrounding metadata and other TOML strings are untouched. A selected address has the form `OWNER::kind:area:slug` and resolves with prose reach. `key` names a decoded key, `index` selects one zero-based array element, and `each` selects existing array elements. A missing key, empty selection, ignored or absent file, malformed value, and unresolved address receive separate findings. Removing an element from an `each` array leaves no site to check for that deleted element; the declaration does not enforce array membership. Citation-sites export includes resolved TOML sites, while graph edge and orphan counts still measure citations from minted sources. A label cited only from TOML can therefore remain a graph orphan; reverse lookup lists the TOML file and key path with no source mint.
+
+A finding allowance's fingerprint includes the selecting declaration entry. Renaming a row or adding an overlapping row lapses an existing allowance; review the new finding before issuing a replacement allowance.
+
 ## Python test reading · `sec:indexlinter:python-test-reading`
 
 The label graph reads selected Python test files to derive labels and find citations even when their owner activates no test profile. The test profile decides which of those tests are *judged* for inventory conformance; omitting it does not prevent reading. A separate owner partition and `non_participating` also leave the files readable. A global corpus ignore removes a file before partitioning and therefore keeps it out of Python reading, but also removes it from every other check. The corpus may be Git tracked, tracked exclusive or as written; Python selection is applied to its surviving, attributed paths.

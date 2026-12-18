@@ -50,6 +50,9 @@ pub const TEST_MATRICES_POLICY: &str = "projection.test-matrices-current";
 /// The activation the constant pin projection is consulted at.
 pub const CONSTANT_PINS_POLICY: &str = "projection.constant-pins-current";
 
+/// The activation governing selected TOML citation values.
+pub const DATA_CITATIONS_POLICY: &str = "labels.data-citations";
+
 /// Which owners' shares one projection policy reaches.
 ///
 /// Built once per policy per run, and consulted per candidate artifact path.

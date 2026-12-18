@@ -50,6 +50,16 @@ pub struct Location {
     line: usize,
     column: usize,
     offset: usize,
+    data: Option<DataLocation>,
+}
+
+/// Declaration provenance for a selected data value.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct DataLocation {
+    key_path: String,
+    entry: String,
+    owner: String,
+    selecting_entries: Vec<String>,
 }
 
 impl Location {
@@ -82,6 +92,28 @@ impl Location {
             line,
             column,
             offset: clamped,
+            data: None,
+        }
+    }
+
+    /// Attach the selected key and declaration to a data-carrier location.
+    #[must_use]
+    pub fn with_data(mut self, key_path: String, entry: String, owner: String) -> Self {
+        self.data = Some(DataLocation {
+            key_path,
+            selecting_entries: vec![entry.clone()],
+            entry,
+            owner,
+        });
+        self
+    }
+
+    /// Retain another declaration selecting the same physical value.
+    pub fn record_data_entry(&mut self, entry: &str) {
+        if let Some(data) = &mut self.data
+            && !data.selecting_entries.iter().any(|known| known == entry)
+        {
+            data.selecting_entries.push(entry.to_owned());
         }
     }
 
@@ -114,6 +146,29 @@ impl Location {
     pub const fn offset(&self) -> usize {
         self.offset
     }
+
+    /// Whether this location came from a declared data citation.
+    #[must_use]
+    pub const fn is_data(&self) -> bool {
+        self.data.is_some()
+    }
+
+    /// Citing owner of a declared data site, when present.
+    #[must_use]
+    pub fn data_owner(&self) -> Option<&str> {
+        self.data.as_ref().map(|data| data.owner.as_str())
+    }
+
+    fn data_note(&self) -> String {
+        self.data.as_ref().map_or_else(String::new, |data| {
+            format!(
+                " (TOML owner {}, entry {}, key {})",
+                data.owner,
+                data.selecting_entries.join(", "),
+                data.key_path
+            )
+        })
+    }
 }
 
 impl fmt::Display for Location {
@@ -130,11 +185,18 @@ impl fmt::Display for Location {
 
 impl Serialize for Location {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut state = serializer.serialize_struct("Location", 4)?;
+        let mut state =
+            serializer.serialize_struct("Location", if self.data.is_some() { 8 } else { 4 })?;
         state.serialize_field("path", &display_path(&self.path))?;
         state.serialize_field("line", &self.line)?;
         state.serialize_field("column", &self.column)?;
         state.serialize_field("offset", &self.offset)?;
+        if let Some(data) = &self.data {
+            state.serialize_field("key_path", &data.key_path)?;
+            state.serialize_field("entry", &data.entry)?;
+            state.serialize_field("owner", &data.owner)?;
+            state.serialize_field("selecting_entries", &data.selecting_entries)?;
+        }
         state.end()
     }
 }
@@ -244,6 +306,51 @@ impl fmt::Display for StaleTestIndexCause {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum Finding {
+    /// A selected TOML value is not one whole citation string.
+    DataCitationBadValue {
+        value: String,
+        key_path: String,
+        owner: String,
+        entry: String,
+        location: Location,
+    },
+    /// A selected path asks for a key absent from a surviving table.
+    DataCitationMissingKey {
+        key_path: String,
+        owner: String,
+        entry: String,
+        location: Location,
+    },
+    /// A declared selector reached no values.
+    DataCitationEmptySelection {
+        path: String,
+        owner: String,
+        entry: String,
+        location: Location,
+    },
+    /// A declaration named a file outside the materialized universe.
+    DataCitationAbsentFile {
+        path: String,
+        owner: String,
+        entry: String,
+        location: Location,
+    },
+    /// A declaration named a file removed by the ignore union.
+    DataCitationIgnoredFile {
+        path: String,
+        owner: String,
+        entry: String,
+        exclusions: Vec<String>,
+        location: Location,
+    },
+    /// A declaration names a file attributed to another owner.
+    DataCitationOwnerMismatch {
+        path: String,
+        owner: String,
+        actual: Option<String>,
+        entry: String,
+        location: Location,
+    },
     /// The publication declaration does not classify the tracked tree exactly once.
     PublicSet {
         /// The unclassified path, ambiguous path, dead row, or schema defect.
@@ -1442,6 +1549,10 @@ impl Finding {
     /// A duplicate mint reports both locations; the second occurrence is the one
     /// that broke the invariant, so it leads.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the finding taxonomy has one location join"
+    )]
     pub const fn primary_location(&self) -> Option<&Location> {
         match self {
             Self::DuplicateMint { second, .. }
@@ -1449,7 +1560,13 @@ impl Finding {
             | Self::DuplicateClaimMint { second, .. }
             | Self::RepeatedFolderMatrix { second, .. }
             | Self::DoublyClaimedHead { second, .. } => Some(second),
-            Self::PublicSet { location, .. }
+            Self::DataCitationBadValue { location, .. }
+            | Self::DataCitationMissingKey { location, .. }
+            | Self::DataCitationEmptySelection { location, .. }
+            | Self::DataCitationAbsentFile { location, .. }
+            | Self::DataCitationIgnoredFile { location, .. }
+            | Self::DataCitationOwnerMismatch { location, .. }
+            | Self::PublicSet { location, .. }
             | Self::UnfulfilledOutlineEntry { location, .. }
             | Self::UnclaimedHead { location, .. }
             | Self::UnknownOutlineEntry { location, .. }
@@ -1566,8 +1683,18 @@ impl Finding {
 
     /// The stable machine-readable code for this finding, matching the JSON tag.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the finding taxonomy has one code join"
+    )]
     pub const fn code(&self) -> &'static str {
         match self {
+            Self::DataCitationBadValue { .. } => "data_citation_bad_value",
+            Self::DataCitationMissingKey { .. } => "data_citation_missing_key",
+            Self::DataCitationEmptySelection { .. } => "data_citation_empty_selection",
+            Self::DataCitationAbsentFile { .. } => "data_citation_absent_file",
+            Self::DataCitationIgnoredFile { .. } => "data_citation_ignored_file",
+            Self::DataCitationOwnerMismatch { .. } => "data_citation_owner_mismatch",
             Self::PublicSet { .. } => "public_set",
             Self::DuplicateMint { .. } => "duplicate_mint",
             Self::UnwarrantedReservedKind { .. } => "unwarranted_reserved_kind",
@@ -1681,6 +1808,71 @@ impl fmt::Display for Finding {
     )]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DataCitationBadValue {
+                value,
+                key_path,
+                owner,
+                entry,
+                location,
+            } => {
+                if key_path.is_empty() {
+                    write!(formatter, "{location}: {owner}: {entry}: {value}")
+                } else {
+                    write!(
+                        formatter,
+                        "{location}: {owner}: {entry}: {key_path}: selected TOML value is not one citation: {value}"
+                    )
+                }
+            }
+            Self::DataCitationMissingKey {
+                key_path,
+                owner,
+                entry,
+                location,
+            } => write!(
+                formatter,
+                "{location}: {owner}: {entry}: missing selected TOML key {key_path}"
+            ),
+            Self::DataCitationEmptySelection {
+                path,
+                owner,
+                entry,
+                location,
+            } => write!(
+                formatter,
+                "{location}: {owner}: {entry}: selection reaches no values in {path}"
+            ),
+            Self::DataCitationAbsentFile {
+                path,
+                owner,
+                entry,
+                location,
+            } => write!(
+                formatter,
+                "{location}: {owner}: {entry}: selected TOML file {path} is absent"
+            ),
+            Self::DataCitationIgnoredFile {
+                path,
+                owner,
+                entry,
+                exclusions,
+                location,
+            } => write!(
+                formatter,
+                "{location}: {owner}: {entry}: selected TOML file {path} is ignored by {}",
+                exclusions.join(", ")
+            ),
+            Self::DataCitationOwnerMismatch {
+                path,
+                owner,
+                actual,
+                entry,
+                location,
+            } => write!(
+                formatter,
+                "{location}: {owner}: {entry}: selected TOML file {path} belongs to {}",
+                actual.as_deref().unwrap_or("no attributed owner")
+            ),
             Self::PublicSet { detail, .. } => write!(formatter, "public set: {detail}"),
             Self::DuplicateMint {
                 label,
@@ -1726,6 +1918,7 @@ impl fmt::Display for Finding {
                         )?;
                     }
                 }
+                write!(formatter, "{}", location.data_note())?;
                 Ok(())
             }
             Self::UnresolvedCitationWantingImport {
@@ -1733,31 +1926,61 @@ impl fmt::Display for Finding {
                 location,
                 minting_owner,
                 suggestion,
-            } => write!(
-                formatter,
-                "{location}: citation of {label} resolves nowhere in its own owner; \
-                 owner {minting_owner} mints it, so write {suggestion}"
-            ),
+            } => {
+                if location.is_data() {
+                    write!(
+                        formatter,
+                        "{location}: citation of {label} names an owner that does not mint it; \
+                         owner {minting_owner} mints it, so write {suggestion}{}",
+                        location.data_note()
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "{location}: citation of {label} resolves nowhere in its own owner; \
+                         owner {minting_owner} mints it, so write {suggestion}{}",
+                        location.data_note()
+                    )
+                }
+            }
             Self::UnresolvedCitationBlockedImport {
                 label,
                 location,
                 citing_owner,
                 minting_owner,
                 reason,
-            } => write!(
-                formatter,
-                "{location}: citation of {label} resolves nowhere in owner {citing_owner}; \
-                 owner {minting_owner} mints it, but {reason}; use a prose reference, \
-                 a root-owned label, or a declared reach edge where the manifest carries \
-                 the dependency and the citation is admitted by the root-prose policy"
-            ),
+            } => {
+                if location.is_data() {
+                    write!(
+                        formatter,
+                        "{location}: citation of {label} resolves nowhere in owner {citing_owner}; owner {minting_owner} mints it, but {reason}; choose an address admitted by prose reach or update the declared reach edge{}",
+                        location.data_note()
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "{location}: citation of {label} resolves nowhere in owner {citing_owner}; owner {minting_owner} mints it, but {reason}; use a prose reference, a root-owned label, or a declared reach edge where the manifest carries the dependency and the citation is admitted by the root-prose policy"
+                    )
+                }
+            }
             Self::UnregisteredPrefix {
                 prefix,
                 label,
                 location,
             } => write!(
                 formatter,
-                "{location}: imported citation of {label} names unregistered prefix {prefix}"
+                "{location}: {} citation of {label} names unregistered {} {prefix}{}",
+                if location.is_data() {
+                    "TOML"
+                } else {
+                    "imported"
+                },
+                if location.is_data() {
+                    "owner"
+                } else {
+                    "prefix"
+                },
+                location.data_note()
             ),
             Self::UnreachedImport {
                 citing_owner,
@@ -1768,7 +1991,8 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{location}: owner {citing_owner} imports prefix {prefix} of owner {cited_owner}, \
-                 which it does not reach: {absent_edge}"
+                 which it does not reach: {absent_edge}{}",
+                location.data_note()
             ),
             Self::PolicyImport {
                 prefix,
@@ -1777,7 +2001,8 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{location}: repo-wide policy imports prefix {prefix} of package {cited_owner}; \
-                 promote the head instead"
+                 promote the head instead{}",
+                location.data_note()
             ),
             Self::ReachDeclarationDivergence {
                 corpus,

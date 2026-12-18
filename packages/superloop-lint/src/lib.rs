@@ -97,6 +97,7 @@ mod commentary;
 mod constant;
 mod control;
 mod coverage;
+mod data_citation;
 mod declaration;
 mod depend;
 mod engine;

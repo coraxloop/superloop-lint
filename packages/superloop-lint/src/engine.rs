@@ -354,6 +354,9 @@ impl Analysis {
 /// mint standing in code and every citation standing in commentary. A caller
 /// with none passes an empty one, and a carrier of prose alone is then checked
 /// exactly as it was before any profile existed.
+/// This source-level API has no loaded declaration snapshot. Commands with an
+/// `ExecutionPlan` use the public plan-backed entry points such as
+/// `check_with_plan` and `citation_targets`, which supply declared data sites.
 #[must_use]
 pub fn analyze(adoption: &Adoption, sources: &[Source], code: &CodeSurface) -> Analysis {
     analyze_with_policy(adoption, sources, code, None, None)
@@ -361,12 +364,26 @@ pub fn analyze(adoption: &Adoption, sources: &[Source], code: &CodeSurface) -> A
 
 /// Analyze the shared graph while judging heads only in the subscribed shares.
 /// When reach is supplied, import hints obey the same admission rules as imports.
+/// This source-level API has no loaded declaration snapshot; plan-backed callers
+/// use the public plan-backed entry points such as `check_with_plan`.
 pub fn analyze_with_policy<'a>(
     adoption: &'a Adoption,
     sources: &[Source],
     code: &CodeSurface,
     heads: Option<crate::subscribe::Subscription<'a>>,
     reach: Option<(&'a crate::layers::Reach, &'a [crate::snapshot::ReachRow])>,
+) -> Analysis {
+    analyze_with_data_policy(adoption, sources, code, heads, reach, &[])
+}
+
+/// Resolve selected data values in the same pass as prose and code citations.
+pub fn analyze_with_data_policy<'a>(
+    adoption: &'a Adoption,
+    sources: &[Source],
+    code: &CodeSurface,
+    heads: Option<crate::subscribe::Subscription<'a>>,
+    reach: Option<(&'a crate::layers::Reach, &'a [crate::snapshot::ReachRow])>,
+    data: &[crate::data_citation::Site],
 ) -> Analysis {
     let mut engine = Engine::new(adoption);
     engine.head_subscription = heads;
@@ -383,6 +400,7 @@ pub fn analyze_with_policy<'a>(
     );
 
     engine.hold_code_citations(code);
+    engine.hold_data_citations(data);
     crate::observation::within_stage(
         crate::observation::StageId::LabelsResolve,
         crate::observation::Attribution::clear(),
@@ -599,6 +617,17 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn hold_data_citations(&mut self, sites: &[crate::data_citation::Site]) {
+        for site in sites {
+            self.citations.push(HeldCitation {
+                owner: site.owner.clone(),
+                source: site.occurrence.location().path().to_path_buf(),
+                occurrence: site.occurrence.clone(),
+                generated: false,
+            });
+        }
+    }
+
     /// Pass one: complete every owner's minting registry.
     ///
     /// Returns how many sources were scanned: a carried source that participates
@@ -799,6 +828,46 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Prefer a minting owner the citing site may actually reach.
+    fn moved_owner(
+        &self,
+        held: &HeldCitation,
+        excluded: &Owner,
+        label: &Label,
+    ) -> Option<(Owner, Option<&'static str>)> {
+        let candidates = self
+            .registries
+            .iter()
+            .filter(|(owner, registry)| *owner != excluded && registry.contains_key(label))
+            .map(|(owner, _)| {
+                let obstacle = if owner == &held.owner {
+                    None
+                } else {
+                    self.reach.and_then(|(reach, rows)| {
+                        crate::layers::import_obstacle(
+                            reach,
+                            self.adoption,
+                            rows,
+                            &held.owner,
+                            owner,
+                            held.occurrence.syntax(),
+                        )
+                    })
+                };
+                (owner.clone(), obstacle)
+            });
+        let mut blocked = None;
+        for candidate in candidates {
+            if candidate.1.is_none() {
+                return Some(candidate);
+            }
+            if blocked.is_none() {
+                blocked = Some(candidate);
+            }
+        }
+        blocked
+    }
+
     fn resolve_same_owner(&mut self, held: &HeldCitation) {
         let label = held.occurrence.label();
 
@@ -819,11 +888,7 @@ impl<'a> Engine<'a> {
             return;
         }
 
-        let elsewhere = self
-            .registries
-            .iter()
-            .find(|(owner, registry)| **owner != held.owner && registry.contains_key(label))
-            .map(|(owner, _registry)| owner.clone());
+        let elsewhere = self.moved_owner(held, &held.owner, label);
 
         let finding = elsewhere.map_or_else(
             || Finding::UnresolvedCitation {
@@ -832,13 +897,8 @@ impl<'a> Engine<'a> {
                 imported: None,
                 inactive_prose: false,
             },
-            |minting_owner| {
-                if let Some((reach, rows)) = self.reach
-                    && let Some(reason) = crate::layers::import_obstacle(
-                        reach, self.adoption, rows, &held.owner, &minting_owner,
-                        held.occurrence.syntax(),
-                    )
-                {
+            |(minting_owner, obstacle)| {
+                if let Some(reason) = obstacle {
                     return Finding::UnresolvedCitationBlockedImport {
                         label: label.clone(),
                         location: held.occurrence.location().clone(),
@@ -847,10 +907,14 @@ impl<'a> Engine<'a> {
                         reason: reason.to_owned(),
                     };
                 }
-                let suggestion = self.adoption.prefix_of_owner(&minting_owner).map_or_else(
-                    || format!("an imported citation of owner {minting_owner}, which registers no prefix"),
-                    |prefix| render_import(held.occurrence.syntax(), prefix, label),
-                );
+                let suggestion = if held.occurrence.location().is_data() {
+                    format!("{minting_owner}::{label}")
+                } else {
+                    self.adoption.prefix_of_owner(&minting_owner).map_or_else(
+                        || format!("an imported citation of owner {minting_owner}, which registers no prefix"),
+                        |prefix| render_import(held.occurrence.syntax(), prefix, label),
+                    )
+                };
 
                 Finding::UnresolvedCitationWantingImport {
                     label: label.clone(),
@@ -893,6 +957,31 @@ impl<'a> Engine<'a> {
                 label: label.clone(),
                 location,
             });
+        } else if held.occurrence.location().is_data()
+            && let Some((minting_owner, obstacle)) = self.moved_owner(held, &cited, label)
+        {
+            if let Some(reason) = obstacle {
+                self.findings
+                    .push(Finding::UnresolvedCitationBlockedImport {
+                        label: label.clone(),
+                        location,
+                        citing_owner: held.owner.as_str().to_owned(),
+                        minting_owner: minting_owner.as_str().to_owned(),
+                        reason: reason.to_owned(),
+                    });
+            } else {
+                self.findings
+                    .push(Finding::UnresolvedCitationWantingImport {
+                        label: label.clone(),
+                        location,
+                        minting_owner: minting_owner.as_str().to_owned(),
+                        suggestion: if minting_owner == held.owner {
+                            label.to_string()
+                        } else {
+                            format!("{minting_owner}::{label}")
+                        },
+                    });
+            }
         } else {
             self.findings.push(Finding::UnresolvedCitation {
                 label: label.clone(),

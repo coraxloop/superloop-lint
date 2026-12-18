@@ -27,7 +27,7 @@ use crate::constant::{
 };
 use crate::coverage::{DEFAULT_UNCITED, summarise_coverage};
 use crate::depend::{CitedEdge, cited_edges};
-use crate::engine::{Analysis, analyze};
+use crate::engine::Analysis;
 use crate::finding::{Finding, Location, Severity, UngovernedCause};
 use crate::fix::{fix_profile, fix_todos};
 use crate::graph::{dangling, summarise};
@@ -170,7 +170,7 @@ fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
     let code = code.with_legacy(&legacy_sites).with_constants(&constants);
 
     let (sources, carrier_findings) = plan.labels().read(root);
-    let analysis = analyze_for_plan(plan, &sources, &code);
+    let (analysis, data_findings) = analyze_selected(plan, &sources, &code);
 
     let coverage = within_stage(StageId::CoverageEvaluate, Attribution::clear(), |_| {
         summarise_coverage(&analysis, adoption, &claims, claim.covered, DEFAULT_UNCITED).counts()
@@ -217,6 +217,12 @@ fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
             let mut producers = Vec::new();
             extend_findings(&mut before, &mut producers, workspace_findings, None);
             extend_findings(&mut before, &mut producers, carrier_findings, None);
+            extend_findings(
+                &mut before,
+                &mut producers,
+                data_findings,
+                Some(crate::subscribe::DATA_CITATIONS_POLICY),
+            );
             extend_findings(
                 &mut before,
                 &mut producers,
@@ -398,7 +404,7 @@ pub fn harvest_citations_with_plan(plan: &ExecutionPlan) -> Vec<CitedEdge> {
     let root = plan.root();
     let adoption = plan.labels().adoption();
     let (sources, _carrier_findings) = plan.labels().read(root);
-    let analysis = analyze(adoption, &sources, &CodeSurface::default());
+    let (analysis, _) = analyze_selected(plan, &sources, &CodeSurface::default());
 
     cited_edges(adoption, &analysis)
 }
@@ -774,6 +780,9 @@ impl<'a> EmittingPolicy<'a> {
 
     /// The programme that emitted this finding, where exactly one does.
     pub fn of(&mut self, finding: &Finding) -> Option<&'static str> {
+        if finding.primary_location().is_some_and(Location::is_data) {
+            return Some(crate::subscribe::DATA_CITATIONS_POLICY);
+        }
         match finding {
             Finding::NearMiss { .. } | Finding::UnpairedBacktick { .. } => {
                 Some("labels.mints-well-formed")
@@ -981,6 +990,12 @@ fn fingerprint_is_tolerated(
 /// between a path and the section that governs it — and name their owner
 /// outright, which is the same owner the partition attributed the path to.
 pub fn governing_owner<'a>(partition: &'a PartitionPlan, finding: &'a Finding) -> Option<&'a str> {
+    match finding {
+        Finding::DataCitationAbsentFile { owner, .. }
+        | Finding::DataCitationIgnoredFile { owner, .. }
+        | Finding::DataCitationOwnerMismatch { owner, .. } => return Some(owner),
+        _ => {}
+    }
     let Some(location) = finding.primary_location() else {
         return named_owner(finding);
     };
@@ -1018,7 +1033,15 @@ pub fn verify_write_guard(
 ) -> (Option<ConfigurationCounts>, Vec<crate::finding::Finding>) {
     let adoption = plan.labels().adoption();
     let (sources, _carrier_findings) = plan.labels().read(plan.root());
-    let analysis = analyze(adoption, &sources, &CodeSurface::default());
+    let (data, _) = crate::data_citation::collect_guard(plan);
+    let analysis = crate::engine::analyze_with_data_policy(
+        adoption,
+        &sources,
+        &CodeSurface::default(),
+        None,
+        None,
+        &data,
+    );
 
     verify_configuration_with_guard(plan, &cited_edges(adoption, &analysis))
 }
@@ -1245,13 +1268,24 @@ pub fn report(root: &Path, label: Option<&Label>, hubs: usize) -> GraphReport {
     report_with_plan(&plan, label, hubs)
 }
 
-fn analyze_for_plan(
+/// Analyze every selected carrier through the plan's policy and reach facts.
+pub fn analyze_selected(
     plan: &ExecutionPlan,
     sources: &[crate::carrier::Source],
     code: &CodeSurface,
+) -> (Analysis, Vec<Finding>) {
+    let (data, findings) = crate::data_citation::collect(plan);
+    (analyze_for_plan_data(plan, sources, code, &data), findings)
+}
+
+fn analyze_for_plan_data(
+    plan: &ExecutionPlan,
+    sources: &[crate::carrier::Source],
+    code: &CodeSurface,
+    data: &[crate::data_citation::Site],
 ) -> Analysis {
     within_stage(StageId::LabelsAnalyze, Attribution::clear(), |_| {
-        analyze_for_plan_unobserved(plan, sources, code)
+        analyze_for_plan_unobserved(plan, sources, code, data)
     })
 }
 
@@ -1259,17 +1293,19 @@ fn analyze_for_plan_unobserved(
     plan: &ExecutionPlan,
     sources: &[crate::carrier::Source],
     code: &CodeSurface,
+    data: &[crate::data_citation::Site],
 ) -> Analysis {
     let adoption = plan.labels().adoption();
     let reach = within_stage(StageId::LabelsReach, Attribution::clear(), |_| {
         crate::layers::derive_reach(plan.root(), plan.workspace().packages(), adoption)
     });
-    crate::engine::analyze_with_policy(
+    crate::engine::analyze_with_data_policy(
         adoption,
         sources,
         code,
         Some(plan.activations().subscription("labels.heads-conform")),
         Some((&reach, plan.snapshot().may_cite())),
+        data,
     )
 }
 
@@ -1280,7 +1316,7 @@ pub fn report_with_plan(plan: &ExecutionPlan, label: Option<&Label>, hubs: usize
     let (assets, _cover_findings) = cover(&packages, &test_census);
 
     let (sources, _carrier_findings) = plan.labels().read(root);
-    let analysis = analyze_for_plan(plan, &sources, &code_surface(plan, &assets));
+    let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
 
     GraphReport {
         root: root.to_string_lossy().into_owned(),
@@ -1323,7 +1359,7 @@ pub fn coverage_with_plan(plan: &ExecutionPlan, uncited: usize) -> CoverageRepor
     let (assets, _cover_findings) = cover(&packages, &test_census);
 
     let (sources, _carrier_findings) = plan.labels().read(root);
-    let analysis = analyze(adoption, &sources, &code_surface(plan, &assets));
+    let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
 
     // The report counts what is written and holds nobody to writing it, so the
     // closed set is the one input this command has no use for.

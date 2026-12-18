@@ -10,9 +10,9 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::application::code_surface;
+use crate::application::{analyze_selected, code_surface};
 use crate::census::take_planned_census;
-use crate::engine::{Surface, analyze};
+use crate::engine::Surface;
 use crate::head::read_heads;
 use crate::label::Label;
 use crate::plan::ExecutionPlan;
@@ -82,13 +82,10 @@ pub fn citation_targets(plan: &ExecutionPlan) -> Vec<crate::engine::ResolvedCita
     let (census, _) = take_planned_census(plan.root(), plan.profiles().sources());
     let (assets, _) = cover(plan.workspace().packages(), &census);
     let (sources, _) = plan.labels().read(plan.root());
-    analyze(
-        plan.labels().adoption(),
-        &sources,
-        &code_surface(plan, &assets),
-    )
-    .resolutions()
-    .to_vec()
+    analyze_selected(plan, &sources, &code_surface(plan, &assets))
+        .0
+        .resolutions()
+        .to_vec()
 }
 
 /// Versioned executable protocol for resolved citation sites; it carries no heads or prose.
@@ -440,11 +437,7 @@ pub fn export_with_plan(plan: &ExecutionPlan, owner: &str) -> Result<RegistryDoc
     let (census, _findings) = take_planned_census(root, plan.profiles().sources());
     let (assets, _findings) = cover(plan.workspace().packages(), &census);
     let (sources, _findings) = plan.labels().read(root);
-    let analysis = analyze(
-        plan.labels().adoption(),
-        &sources,
-        &code_surface(plan, &assets),
-    );
+    let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
     let mut heads = BTreeMap::new();
     for source in &sources {
         let scan = scan_markdown(source.path(), source.text());

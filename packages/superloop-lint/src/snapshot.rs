@@ -54,7 +54,9 @@ use crate::catalogue::{
 };
 use crate::declaration::{
     AbnfPattern, Declaration, OwnerDatum, OwnerDeclaration, PatternRow, Selection, SetEntry,
+    TomlSegment,
 };
+use crate::finding::Location;
 use crate::interchange::{
     Parameters as InterchangeParameters, Section as InterchangeSection,
     SectionRow as InterchangeRow, declared_refusal_from_parsed,
@@ -1073,6 +1075,16 @@ impl fmt::Display for Refusal {
 
 /// The whole declared surface, parsed and cross-validated as one.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataCitationRow {
+    pub owner: String,
+    pub path: BytePath,
+    pub segments: Vec<TomlSegment>,
+    pub entry: String,
+    pub location: Location,
+}
+
+/// The whole declared surface, parsed and cross-validated as one.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     surface: Arc<SurfaceAst>,
     owners: Vec<String>,
@@ -1093,6 +1105,7 @@ pub struct Snapshot {
     lists: BTreeMap<Pair, Rows>,
     deployments: BTreeMap<(String, String), String>,
     documents: BTreeMap<String, Declaration>,
+    data_citations: Vec<DataCitationRow>,
     spdx: Parameters,
     interchange: InterchangeParameters,
     names: NamesParameters,
@@ -1123,6 +1136,7 @@ pub struct DeclarationCore {
     deferred: Vec<DeferredPolicy>,
     deployments: BTreeMap<(String, String), String>,
     documents: BTreeMap<String, Declaration>,
+    data_citations: Vec<DataCitationRow>,
     spdx: Parameters,
     interchange: InterchangeParameters,
     names: NamesParameters,
@@ -1190,6 +1204,7 @@ impl DeclarationCore {
             lists,
             deployments: self.deployments,
             documents: self.documents,
+            data_citations: self.data_citations,
             spdx: self.spdx,
             interchange: self.interchange,
             names: self.names,
@@ -1209,6 +1224,11 @@ pub enum CoreConfiguration {
 }
 
 impl Snapshot {
+    /// Validated literal data-citation selections from the loaded declaration.
+    #[must_use]
+    pub fn data_citations(&self) -> &[DataCitationRow] {
+        &self.data_citations
+    }
     /// Activated policies checked by a repository-local programme.
     #[must_use]
     pub fn deferred_policies(&self) -> &[DeferredPolicy] {
@@ -2229,6 +2249,7 @@ fn load(
     // privileged file, and a document found by its namespace has to be found
     // before it can be asked for (´rule:lintcontracts:isolation´).
     let documents = declared_documents_from_ast(&surface, &members, &mut refusals);
+    let data_citations = compile_data_citation_rows(&surface, &documents, &policies, &mut refusals);
 
     let deployments = deployments(
         &documents,
@@ -2284,6 +2305,7 @@ fn load(
         deferred,
         deployments,
         documents,
+        data_citations,
         spdx,
         interchange,
         names,
@@ -2294,6 +2316,190 @@ fn load(
     };
 
     Ok((core, lists))
+}
+
+#[derive(Deserialize)]
+struct DataCitationSpans {
+    #[serde(default)]
+    owners: BTreeMap<String, BTreeMap<String, DataCitationIncludeSpans>>,
+}
+
+#[derive(Deserialize)]
+struct DataCitationIncludeSpans {
+    #[serde(default)]
+    include: Vec<toml::Spanned<toml::Value>>,
+}
+
+/// Compile literal paths and declaration locations once from the loaded syntax.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the snapshot compiles declaration rows and their source spans together"
+)]
+fn compile_data_citation_rows(
+    surface: &SurfaceAst,
+    documents: &BTreeMap<String, Declaration>,
+    policies: &[Pair],
+    refusals: &mut Vec<Refusal>,
+) -> Vec<DataCitationRow> {
+    let mut compiled = Vec::new();
+    let active: Vec<&Pair> = policies
+        .iter()
+        .filter(|pair| pair.policy == crate::subscribe::DATA_CITATIONS_POLICY)
+        .collect();
+    if active.is_empty() && !documents.contains_key("class.linter.policy.labels.data-citations") {
+        return compiled;
+    }
+    let Some(document) = documents.get("class.linter.policy.labels.data-citations") else {
+        refusals.push(Refusal::Malformed {
+            file: "policy-data-citations.toml",
+            message: "active labels.data-citations policy needs its declaration document"
+                .to_owned(),
+        });
+        return compiled;
+    };
+    let declaration_name = document
+        .source_file()
+        .unwrap_or("policy-data-citations.toml")
+        .to_owned();
+    let declaration_path = Path::new(".linter").join(&declaration_name);
+    let text = surface
+        .document(&declaration_name)
+        .and_then(|document| document.strict_text().ok())
+        .unwrap_or("");
+    let spans = match toml::from_str::<DataCitationSpans>(text) {
+        Ok(spans) => spans,
+        Err(error) => {
+            refusals.push(Refusal::Declaration {
+                document: declaration_name.clone(),
+                message: format!("cannot locate data citation rows: {error}"),
+            });
+            return compiled;
+        }
+    };
+    let set = document.set("toml-citation");
+    for (owner, declaration) in document.owners() {
+        if declaration.selection("toml-citation").is_some()
+            && !active.iter().any(|pair| pair.owner == *owner)
+        {
+            refusals.push(Refusal::Declaration {
+                document: declaration_name.clone(),
+                message: format!(
+                    "{owner}: toml-citation section has no labels.data-citations activation"
+                ),
+            });
+        }
+    }
+    for pair in &active {
+        let Some(Selection::Rows { admitted, exclude }) = document
+            .owner(&pair.owner)
+            .and_then(|owner| owner.selection("toml-citation"))
+        else {
+            refusals.push(Refusal::Declaration {
+                document: declaration_name.clone(),
+                message: format!(
+                    "{}: active policy needs toml-citation include rows",
+                    pair.owner
+                ),
+            });
+            continue;
+        };
+        if admitted.is_empty() {
+            refusals.push(Refusal::Declaration {
+                document: declaration_name.clone(),
+                message: format!(
+                    "{}: active policy has no toml-citation include rows",
+                    pair.owner
+                ),
+            });
+        }
+        if !exclude.is_empty() {
+            refusals.push(Refusal::Declaration {
+                document: declaration_name.clone(),
+                message: format!(
+                    "{}: toml-citation exclusions are not part of the literal-file slice",
+                    pair.owner
+                ),
+            });
+        }
+    }
+    for (owner, declaration) in document.owners() {
+        let Some(Selection::Rows { admitted, .. }) = declaration.selection("toml-citation") else {
+            continue;
+        };
+        let locations = spans
+            .owners
+            .get(owner)
+            .and_then(|owner| owner.get("toml-citation"))
+            .map_or(&[][..], |selection| selection.include.as_slice());
+        for (index, row) in admitted.iter().enumerate() {
+            let branches = row.pattern().branches();
+            let path = match branches.as_slice() {
+                [branch] if branch.is_complete() => {
+                    BytePath::from_bytes(branch.bytes().to_vec()).ok()
+                }
+                _ => None,
+            };
+            let path = path.filter(|path| {
+                std::str::from_utf8(path.as_bytes()).is_ok_and(|text| {
+                    Path::new(text)
+                        .extension()
+                        .is_some_and(|extension| extension == "toml")
+                })
+            });
+            let Some(path) = path else {
+                refusals.push(Refusal::Declaration {
+                    document: declaration_name.clone(),
+                    message: format!(
+                        "{owner}: {}: pattern must name one literal normalized repository-relative TOML file",
+                        row.name()
+                    ),
+                });
+                continue;
+            };
+            let Some(name) = row.entry() else {
+                refusals.push(Refusal::Declaration {
+                    document: declaration_name.clone(),
+                    message: format!(
+                        "{owner}: {}: data citation row has no set entry",
+                        row.name()
+                    ),
+                });
+                continue;
+            };
+            let Some(Some(SetEntry::TomlCitation(segments))) = set.map(|set| set.entry(name))
+            else {
+                refusals.push(Refusal::Declaration {
+                    document: declaration_name.clone(),
+                    message: format!(
+                        "{owner}: {}: unknown data citation set entry {name}",
+                        row.name()
+                    ),
+                });
+                continue;
+            };
+            let Some(source_row) = locations.get(index) else {
+                refusals.push(Refusal::Declaration {
+                    document: declaration_name.clone(),
+                    message: format!(
+                        "{owner}: {}: declaration row has no source span",
+                        row.name()
+                    ),
+                });
+                continue;
+            };
+            let offset = source_row.span().start;
+            if active.iter().any(|pair| pair.owner == *owner) {
+                compiled.push(DataCitationRow {
+                    owner: owner.to_owned(),
+                    path,
+                    segments: segments.clone(),
+                    entry: format!("{}.{}", row.name(), name),
+                    location: Location::new(&declaration_path, text, offset),
+                });
+            }
+        }
+    }
+    compiled
 }
 
 /// Decode every instance document from the surface's single parsed tree.
@@ -2355,7 +2561,10 @@ fn declared_documents_from_ast(
                     continue;
                 }
 
-                documents.insert(declaration.namespace().to_owned(), declaration);
+                documents.insert(
+                    declaration.namespace().to_owned(),
+                    declaration.with_source_file(name),
+                );
             }
             Err(defects) => {
                 for defect in defects {

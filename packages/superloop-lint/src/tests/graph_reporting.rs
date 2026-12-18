@@ -183,7 +183,7 @@ fn looks_a_label_up_in_reverse() {
     let citing: Vec<String> = reverse
         .citers
         .iter()
-        .map(|site| site.from.to_string())
+        .map(|site| site.from.as_ref().expect("minted source").to_string())
         .collect();
     assert_eq!(
         citing,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0
+
+- Opt-in `labels.data-citations` checks declared TOML values and includes resolved sites in citation-sites export, public-cut input, and reverse lookup without minting graph edges.
+- `report --cites` can now emit `from: null` for a TOML site; the public `CitationSite.from` type is `Option<Label>`. TOML locations add `key_path`, `entry`, `owner`, and `selecting_entries` fields to JSON output.
+
 ## 0.23.0
 
 - First release from the `superloop-lint` repository. The program and its behaviour match the linter shipped in tools v0.22.0.

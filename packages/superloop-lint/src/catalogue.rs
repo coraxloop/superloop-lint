@@ -418,6 +418,22 @@ pub const CATALOG: ProgramCatalog = ProgramCatalog::new(&[
             fixed("owners.reach-conform"),
         ],
     ),
+    declared_programme(
+        crate::subscribe::DATA_CITATIONS_POLICY,
+        Codec::Fingerprint,
+        Observer::LabelGraph,
+        &[
+            same("labels.citations-local-resolve"),
+            same("labels.citations-imported-resolve"),
+            fixed("owners.reach-conform"),
+        ],
+        &[set(
+            "toml-citation",
+            SetKind::TomlCitation,
+            Admission::Deployment,
+        )],
+        false,
+    ),
     programme(
         "labels.generated-regions-conform",
         Codec::Fingerprint,

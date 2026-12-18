@@ -138,6 +138,8 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`decodes_only_closed_toml_citation_segments`] | declaration | A TOML citation path uses only tagged key, index and each segments and begins with a key. |
+//! | [`decodes_data_citation_deployment`] | declaration | A named TOML citation set entry is deployed by an owner's literal-file include row. |
 //! | [`decodes_the_ratified_owner_name_document`] | declaration | The owner-name document the owner ratified entry by entry decodes whole: two sets of one named entry each, a naked owner table carrying the manifest the owner's names are read from, and one singular reference per set resolving to its entry. Both shapes stand for one owner at once, which is what the naked table exists to allow. |
 //! | [`merges_one_program_s_payloads_into_one_document_of_named_entries`] | declaration | The three prefix-number payloads decode as three named entries of one set, each carrying the bound its own scheme had, and an owner's section selects among them by name. The merge is what the namespace ruling requires — one program acting on the sets is one document — and it repairs the collision of three files stamping one label between them. |
 //! | [`decodes_a_parameterized_entry_into_the_program_s_own_value`] | declaration | A parameterized entry decodes into the value its program consumes rather than into a parallel shape holding the same numbers, and the compiled half of the program is not declarable beside it. A second shape carrying one instance's mark and bound would be a second chance to disagree about what the bound meant. |
@@ -671,6 +673,8 @@ pub enum Scalar {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SetKind {
+    /// A path through decoded TOML values that selects citation strings.
+    TomlCitation,
     /// A mark and the inclusive numeric bound its sequence issued.
     NumberedMarks,
     /// A prefix and the enumeration or range its scheme issued.
@@ -775,6 +779,8 @@ impl PrefixNumberEntry {
 /// string, or a table of values kept by form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetEntry {
+    /// A path through TOML values, decoded by the data-citation programme.
+    TomlCitation(Vec<TomlSegment>),
     /// A mark and the inclusive bound its sequence issued.
     NumberedMark(MarkNumbered),
     /// A prefix and the bound its scheme issued.
@@ -783,6 +789,17 @@ pub enum SetEntry {
     Text(String),
     /// A parameterized entry of an unadopted type, kept by form.
     Fields(BTreeMap<String, Scalar>),
+}
+
+/// One step through a decoded TOML value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TomlSegment {
+    /// Select a decoded table key.
+    Key(String),
+    /// Select one zero-based array member.
+    Index(usize),
+    /// Select every array member.
+    Each,
 }
 
 /// One `[set.TYPE]` table: what type it holds, and its entries by name.
@@ -987,6 +1004,7 @@ pub struct Declaration {
     version: [u64; 3],
     sets: BTreeMap<String, DeclaredSet>,
     owners: BTreeMap<String, OwnerDeclaration>,
+    source_file: Option<String>,
 }
 
 impl Declaration {
@@ -1031,6 +1049,7 @@ impl Declaration {
                 version,
                 sets,
                 owners,
+                source_file: None,
             }),
             _ => Err(defects),
         }
@@ -1040,6 +1059,19 @@ impl Declaration {
     #[must_use]
     pub fn namespace(&self) -> &str {
         &self.namespace
+    }
+
+    /// The physical declaration member used by a loaded snapshot.
+    #[must_use]
+    pub fn source_file(&self) -> Option<&str> {
+        self.source_file.as_deref()
+    }
+
+    /// Retain the member path when the snapshot loader decodes the document.
+    #[must_use]
+    pub fn with_source_file(mut self, name: &str) -> Self {
+        self.source_file = Some(name.to_owned());
+        self
     }
 
     /// The version of the schema the namespace names.
@@ -1244,6 +1276,7 @@ fn set_entry(
     }
 
     match kind {
+        SetKind::TomlCitation => toml_citation(relation, value, defects),
         SetKind::NumberedMarks => numbered_mark(relation, value, defects),
         SetKind::PrefixNumbers => prefix_number(relation, value, defects),
         _ => match value {
@@ -1261,6 +1294,82 @@ fn set_entry(
             }
         },
     }
+}
+
+/// Decode the segment array as one closed, tagged path rather than generic fields.
+fn toml_citation(
+    relation: &str,
+    value: &toml::Value,
+    defects: &mut Vec<DeclarationDefect>,
+) -> Option<SetEntry> {
+    let Some(table) = value.as_table() else {
+        defects.push(DeclarationDefect::MalformedValue {
+            relation: relation.to_owned(),
+            expected: "a table with a segments array".to_owned(),
+        });
+        return None;
+    };
+    if table.len() != 1 || !table.contains_key("segments") {
+        defects.push(DeclarationDefect::MalformedValue {
+            relation: relation.to_owned(),
+            expected: "only a segments array".to_owned(),
+        });
+        return None;
+    }
+    let Some(segments) = table["segments"].as_array() else {
+        defects.push(DeclarationDefect::MalformedValue {
+            relation: format!("{relation}.segments"),
+            expected: "an array of tagged segments".to_owned(),
+        });
+        return None;
+    };
+    if !matches!(
+        segments
+            .first()
+            .and_then(toml::Value::as_table)
+            .and_then(|row| row.get("key")),
+        Some(toml::Value::String(_))
+    ) {
+        defects.push(DeclarationDefect::MalformedValue {
+            relation: format!("{relation}.segments"),
+            expected: "a nonempty path beginning with a key segment".to_owned(),
+        });
+        return None;
+    }
+    let mut decoded = Vec::new();
+    for (index, segment) in segments.iter().enumerate() {
+        let site = format!("{relation}.segments[{index}]");
+        let Some(fields) = segment.as_table() else {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: site,
+                expected: "one key, index, or each tag".to_owned(),
+            });
+            continue;
+        };
+        let result = if fields.len() != 1 {
+            None
+        } else if let Some(key) = fields.get("key") {
+            key.as_str().map(|key| TomlSegment::Key(key.to_owned()))
+        } else if let Some(index) = fields.get("index") {
+            index
+                .as_integer()
+                .and_then(|index| usize::try_from(index).ok())
+                .map(TomlSegment::Index)
+        } else if fields.get("each").and_then(toml::Value::as_bool) == Some(true) {
+            Some(TomlSegment::Each)
+        } else {
+            None
+        };
+        if let Some(segment) = result {
+            decoded.push(segment);
+        } else {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: site,
+                expected: "exactly one key string, nonnegative index, or each = true".to_owned(),
+            });
+        }
+    }
+    (decoded.len() == segments.len()).then_some(SetEntry::TomlCitation(decoded))
 }
 
 /// Decode a reach stated relative to the root of whichever owner binds it.
@@ -1975,9 +2084,76 @@ mod tests {
     use super::{
         AbnfPattern, Admission, Declaration, DeclarationDefect, DeclaredSet, OwnerDatum,
         PatternRow, PrefixNumberEntry, RetiredKey, Scalar, Selection, SetEntry, SetKind,
+        TomlSegment, toml_citation,
     };
     use crate::pattern::BytePath;
     use crate::program::{MarkNumbered, PrefixBound};
+
+    #[test]
+    fn decodes_only_closed_toml_citation_segments() {
+        let value: toml::Table = toml::from_str(
+            "segments = [{ key = 'a.b' }, { index = 0 }, { each = true }, { key = 'endpoint' }]",
+        )
+        .expect("a TOML table");
+        let mut defects = Vec::new();
+        assert_eq!(
+            toml_citation(
+                "set.toml-citation.endpoints",
+                &toml::Value::Table(value),
+                &mut defects
+            ),
+            Some(SetEntry::TomlCitation(vec![
+                TomlSegment::Key("a.b".to_owned()),
+                TomlSegment::Index(0),
+                TomlSegment::Each,
+                TomlSegment::Key("endpoint".to_owned()),
+            ]))
+        );
+        assert_eq!(defects, Vec::new());
+
+        for invalid in [
+            "segments = [{ each = false }]",
+            "segments = [{ index = -1 }]",
+            "segments = [{ key = 'a', each = true }]",
+            "segments = [{ unknown = 'a' }]",
+        ] {
+            let value: toml::Table = toml::from_str(invalid).expect("a TOML table");
+            let mut defects = Vec::new();
+            assert!(
+                toml_citation(
+                    "set.toml-citation.endpoints",
+                    &toml::Value::Table(value),
+                    &mut defects
+                )
+                .is_none()
+            );
+            assert_eq!(defects.len(), 1);
+        }
+    }
+
+    #[test]
+    fn decodes_data_citation_deployment() {
+        let document = decode(
+            r#"
+namespace = "class.linter.policy.labels.data-citations"
+version = [1, 0, 0]
+
+[set.toml-citation]
+endpoints = { segments = [{ key = "edges" }, { each = true }, { key = "endpoint" }] }
+
+[owners.PEERNETWORK.toml-citation]
+include = [{ name = "deployment-endpoints", toml-citation = "endpoints", pattern = '%s"docs/inputs/deployment-edges.toml"' }]
+"#,
+        )
+        .expect("a declared data citation deployment");
+        let set = document.set("toml-citation").expect("the adopted set");
+        assert_eq!(set.kind(), SetKind::TomlCitation);
+        assert!(matches!(
+            set.entry("endpoints"),
+            Some(SetEntry::TomlCitation(_))
+        ));
+        assert_eq!(admitted(&document, "PEERNETWORK", "toml-citation").len(), 1);
+    }
 
     /// The document text of an invented corpus, decoded or refused.
     fn decode(text: &str) -> Result<Declaration, Vec<DeclarationDefect>> {
