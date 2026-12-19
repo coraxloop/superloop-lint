@@ -164,6 +164,29 @@ pub fn is_tree_dirty(root: &Path) -> Result<bool, String> {
     Ok(!output.stdout.is_empty())
 }
 
+fn read_original(path: &Path, test_profile: bool) -> std::io::Result<String> {
+    use crate::observation::{Counter, add};
+    let span = if test_profile {
+        crate::observation_span!("fix.test.original")
+    } else {
+        crate::observation_span!("fix.todo.original")
+    };
+    let _stage = span.entered();
+    add(Counter::ReadAttempts, 1);
+    add(Counter::ReadOriginalAttempts, 1);
+    let result = fs::read_to_string(path);
+    match &result {
+        Ok(text) => {
+            add(Counter::FilesRead, 1);
+            let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            add(Counter::BytesRead, bytes);
+            add(Counter::ReadOriginalBytes, bytes);
+        }
+        Err(_) => add(Counter::ReadFailures, 1),
+    }
+    result
+}
+
 /// Write the derived label at the standard place of every covered asset.
 ///
 /// With `dry_run` set, every edit is computed and counted but no file is
@@ -194,13 +217,12 @@ pub fn fix_profile(
     }
 
     let python = PythonSweepContext {
-        root,
         name_counts: &name_counts,
         dry_run,
     };
 
     for (path, file_assets) in by_file {
-        let text = match fs::read_to_string(root.join(&path)) {
+        let text = match read_original(&root.join(&path), true) {
             Ok(text) => text,
             Err(error) => {
                 findings.push(Finding::TraversalFailure {
@@ -212,19 +234,35 @@ pub fn fix_profile(
         };
 
         if crate::python::is_python(&path) {
-            fix_python_file(
-                &python,
-                &path,
-                &text,
-                &file_assets,
-                &mut outcome,
-                &mut findings,
-            );
+            let rewritten = {
+                let _stage = crate::observation_span!("fix.test.verify").entered();
+                crate::observation::add(
+                    crate::observation::Counter::ItemsInspected,
+                    u64::try_from(file_assets.len()).unwrap_or(u64::MAX),
+                );
+                fix_python_file(&python, &text, &file_assets, &mut outcome, &mut findings)
+            };
+            if let Some(rewritten) = rewritten {
+                let _stage = crate::observation_span!("fix.test.mutate").entered();
+                if let Err(error) =
+                    crate::observation::destination::write(root.join(&path), rewritten)
+                {
+                    findings.push(Finding::TraversalFailure {
+                        path: crate::pattern::display_path(&path),
+                        message: error.to_string(),
+                    });
+                }
+            }
             continue;
         }
 
         let mut edits = Vec::new();
 
+        let verify = crate::observation_span!("fix.test.verify").entered();
+        crate::observation::add(
+            crate::observation::Counter::ItemsInspected,
+            u64::try_from(file_assets.len()).unwrap_or(u64::MAX),
+        );
         for asset in file_assets {
             match plan(asset) {
                 Ok(None) => outcome.unchanged += 1,
@@ -258,9 +296,12 @@ pub fn fix_profile(
             continue;
         }
 
+        drop(verify);
+
         let rewritten = apply(&text, &mut edits);
 
-        if let Err(error) = fs::write(root.join(&path), rewritten) {
+        let _stage = crate::observation_span!("fix.test.mutate").entered();
+        if let Err(error) = crate::observation::destination::write(root.join(&path), rewritten) {
             findings.push(Finding::TraversalFailure {
                 path: crate::pattern::display_path(&path),
                 message: error.to_string(),
@@ -272,19 +313,17 @@ pub fn fix_profile(
 }
 
 struct PythonSweepContext<'a> {
-    root: &'a Path,
     name_counts: &'a BTreeMap<(String, String), usize>,
     dry_run: bool,
 }
 
 fn fix_python_file(
     context: &PythonSweepContext<'_>,
-    path: &Path,
     text: &str,
     assets: &[&CoveredAsset],
     outcome: &mut FixOutcome,
     findings: &mut Vec<Finding>,
-) {
+) -> Option<String> {
     let targets: Vec<_> = assets
         .iter()
         .map(|asset| {
@@ -301,6 +340,7 @@ fn fix_python_file(
             )
         })
         .collect();
+    let mut pending = None;
     match crate::python::repair_source(text, &targets) {
         Ok((rewritten, statuses)) => {
             for (asset, status) in assets.iter().zip(statuses) {
@@ -316,13 +356,8 @@ fn fix_python_file(
             }
             if rewritten != text {
                 outcome.files_changed += 1;
-                if !context.dry_run
-                    && let Err(error) = fs::write(context.root.join(path), rewritten)
-                {
-                    findings.push(Finding::TraversalFailure {
-                        path: crate::pattern::display_path(path),
-                        message: error.to_string(),
-                    });
+                if !context.dry_run {
+                    pending = Some(rewritten);
                 }
             }
         }
@@ -336,6 +371,7 @@ fn fix_python_file(
             }
         }
     }
+    pending
 }
 
 fn unfixable_python(asset: &CoveredAsset, reason: String) -> Finding {
@@ -370,7 +406,7 @@ pub fn fix_todos(
     }
 
     for (path, file_notices) in by_file {
-        let text = match fs::read_to_string(root.join(&path)) {
+        let text = match read_original(&root.join(&path), false) {
             Ok(text) => text,
             Err(error) => {
                 findings.push(Finding::TraversalFailure {
@@ -383,6 +419,11 @@ pub fn fix_todos(
 
         let mut edits = Vec::new();
 
+        let verify = crate::observation_span!("fix.todo.verify").entered();
+        crate::observation::add(
+            crate::observation::Counter::ItemsInspected,
+            u64::try_from(file_notices.len()).unwrap_or(u64::MAX),
+        );
         for covered in file_notices {
             let notice = covered.notice();
             let placed = place_label(
@@ -432,9 +473,12 @@ pub fn fix_todos(
             continue;
         }
 
+        drop(verify);
+
         let rewritten = apply(&text, &mut edits);
 
-        if let Err(error) = fs::write(root.join(&path), rewritten) {
+        let _stage = crate::observation_span!("fix.todo.mutate").entered();
+        if let Err(error) = crate::observation::destination::write(root.join(&path), rewritten) {
             findings.push(Finding::TraversalFailure {
                 path: crate::pattern::display_path(&path),
                 message: error.to_string(),

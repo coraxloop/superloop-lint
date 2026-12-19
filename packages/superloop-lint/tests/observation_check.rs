@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Torrust project contributors
+
+//! Command-root observation witnesses.
+//!
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`every_admitted_selector_emits_one_root`] | integration | Every admitted selector freezes one schema-2 root, including refusals. |
+
+use std::process::Command;
+
+/// Every admitted selector freezes one schema-2 root, including refusals.
+///
+/// # Panics
+/// Panics only if the fixed subprocess table violates the observation contract.
+/// ´test:integration:every-admitted-selector-emits-one-root´
+#[test]
+fn every_admitted_selector_emits_one_root() {
+    let root = tempfile::tempdir().expect("fixture root");
+    let markdown = root.path().join("source.md");
+    std::fs::write(&markdown, "# Title\n").expect("markdown fixture");
+    let out = root.path().join("out.json");
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("check", "check", &["check"]),
+        ("project-preview", "project", &["project"]),
+        ("project-write", "project", &["project", "--write"]),
+        ("fix-test-preview", "fix", &["fix", "--profile", "test"]),
+        (
+            "fix-test-write",
+            "fix",
+            &["fix", "--profile", "test", "--write"],
+        ),
+        ("fix-todo-preview", "fix", &["fix", "--profile", "todo"]),
+        (
+            "fix-todo-write",
+            "fix",
+            &["fix", "--profile", "todo", "--write"],
+        ),
+        ("assemble-verify", "assemble", &["assemble"]),
+        ("assemble-write", "assemble", &["assemble", "--write"]),
+        ("burn-verify", "burn", &["burn"]),
+        ("burn-write", "burn", &["burn", "--write"]),
+        ("report", "report", &["report"]),
+        ("coverage", "coverage", &["coverage"]),
+        ("shape", "shape", &["shape"]),
+        ("citation-sites", "citation-sites", &["citation-sites"]),
+    ];
+    for (selector, operation, args) in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+            .args(*args)
+            .arg("--root")
+            .arg(root.path())
+            .output()
+            .expect("command");
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{selector}: {:?}",
+            output.stderr
+        );
+        check_record(&output, operation, selector, false);
+    }
+    for (selector, args) in [
+        (
+            "fmt-check",
+            vec!["fmt", "--check", markdown.to_str().expect("path")],
+        ),
+        ("fmt-write", vec!["fmt", markdown.to_str().expect("path")]),
+        (
+            "export",
+            vec![
+                "export",
+                "--owner",
+                "TEST",
+                "--out",
+                out.to_str().expect("path"),
+                "--root",
+                root.path().to_str().expect("root"),
+            ],
+        ),
+        (
+            "census",
+            vec![
+                "census",
+                "--declared",
+                "absent",
+                "--excluded",
+                "absent",
+                "--pattern",
+                "x",
+                "--root",
+                root.path().to_str().expect("root"),
+            ],
+        ),
+        (
+            "burn-maintenance",
+            vec![
+                "burn",
+                "--audit",
+                "--output",
+                out.to_str().expect("path"),
+                "--root",
+                root.path().to_str().expect("root"),
+            ],
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+            .args(args)
+            .output()
+            .expect("command");
+        let operation = selector.split('-').next().unwrap_or(selector);
+        check_record(&output, operation, selector, selector.starts_with("fmt-"));
+    }
+}
+
+fn check_record(output: &std::process::Output, operation: &str, selector: &str, publishes: bool) {
+    let records: Vec<serde_json::Value> = output
+        .stderr
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).expect("JSON stderr"))
+        .collect();
+    let observations: Vec<_> = records
+        .iter()
+        .filter(|record| record["kind"] == "observation")
+        .collect();
+    assert_eq!(observations.len(), 1, "{selector}: {:?}", output.stderr);
+    assert_eq!(
+        records.last(),
+        Some(observations[0]),
+        "{selector} final record"
+    );
+    let payload = &observations[0]["fields"]["observation"];
+    assert_eq!(payload["schema"], 2, "{selector}");
+    assert_eq!(payload["operation"], operation, "{selector}");
+    assert_eq!(
+        payload["coverage"]["profile"],
+        format!("{selector}-spans-v1")
+    );
+    assert_eq!(payload["output"], "direct", "{selector}");
+    assert_eq!(payload["stages"][0]["name"], operation);
+    let result_rows: Vec<_> = payload["stages"]
+        .as_array()
+        .expect("stage rows")
+        .iter()
+        .filter(|row| row["name"] == "publication.result")
+        .collect();
+    assert!(result_rows.len() <= 1, "{selector}: duplicate result stage");
+    if publishes {
+        assert_eq!(result_rows.len(), 1, "{selector}: missing result stage");
+    }
+    if let Some(row) = result_rows.first() {
+        assert_eq!(row["parent"], 0, "{selector}: nested result stage");
+    }
+}

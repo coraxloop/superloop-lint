@@ -117,9 +117,18 @@
 |(`test:crate:resolves-a-same-owner-citation-of-a-document-mint`)|check|A document mint is a mint like any other once its head is recognised: a title minted at a source's first level-one heading enters its owner's registry, a sentence elsewhere in that owner cites it in the plain form, and the citation resolves into an edge. The Title class changes no resolution judgment.|
 |(`test:crate:resolves-an-imported-citation-of-a-document-mint`)|check|Another owner reaches a document mint by the ordinary imported form, through the prefix its corpus is registered under. Uniqueness stays the pair of owner and complete label, so a title is named across owners the way every other environment is.|
 |(`test:crate:captures-order-counts-and-inclusive-intervals`)|observation|Ordered scopes retain actual counters and inclusive elapsed time.|
-|(`test:crate:limits-preserve-coarse-stages-and-account-for-loss`)|observation|Detail loss keeps coarse stages and records what was omitted.|
+|(`test:crate:conflicting-root-refusals-are-loss`)|observation|Distinct root refusal classes remain visible and flag an invalid update.|
+|(`test:crate:limits-account-for-invalid-dimensions-and-saturation`)|observation|Malformed dimensions and overflow are observations, not command failures.|
 |(`test:crate:nested-and-threaded-captures-are-isolated`)|observation|Nested and parallel callers own separate capture contexts.|
 |(`test:crate:errors-and-unwinds-preserve-values-and-restore-context`)|observation|Capture leaves values and errors intact and restores context after unwind. Witnesses (´[TOOLS-inv:output:observation-never-judges]´).|
+|(`test:crate:retained-child-is-counted-once-at-freeze`)|observation|An exited retained span is loss, with its elapsed interval retained.|
+|(`test:crate:malformed-counter-is-loss-without-judgment`)|observation|Unknown counter metadata cannot change a command result.|
+|(`test:crate:oversized-rows-fold-to-fit`)|observation|Worst-case closed counts fold to a valid bounded payload.|
+|(`test:crate:batched-flat-rows-match-sequential-fit`)|observation|Flat paired rows preserve the sequential fold result.|
+|(`test:crate:poisoned-observation-lock-is-recovered`)|observation|A poisoned callback lock cannot panic into the measured computation.|
+|(`test:crate:dimension-pairs-fold-after-thirty-two`)|observation|Excess stage attribution folds into one unattributed row.|
+|(`test:crate:undeclared-stage-and-counter-are-retained`)|observation|Out-of-profile work remains visible with loss flags.|
+|(`test:crate:reentrant-diagnostic-writer-keeps-observation-isolated`)|observation|A diagnostic callback can re-enter tracing without changing the measured result.|
 |(`test:crate:does-not-report-owners-without-markdown`)|layers|Owners with no Markdown need no prose activation, even when they own other files.|
 |(`test:crate:nested-prose-retains-other-policy-coverage`)|layers|Nested prose is exempt only under its declared root and remains in the burn census.|
 |(`test:crate:refuses-invalid-nested-corpus-declarations`)|layers|A nested declaration must name an owner, a contained directory, a snapshot and a reason.|

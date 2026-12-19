@@ -8,6 +8,7 @@
 //! Formatting is guarded semantically. The rendered document is parsed again,
 //! and its event stream must be equivalent to the input after the one intended
 //! transformation: a soft break in paragraph-like content becomes a space.
+//!
 //! Text compares after whitespace normalization, while inline code, fenced
 //! bodies and info strings, HTML, and link destinations compare exactly as
 //! fields of their events. A failed guard records that file as a rejection in
@@ -38,11 +39,42 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::observation::{self, FailureClass, StageDescriptor, StageMode, WorkCounter};
 use pulldown_cmark::{Event, Options as ParseOptions, Parser, Tag, TagEnd};
 use pulldown_cmark_to_cmark::{
     Options as SerializeOptions, State, calculate_code_block_token_count,
 };
 use serde::Serialize;
+
+// Parse attempts count one formatter segment passed to serialize_markdown;
+// its internal parser passes are implementation work within that segment.
+const FMT_STAGES: &[StageDescriptor] = &[
+    StageDescriptor::new("fmt.discover", StageMode::Read),
+    StageDescriptor::new("fmt.read", StageMode::Read).with_counters(&[
+        WorkCounter::ReadAttempts,
+        WorkCounter::FilesRead,
+        WorkCounter::BytesRead,
+        WorkCounter::ReadFailures,
+    ]),
+    StageDescriptor::new("fmt.parse", StageMode::Read).with_counters(&[
+        WorkCounter::ParseAttempts,
+        WorkCounter::ParseFailures,
+        WorkCounter::ParseMarkdownAttempts,
+        WorkCounter::ParseMarkdownFailures,
+    ]),
+    StageDescriptor::new("fmt.render", StageMode::Evaluate),
+    StageDescriptor::new("fmt.guard", StageMode::Verify),
+    StageDescriptor::new("fmt.write", StageMode::Publish),
+];
+
+pub const CHECK_OBSERVATION_PROFILE: crate::observation::Profile = crate::observation::Profile {
+    selector: "fmt-check",
+    stages: FMT_STAGES,
+};
+pub const WRITE_OBSERVATION_PROFILE: crate::observation::Profile = crate::observation::Profile {
+    selector: "fmt-write",
+    stages: FMT_STAGES,
+};
 
 /// One Markdown file changed, or found to need a change, by the formatter.
 #[derive(Debug, Clone, Serialize)]
@@ -146,6 +178,7 @@ enum FormatErrorKind {
 pub struct FormatError {
     message: String,
     kind: FormatErrorKind,
+    origin: FailureClass,
 }
 
 impl FormatError {
@@ -153,6 +186,7 @@ impl FormatError {
         Self {
             message: message.into(),
             kind: FormatErrorKind::Other,
+            origin: FailureClass::Reader,
         }
     }
 
@@ -162,11 +196,32 @@ impl FormatError {
                 "the file was not changed; formatting would change the document's meaning at line {line}, although the document is valid Markdown; reduce a copy to the smallest excerpt that still refuses; if you built this yourself, use that excerpt as a regression test for the formatter in packages/superloop-lint/src/fmt.rs; otherwise share only non-private content with the person who supplied this build, together with its build record's source commit and binary SHA-256; {rejection}"
             ),
             kind: FormatErrorKind::Guard(rejection),
+            origin: FailureClass::Verification,
         }
     }
 
     fn at(path: &Path, message: impl std_fmt::Display) -> Self {
         Self::new(format!("{}: {message}", path.display()))
+    }
+
+    fn usage_at(path: &Path, message: impl std_fmt::Display) -> Self {
+        Self {
+            origin: FailureClass::Usage,
+            ..Self::at(path, message)
+        }
+    }
+
+    fn write_at(path: &Path, message: impl std_fmt::Display) -> Self {
+        Self {
+            origin: FailureClass::Mutation,
+            ..Self::at(path, message)
+        }
+    }
+
+    /// The class of a command-stopping failure.
+    #[must_use]
+    pub const fn failure_class(&self) -> FailureClass {
+        self.origin
     }
 
     fn into_rejection(self, path: &Path, elapsed: Duration) -> FormatRejection {
@@ -242,16 +297,26 @@ struct PlannedWrite {
 /// Returns an error when a path cannot be traversed or when a write fails.
 pub fn format_paths(paths: &[PathBuf], check: bool) -> Result<FormatReport, FormatError> {
     let started = Instant::now();
-    let files = markdown_files(paths)?;
+    let files = {
+        let span = crate::observation_span!("fmt.discover");
+        let _stage = span.clone().entered();
+        markdown_files(paths)
+            .inspect_err(|error| observation::refuse(&span, error.failure_class()))?
+    };
     let files_scanned = files.len();
     let mut planned = Vec::new();
     let mut rejected = Vec::new();
 
     for path in files {
         let file_started = Instant::now();
+        let read_span = crate::observation_span!("fmt.read");
+        let read_stage = read_span.clone().entered();
+        observation::add(WorkCounter::ReadAttempts, 1);
         let source = match fs::read_to_string(&path) {
             Ok(source) => source,
             Err(error) => {
+                observation::add(WorkCounter::ReadFailures, 1);
+                observation::refuse(&read_span, FailureClass::Reader);
                 let kind = if error.kind() == std::io::ErrorKind::InvalidData {
                     "source_parse_failure"
                 } else {
@@ -271,6 +336,10 @@ pub fn format_paths(paths: &[PathBuf], check: bool) -> Result<FormatReport, Form
                 continue;
             }
         };
+        observation::add(WorkCounter::FilesRead, 1);
+        observation::add(WorkCounter::BytesRead, source.len() as u64);
+        drop(read_stage);
+        drop(read_span);
         let rendered = match format_markdown(&source) {
             Ok(rendered) => rendered,
             Err(error) => {
@@ -292,10 +361,15 @@ pub fn format_paths(paths: &[PathBuf], check: bool) -> Result<FormatReport, Form
 
     for mut change in planned {
         if !check {
+            let span = crate::observation_span!("fmt.write");
+            let _stage = span.clone().entered();
             let write_started = Instant::now();
-            fs::write(&change.path, &change.rendered).map_err(|error| {
-                FormatError::at(&change.path, format_args!("could not write: {error}"))
-            })?;
+            crate::observation::destination::write(&change.path, &change.rendered).map_err(
+                |error| {
+                    observation::refuse(&span, FailureClass::Mutation);
+                    FormatError::write_at(&change.path, format_args!("could not write: {error}"))
+                },
+            )?;
             change.elapsed += write_started.elapsed();
         }
 
@@ -327,17 +401,21 @@ pub fn format_paths(paths: &[PathBuf], check: bool) -> Result<FormatReport, Form
 /// Returns an error when the serializer rejects the parser's event stream or
 /// when re-parsing proves that the rendered stream is not equivalent.
 pub fn format_markdown(source: &str) -> Result<String, FormatError> {
+    let render_stage = crate::observation_span!("fmt.render").entered();
     let slots = overlay_slot_lines(source);
     let mut rendered = if slots.is_empty() {
-        serialize_markdown(source, 1, 0)?
+        serialize_markdown(source, 1, 0)
     } else {
-        serialize_around_slots(source, &slots, serialize_markdown)?
-    };
+        serialize_around_slots(source, &slots, serialize_markdown)
+    }?;
 
     if source.ends_with('\n') && !rendered.ends_with('\n') {
         rendered.push('\n');
     }
 
+    drop(render_stage);
+
+    let _guard_stage = crate::observation_span!("fmt.guard").entered();
     ensure_equivalent(source, &rendered)?;
     Ok(rendered)
 }
@@ -347,11 +425,18 @@ fn serialize_markdown(
     first_line: usize,
     first_byte: usize,
 ) -> Result<String, FormatError> {
+    let parse_stage = crate::observation_span!("fmt.parse").entered();
+    observation::add(WorkCounter::ParseAttempts, 1);
+    observation::add(WorkCounter::ParseMarkdownAttempts, 1);
     let protected = protect_code_pipes(source);
-    validate_table_rows(source, &protected, first_line, first_byte)?;
+    validate_table_rows(source, &protected, first_line, first_byte).inspect_err(|_| {
+        observation::add(WorkCounter::ParseFailures, 1);
+        observation::add(WorkCounter::ParseMarkdownFailures, 1);
+    })?;
     let parsed: Vec<_> = Parser::new_ext(&protected, parser_options())
         .into_offset_iter()
         .collect();
+    drop(parse_stage);
     let fence_width = calculate_code_block_token_count(parsed.iter().map(|(event, _range)| event))
         .unwrap_or(3)
         .max(3);
@@ -411,6 +496,7 @@ fn serialize_events(
                 kind: FormatErrorKind::Serialization(
                     state.pending_source_start().map(|start| first_byte + start),
                 ),
+                origin: FailureClass::Verification,
             }
         })?;
 
@@ -501,6 +587,7 @@ fn validate_table_rows(
                 "the file was not changed; table-code-pipe-header: header at line {line} has ambiguous code-span pipes and delimiter columns; make the header and delimiter describe the same cells"
             ),
             kind: FormatErrorKind::Source(first_byte + start..first_byte + end),
+            origin: FailureClass::Verification,
         });
     }
     for (range, columns) in masked {
@@ -523,6 +610,7 @@ fn validate_table_rows(
                             first_byte + start
                                 ..first_byte + start + raw.trim_end_matches(['\r', '\n']).len(),
                         ),
+                        origin: FailureClass::Verification,
                     });
                 }
             }
@@ -756,7 +844,7 @@ fn markdown_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, FormatError> {
             .map_err(|error| FormatError::at(&path, format_args!("could not inspect: {error}")))?;
 
         if metadata.file_type().is_symlink() {
-            return Err(FormatError::at(
+            return Err(FormatError::usage_at(
                 &path,
                 "symbolic links are not followed by the formatter",
             ));
@@ -764,14 +852,14 @@ fn markdown_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, FormatError> {
 
         if metadata.is_file() {
             if !is_markdown(&path) {
-                return Err(FormatError::at(&path, "expected a Markdown file"));
+                return Err(FormatError::usage_at(&path, "expected a Markdown file"));
             }
             files.insert(path);
             continue;
         }
 
         if !metadata.is_dir() {
-            return Err(FormatError::at(&path, "expected a file or directory"));
+            return Err(FormatError::usage_at(&path, "expected a file or directory"));
         }
 
         let entries = fs::read_dir(&path)

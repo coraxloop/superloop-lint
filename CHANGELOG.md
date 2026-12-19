@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.25.0
+
+- Commands and library captures publish schema-2 span observation records for declared work, counters, refusals and publication outcomes.
+- Final `-spans-v1` profiles include reader, resolution, destination, assembly and burn coverage; maintenance refusals carry their phase-specific class.
+- Compatibility: `fmt --check --write-report` build reports no longer carry nested `elapsed_micros` fields; direct formatter results retain their timing fields.
+- Breaking library API for 0.25.0: `StageId`, `within_stage`, `within_result`, `enable_progress`, and the old `Operation` enum are removed. `record_operation` takes a profile; the observation layer and handle, `observation_span!`, `Profile`, and `observation_profile` are exported. `tracing-subscriber` is part of the public API, and `Control::Refused` has a public `class` field.
+- Check no longer emits per-stage progress records. Its observation moves from schema 1 to schema 2 with renamed stages; every admitted command now ends stderr with one observation record.
+- Diagnostics initialize before argument parsing. `--debug` reloads only the diagnostic filter and emits `diagnostic_filter_ready`; embedders can suppress observation counter logs with `superloop-lint-observation=off`.
+- `output_policy::emit` now returns `Result<(), EmitError>` instead of `io::Result<()>`; `EmitError` and `audit_meson_census_classified` are new public exports.
+
 ## 0.24.1
 
 - Markdown formatting preserves accepted inline spelling in list items beside an item that needs reflow, including bare tildes.

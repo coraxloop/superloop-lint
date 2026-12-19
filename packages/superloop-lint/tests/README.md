@@ -75,8 +75,37 @@
 |(`test:integration:the-burn-command-reports-elapsed-micros`)|cli|The burn command reports its wall time in the result object, matching the judging commands that decide a corpus verdict.|
 |(`test:integration:the-external-document-in-public-pack-mode-is-honored-and-its-path-reported`)|burn|Public-pack mode reads the outside-tree document when the declared local document is absent, reports the supplied path and external source kind, and uses its modes to find public occurrences with their file and line while preserving the policy-local exclusion.|
 |(`test:integration:two-runs-over-the-same-tree-produce-payload-identical-reports`)|report|Two superloop-pack checks over the same immutable tree and verifier input emit identical JSON payloads after eliding the wall-time field, so neither filesystem order nor value matching introduces report drift.|
-|(`test:integration:check-observation-covers-admission-and-publication`)|observation|A completed direct check records entry, work, publication and wire-form progress.|
+|(`test:integration:check-observation-covers-admission-and-publication`)|observation|A completed direct check records entry, work and publication.|
 |(`test:integration:check-observation-survives-filters-and-configuration-refusal`)|observation|Tracing filters cannot hide the final observation on configuration refusal.|
+|(`test:integration:every-admitted-selector-emits-one-root`)|observation|Every admitted selector freezes one schema-2 root, including refusals.|
+|(`test:integration:formatter-build-report-is-stable`)|observation|Formatter build bytes omit nested timing and preserve stamp eligibility.|
+|(`test:integration:formatter-direct-and-refusal-observation`)|observation|Direct formatting and refusals keep their results and observation classes.|
+|(`test:integration:formatter-write-and-file-findings`)|observation|Formatter writes and per-file findings retain counters and effects.|
+|(`test:integration:formatter-command-refusal-classes`)|observation|Formatter command refusals name their causes.|
+|(`test:integration:project-preview-write-and-convergence`)|observation|Project preview, write and convergence retain their effects.|
+|(`test:integration:project-refusal-retains-one-observation`)|observation|Project refusal publishes one record before project work.|
+|(`test:integration:project-publication-failure-is-classified-once`)|observation|Project publication failure keeps one root refusal.|
+|(`test:integration:fix-preview-observes-reads-and-writes-nothing`)|observation|Fix preview reads without mutation.|
+|(`test:integration:fix-mutation-preserves-unobserved-bytes`)|observation|Observed fix mutation matches the plain sweep.|
+|(`test:integration:fix-dirty-admission-refuses-before-publication`)|observation|Dirty fix admission refuses before publication.|
+|(`test:integration:fix-partial-failure-keeps-earlier-write`)|observation|A later fix failure leaves an earlier successful write.|
+|(`test:integration:census-library-result-and-visit-count-are-observed`)|observation|Library census retains its result and explicit visit count.|
+|(`test:integration:census-cli-publishes-one-record-and-marks-missing-list`)|observation|Census CLI records one result and a missing-list refusal.|
+|(`test:integration:export-library-result-and-refusal-are-observed`)|observation|Library export retains its result and refusal stage.|
+|(`test:integration:export-cli-publishes-one-record-and-marks-unknown-owner`)|observation|Export CLI records one result and an unknown-owner refusal.|
+|(`test:integration:inspect-library-calls-keep-results-and-enter-their-stage`)|observation|Inspection library calls keep results and enter their stages.|
+|(`test:integration:inspect-cli-variants-publish-one-record-and-their-stage`)|observation|Inspection CLI variants each publish one record.|
+|(`test:integration:destination-publication-preserves-changes-and-counts`)|observation|Publication keeps effects and successful destination counts.|
+|(`test:integration:destination-write-prefix-and-error-preserve-primitive-behavior`)|observation|A write prefix and later error keep primitive effects.|
+|(`test:integration:destination-publication-error-preserves-primitive-error`)|observation|Publication errors keep primitive identity and effects.|
+|(`test:integration:reader-counts-each-acquisition`)|observation|Repeated acquisitions count separately.|
+|(`test:integration:reader-counts-invalid-utf8-read-failure`)|observation|A failed read counts once.|
+|(`test:integration:reader-probe-reaches-selected-python`)|observation|Python readiness enters the probe stage.|
+|(`test:integration:verification-has-completed-work-without-lowering`)|observation|Burn verification does not lower lists.|
+|(`test:integration:write-and-refused-maintenance-preserve-effects`)|observation|Burn write and refusal retain effects.|
+|(`test:integration:append-receipt-failure-reports-the-partial-list-write`)|observation|Receipt failure records a preceding list write.|
+|(`test:integration:verify-and-write-keep-the-same-publication`)|observation|Assembly verify and write retain bytes.|
+|(`test:integration:one-failed-write-keeps-the-other-publication`)|observation|One assembly write failure preserves the other.|
 |(`test:integration:a-clean-build-check-publishes-stable-report-bytes`)|cli|A clean build check publishes stable report bytes and an empty, refreshed stamp.|
 |(`test:integration:a-failing-build-check-never-stamps-success`)|cli|A completed check with findings writes a report but never a success stamp.|
 |(`test:integration:a-nonempty-build-stamp-is-preserved-and-refused`)|cli|A stamp carrying foreign bytes is preserved and refused.|

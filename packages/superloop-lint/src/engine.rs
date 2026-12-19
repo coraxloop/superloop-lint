@@ -385,6 +385,7 @@ pub fn analyze_with_data_policy<'a>(
     reach: Option<(&'a crate::layers::Reach, &'a [crate::snapshot::ReachRow])>,
     data: &[crate::data_citation::Site],
 ) -> Analysis {
+    use crate::observation::{WorkCounter as Counter, add_work};
     let mut engine = Engine::new(adoption);
     engine.head_subscription = heads;
     engine.reach = reach;
@@ -393,25 +394,24 @@ pub fn analyze_with_data_policy<'a>(
     engine.seed_unpublished();
     engine.seed(code);
 
-    let scanned = crate::observation::within_stage(
-        crate::observation::StageId::LabelsHarvest,
-        crate::observation::Attribution::clear(),
-        |_| engine.harvest(sources),
-    );
+    let scanned = {
+        let _stage = crate::observation_span!("labels.harvest").entered();
+        engine.harvest(sources)
+    };
 
     engine.hold_code_citations(code);
     engine.hold_data_citations(data);
-    crate::observation::within_stage(
-        crate::observation::StageId::LabelsResolve,
-        crate::observation::Attribution::clear(),
-        |_| engine.resolve(),
-    );
+    {
+        let _stage = crate::observation_span!("labels.resolve").entered();
+        engine.resolve();
+        add_work(Counter::ResolutionRequests, engine.resolution_requests);
+        add_work(Counter::ResolutionFailures, engine.resolution_failures);
+    };
     engine.check_unpublished();
-    crate::observation::within_stage(
-        crate::observation::StageId::LabelsTrack,
-        crate::observation::Attribution::clear(),
-        |_| engine.track(),
-    );
+    {
+        let _stage = crate::observation_span!("labels.track").entered();
+        engine.track();
+    };
     engine.finish(scanned)
 }
 
@@ -443,6 +443,8 @@ struct Engine<'a> {
     imports: Vec<ImportSite>,
     findings: Vec<Finding>,
     citations_resolved: usize,
+    resolution_requests: u64,
+    resolution_failures: u64,
     heads: usize,
     heads_by_source: BTreeMap<PathBuf, Vec<Head>>,
     minted_by_source: BTreeMap<PathBuf, BTreeSet<Label>>,
@@ -468,6 +470,8 @@ impl<'a> Engine<'a> {
             imports: Vec::new(),
             findings: Vec::new(),
             citations_resolved: 0,
+            resolution_requests: 0,
+            resolution_failures: 0,
             heads: 0,
             heads_by_source: BTreeMap::new(),
             minted_by_source: BTreeMap::new(),
@@ -643,8 +647,13 @@ impl<'a> Engine<'a> {
             scanned += 1;
 
             let owner = self.adoption.owner_of(source.path()).clone();
-            let (occurrences, blocks, findings) =
-                scan_markdown(source.path(), source.text()).into_parts();
+            let (occurrences, blocks, findings) = {
+                use crate::observation::{WorkCounter as Counter, add_work};
+                let _stage = crate::observation_span!("reader.markdown").entered();
+                add_work(Counter::ParseAttempts, 1);
+                add_work(Counter::ParseMarkdownAttempts, 1);
+                scan_markdown(source.path(), source.text()).into_parts()
+            };
 
             self.findings.extend(findings);
 
@@ -870,11 +879,12 @@ impl<'a> Engine<'a> {
 
     fn resolve_same_owner(&mut self, held: &HeldCitation) {
         let label = held.occurrence.label();
-
+        self.resolution_requests = self.resolution_requests.saturating_add(1);
         if let Some(target) = self.lookup(&held.owner, label) {
             self.connect(held, target);
             return;
         }
+        self.resolution_failures = self.resolution_failures.saturating_add(1);
 
         if held.generated {
             // A dangling generated citation is never the author's slip: the
@@ -950,7 +960,12 @@ impl<'a> Engine<'a> {
             return;
         }
 
-        if let Some(target) = self.lookup(&cited, label) {
+        self.resolution_requests = self.resolution_requests.saturating_add(1);
+        let target = self.lookup(&cited, label);
+        if target.is_none() {
+            self.resolution_failures = self.resolution_failures.saturating_add(1);
+        }
+        if let Some(target) = target {
             self.connect(held, target);
         } else if held.generated {
             self.findings.push(Finding::DanglingGeneratedCitation {
@@ -1063,5 +1078,75 @@ impl<'a> Engine<'a> {
             citations_resolved_unpublished: self.citations_resolved_unpublished,
             resolutions: self.resolutions,
         }
+    }
+}
+
+#[cfg(test)]
+mod counter_tests {
+    use std::collections::BTreeMap;
+
+    use super::analyze;
+    use crate::adoption::{Adoption, Owner};
+    use crate::carrier::Source;
+    use crate::code::CodeSurface;
+    use crate::finding::Finding;
+    use crate::label::Prefix;
+    use crate::observation::{Entry, Profile, WorkCounter as Counter, record_operation};
+    use crate::registry::fixture_kind_registry;
+
+    /// Mint seeding is outside resolution; one live and one dangling citation make two requests.
+    ///
+    /// # Panics
+    /// Panics only if the fixed graph result or its counters differ.
+    #[test]
+    fn resolution_counts_citations_without_mint_probes() {
+        const PROFILE: Profile = Profile {
+            selector: "check",
+            stages: &[],
+        };
+        let document = crate::UnpublishedLabels::parse(
+            "namespace = \"class.linter.unpublished-labels\"\nversion = [1, 0, 0]\n[[labels]]\nlabel = \"def:fixture:withheld\"\nowner = \"EXAMPLE\"\npath_class = \"private/\"\n",
+        ).expect("unpublished register");
+        let register = ("docs/public/unpublished-labels.toml".into(), document);
+        let adoption = Adoption::new(
+            BTreeMap::from([(
+                Prefix::parse("EXAMPLE").expect("prefix"),
+                Owner::new("EXAMPLE"),
+            )]),
+            fixture_kind_registry(),
+            Owner::new("EXAMPLE"),
+        )
+        .with_unpublished(Some(&register));
+        let sources = [Source::new(
+            "public.md",
+            "A live citation (`def:fixture:withheld`). A missing one (`def:fixture:missing`).\n",
+        )];
+        let captured = record_operation(&PROFILE, Entry::LibraryRoot, |_| {
+            analyze(&adoption, &sources, &CodeSurface::default())
+        });
+        assert_eq!(captured.value.citations_resolved_unpublished(), 1);
+        assert!(
+            captured
+                .value
+                .findings()
+                .iter()
+                .any(|finding| matches!(finding, Finding::UnresolvedCitation { .. }))
+        );
+        let resolve = captured
+            .observation
+            .stages
+            .iter()
+            .find(|row| row.name == "labels.resolve")
+            .expect("resolution stage");
+        assert_eq!(resolve.invocations, 1);
+        assert_eq!(resolve.counts[&Counter::ResolutionRequests], 2);
+        assert_eq!(resolve.counts[&Counter::ResolutionFailures], 1);
+        let markdown = captured
+            .observation
+            .stages
+            .iter()
+            .find(|row| row.name == "reader.markdown")
+            .expect("markdown stage");
+        assert_eq!(markdown.counts[&Counter::ParseMarkdownAttempts], 1);
     }
 }

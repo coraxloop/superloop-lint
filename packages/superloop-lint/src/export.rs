@@ -119,6 +119,7 @@ pub struct ResolvedCitationSite {
 /// Export the check's resolved sites across an executable boundary.
 #[must_use]
 pub fn citation_sites_with_plan(plan: &ExecutionPlan) -> CitationSites {
+    let _stage = crate::observation_span!("citation-sites.collect").entered();
     let sites = citation_targets(plan)
         .into_iter()
         .map(|site| {
@@ -426,98 +427,114 @@ fn write_words(out: &mut String, name: &str, words: &[String]) {
 /// # Errors
 ///
 /// Refuses an unknown or imported owner.
+#[expect(
+    clippy::too_many_lines,
+    reason = "observation wraps the existing export flow"
+)]
 pub fn export_with_plan(plan: &ExecutionPlan, owner: &str) -> Result<RegistryDocument, String> {
-    let snapshot = plan.snapshot();
-    if !snapshot.owners().iter().any(|name| name == owner) || snapshot.imports().contains_key(owner)
-    {
-        return Err(format!("unknown local owner: {owner}"));
-    }
-
-    let root = plan.root();
-    let (census, _findings) = take_planned_census(root, plan.profiles().sources());
-    let (assets, _findings) = cover(plan.workspace().packages(), &census);
-    let (sources, _findings) = plan.labels().read(root);
-    let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
-    let mut heads = BTreeMap::new();
-    for source in &sources {
-        let scan = scan_markdown(source.path(), source.text());
-        let (found, _findings) = read_heads(
-            source.path(),
-            source.text(),
-            scan.blocks(),
-            scan.occurrences(),
-        );
-        for head in found {
-            heads.insert(
-                (source.path().to_path_buf(), head.label().to_string()),
-                head.name().as_str().to_owned(),
-            );
+    let observation_span = crate::observation_span!("export.collect");
+    let _stage = observation_span.enter();
+    let mut failure_class = crate::observation::FailureClass::Verification;
+    let result = (|| {
+        let snapshot = plan.snapshot();
+        if !snapshot.owners().iter().any(|name| name == owner)
+            || snapshot.imports().contains_key(owner)
+        {
+            failure_class = crate::observation::FailureClass::Usage;
+            return Err(format!("unknown local owner: {owner}"));
         }
-    }
 
-    let owner_identity = plan.labels().adoption().owner_of_prefix(
-        &crate::label::Prefix::parse(owner)
-            .ok_or_else(|| format!("unknown local owner: {owner}"))?,
-    );
-    let mut labels: Vec<LabelRow> = analysis
-        .graph()
-        .node_weights()
-        .filter(|mint| {
-            Some(&mint.owner) == owner_identity
-                && matches!(mint.surface, Surface::Document | Surface::Code)
-        })
-        .map(|mint| {
-            let file = mint.location.path().to_string_lossy().into_owned();
-            let head = heads
-                .get(&(mint.location.path().to_path_buf(), mint.label.to_string()))
-                .cloned()
-                .unwrap_or_else(|| {
-                    code_head(
-                        root,
-                        mint.location.path(),
-                        mint.location.line(),
-                        mint.label.name(),
-                    )
-                });
-            LabelRow {
-                label: mint.label.to_string(),
-                head,
-                kind: mint.label.kind().to_owned(),
-                file,
+        let root = plan.root();
+        let (census, _findings) = take_planned_census(root, plan.profiles().sources());
+        let (assets, _findings) = cover(plan.workspace().packages(), &census);
+        let (sources, _findings) = plan.labels().read(root);
+        let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
+        let mut heads = BTreeMap::new();
+        for source in &sources {
+            let scan = scan_markdown(source.path(), source.text());
+            let (found, _findings) = read_heads(
+                source.path(),
+                source.text(),
+                scan.blocks(),
+                scan.occurrences(),
+            );
+            for head in found {
+                heads.insert(
+                    (source.path().to_path_buf(), head.label().to_string()),
+                    head.name().as_str().to_owned(),
+                );
             }
+        }
+
+        let owner_identity = plan.labels().adoption().owner_of_prefix(
+            &crate::label::Prefix::parse(owner)
+                .ok_or_else(|| format!("unknown local owner: {owner}"))?,
+        );
+        let mut labels: Vec<LabelRow> = analysis
+            .graph()
+            .node_weights()
+            .filter(|mint| {
+                Some(&mint.owner) == owner_identity
+                    && matches!(mint.surface, Surface::Document | Surface::Code)
+            })
+            .map(|mint| {
+                let file = mint.location.path().to_string_lossy().into_owned();
+                let head = heads
+                    .get(&(mint.location.path().to_path_buf(), mint.label.to_string()))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        code_head(
+                            root,
+                            mint.location.path(),
+                            mint.location.line(),
+                            mint.label.name(),
+                        )
+                    });
+                LabelRow {
+                    label: mint.label.to_string(),
+                    head,
+                    kind: mint.label.kind().to_owned(),
+                    file,
+                }
+            })
+            .collect();
+        labels.sort_by(|left, right| left.label.cmp(&right.label));
+        let mut seen = BTreeSet::new();
+        let malformed: Vec<_> = labels
+            .iter()
+            .filter_map(|row| {
+                label_row_problem(row, &mut seen).map(|problem| {
+                    format!("{} in {}: {}", row.label, row.file, problem.description())
+                })
+            })
+            .collect();
+        if !malformed.is_empty() {
+            return Err(format!(
+                "cannot export malformed registry label rows: {}",
+                malformed.join("; ")
+            ));
+        }
+        let kinds = KindRelation::from_rows(
+            snapshot.environments(),
+            snapshot.environment_extensions(),
+            snapshot.reserved_kinds(),
+            snapshot.reserved_extensions(),
+        );
+        Ok(RegistryDocument {
+            namespace: NAMESPACE.to_owned(),
+            version: [1, 0, 0],
+            labels,
+            source: RegistrySource {
+                owner: owner.to_owned(),
+                commit: source_commit(root),
+            },
+            kinds,
         })
-        .collect();
-    labels.sort_by(|left, right| left.label.cmp(&right.label));
-    let mut seen = BTreeSet::new();
-    let malformed: Vec<_> = labels
-        .iter()
-        .filter_map(|row| {
-            label_row_problem(row, &mut seen)
-                .map(|problem| format!("{} in {}: {}", row.label, row.file, problem.description()))
-        })
-        .collect();
-    if !malformed.is_empty() {
-        return Err(format!(
-            "cannot export malformed registry label rows: {}",
-            malformed.join("; ")
-        ));
+    })();
+    if result.is_err() {
+        crate::observation::refuse(&observation_span, failure_class);
     }
-    let kinds = KindRelation::from_rows(
-        snapshot.environments(),
-        snapshot.environment_extensions(),
-        snapshot.reserved_kinds(),
-        snapshot.reserved_extensions(),
-    );
-    Ok(RegistryDocument {
-        namespace: NAMESPACE.to_owned(),
-        version: [1, 0, 0],
-        labels,
-        source: RegistrySource {
-            owner: owner.to_owned(),
-            commit: source_commit(root),
-        },
-        kinds,
-    })
+    result
 }
 
 fn code_head(root: &Path, file: &Path, line: usize, fallback: &str) -> String {
@@ -565,7 +582,7 @@ fn source_commit(root: &Path) -> String {
 ///
 /// Returns a named output refusal when the path cannot be written.
 pub fn write_export(document: &RegistryDocument, out: &Path) -> Result<(), String> {
-    std::fs::write(out, document.render())
+    crate::observation::destination::write(out, document.render())
         .map_err(|error| format!("cannot write export {}: {error}", out.display()))
 }
 

@@ -51,7 +51,11 @@ fn library_capture_covers_only_supplied_preparation() {
     initialise_and_track(root.path());
 
     let plain = check(root.path());
-    let captured = record_operation(Entry::LibraryRoot, |_| check(root.path()));
+    let captured = record_operation(
+        crate::application::observation_profile("check"),
+        Entry::LibraryRoot,
+        |_| check(root.path()),
+    );
     assert_eq!(
         serde_json::to_value(&plain).expect("plain report"),
         serde_json::to_value(&captured.value).expect("captured report")
@@ -72,17 +76,21 @@ fn library_capture_covers_only_supplied_preparation() {
             .any(|row| row.name == "startup.identity")
     );
 
-    let configuration = record_operation(Entry::LibraryConfiguration, |_| {
-        crate::snapshot::configuration(root.path())
-    });
+    let configuration = record_operation(
+        crate::application::observation_profile("check"),
+        Entry::LibraryConfiguration,
+        |_| crate::snapshot::configuration(root.path()),
+    );
     assert_eq!(configuration.observation.stages.len(), 2);
     assert_eq!(
         configuration.observation.stages[1].name,
         "configuration.load"
     );
-    let compiled = record_operation(Entry::LibraryPlan, |_| {
-        crate::plan::ExecutionPlan::compile(root.path(), configuration.value)
-    });
+    let compiled = record_operation(
+        crate::application::observation_profile("check"),
+        Entry::LibraryPlan,
+        |_| crate::plan::ExecutionPlan::compile(root.path(), configuration.value),
+    );
     assert!(compiled.value.is_ok());
     assert_eq!(compiled.observation.stages.len(), 2);
     assert_eq!(compiled.observation.stages[1].name, "plan.compile");

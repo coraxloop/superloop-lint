@@ -322,10 +322,12 @@ pub struct AppendResponse {
 /// What a maintenance run came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Control {
-    /// A precondition was refused: the command exits the failure class with an empty stdout.
+    /// The operation was refused before or after a write; stdout stays empty.
     Refused {
         /// What was refused, in words.
         message: String,
+        /// The phase that refused the operation.
+        class: crate::observation::FailureClass,
     },
     /// The run completed and made its response durable.
     Completed {
@@ -2147,7 +2149,7 @@ fn normalize_lexically(path: &Path) -> PathBuf {
 fn replace_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let staging = path.with_extension("linter-staging");
 
-    std::fs::write(&staging, bytes)?;
+    crate::observation::destination::write(&staging, bytes)?;
     std::fs::rename(&staging, path)
 }
 
@@ -2172,6 +2174,7 @@ pub fn maintain(root: &Path, operation: Operation, request: &[u8], output: &Path
         CoreConfiguration::Absent => {
             return Control::Refused {
                 message: String::from("no declared configuration stands at this root"),
+                class: crate::observation::FailureClass::Configuration,
             };
         }
         CoreConfiguration::Refused(refusals) => {
@@ -2181,6 +2184,7 @@ pub fn maintain(root: &Path, operation: Operation, request: &[u8], output: &Path
                     .map(ToString::to_string)
                     .collect::<Vec<String>>()
                     .join("; "),
+                class: crate::observation::FailureClass::Configuration,
             };
         }
         CoreConfiguration::Present(core) => core,
@@ -2188,7 +2192,12 @@ pub fn maintain(root: &Path, operation: Operation, request: &[u8], output: &Path
 
     let declared = match read_lists(root, core.as_ref()) {
         Ok(declared) => declared,
-        Err(message) => return Control::Refused { message },
+        Err(message) => {
+            return Control::Refused {
+                message,
+                class: crate::observation::FailureClass::Reader,
+            };
+        }
     };
 
     let context = Configuration::Present(Box::new((*core).with_lists(declared.lists.clone())));
@@ -2197,6 +2206,7 @@ pub fn maintain(root: &Path, operation: Operation, request: &[u8], output: &Path
         Err(error) => {
             return Control::Refused {
                 message: format!("the execution topology could not be compiled: {error:?}"),
+                class: crate::observation::FailureClass::Plan,
             };
         }
     };
@@ -2234,6 +2244,7 @@ pub fn maintain_with_configuration(
                 .map(ToString::to_string)
                 .collect::<Vec<String>>()
                 .join("; "),
+            class: crate::observation::FailureClass::Configuration,
         };
     }
 
@@ -2242,6 +2253,7 @@ pub fn maintain_with_configuration(
         Err(error) => {
             return Control::Refused {
                 message: format!("the execution topology could not be compiled: {error:?}"),
+                class: crate::observation::FailureClass::Plan,
             };
         }
     };
@@ -2268,7 +2280,10 @@ pub fn maintain_with_plan(
 }
 
 fn maintenance_path_refusal(root: &Path, output: &Path) -> Option<Control> {
-    let refused = |message: String| Control::Refused { message };
+    let refused = |message: String| Control::Refused {
+        message,
+        class: crate::observation::FailureClass::Admission,
+    };
 
     if is_protected(root, output) {
         return Some(refused(String::from(
@@ -2304,7 +2319,7 @@ fn maintain_loaded(
     output: &Path,
     declared: Option<Declared>,
 ) -> Control {
-    let refused = |message: String| Control::Refused { message };
+    let refused = |message: String, class| Control::Refused { message, class };
     let root = plan.root();
 
     let snapshot = plan.snapshot();
@@ -2313,13 +2328,13 @@ fn maintain_loaded(
         Some(declared) => declared,
         None => match read_lists(root, snapshot) {
             Ok(declared) => declared,
-            Err(message) => return refused(message),
+            Err(message) => return refused(message, crate::observation::FailureClass::Reader),
         },
     };
 
     let (targets, request) = match read_request(request, operation, snapshot.policies()) {
         Ok(read) => read,
-        Err(message) => return refused(message),
+        Err(message) => return refused(message, crate::observation::FailureClass::Usage),
     };
 
     // The partition, dependency closure and parameter sections are asked of the
@@ -2374,6 +2389,7 @@ fn maintain_loaded(
                 .map(ToString::to_string)
                 .collect::<Vec<String>>()
                 .join("; "),
+            crate::observation::FailureClass::Configuration,
         );
     }
 
@@ -2387,7 +2403,9 @@ fn maintain_loaded(
         Operation::Audit => {
             let audited = match audit(plan, &declared, targets) {
                 Ok(audited) => audited,
-                Err(message) => return refused(message),
+                Err(message) => {
+                    return refused(message, crate::observation::FailureClass::Verification);
+                }
             };
 
             let anomalies: usize = audited.iter().map(|target| target.anomalies.len()).sum();
@@ -2415,14 +2433,19 @@ fn maintain_loaded(
                 &staged,
             ) {
                 Ok(text) => text,
-                Err(error) => return refused(error),
+                Err(error) => {
+                    return refused(error, crate::observation::FailureClass::Verification);
+                }
             };
 
             let after = if applied {
                 let path = root.join(DIRECTORY).join(LISTS_FILE);
 
                 if let Err(error) = replace_atomically(&path, rendered.as_bytes()) {
-                    return refused(format!("{}: {error}", path.display()));
+                    return refused(
+                        format!("{}: {error}", path.display()),
+                        crate::observation::FailureClass::Mutation,
+                    );
                 }
 
                 digest(rendered.as_bytes())
@@ -2450,7 +2473,12 @@ fn maintain_loaded(
 
     let mut bytes = match response {
         Ok(bytes) => bytes,
-        Err(error) => return refused(error.to_string()),
+        Err(error) => {
+            return refused(
+                error.to_string(),
+                crate::observation::FailureClass::Publication,
+            );
+        }
     };
 
     bytes.push(b'\n');
@@ -2458,7 +2486,10 @@ fn maintain_loaded(
     let failures = failures_of(&bytes);
 
     if let Err(error) = replace_atomically(output, &bytes) {
-        return refused(format!("{}: {error}", output.display()));
+        return refused(
+            format!("{}: {error}", output.display()),
+            crate::observation::FailureClass::Mutation,
+        );
     }
 
     Control::Completed { bytes, failures }

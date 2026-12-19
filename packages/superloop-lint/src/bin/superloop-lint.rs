@@ -90,6 +90,13 @@
 //! keep their shared meanings, so a caller can still tell "the report is in your
 //! hands" from "the command did not run".
 
+#[path = "superloop-lint/commands/mod.rs"]
+mod commands;
+use commands::{
+    run_assemble, run_burn_command, run_census, run_check, run_citation_sites, run_coverage,
+    run_export, run_fix, run_fmt, run_project, run_report, run_shape,
+};
+
 #[path = "superloop-lint/checker_output.rs"]
 mod checker_output;
 
@@ -97,20 +104,23 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+const _: () = assert!(matches!(
+    tracing::level_filters::STATIC_MAX_LEVEL,
+    tracing::level_filters::LevelFilter::TRACE
+));
+
 use clap::{Parser, Subcommand};
 use serde::Serialize;
-use superloop_lint::observation::{self, Attribution, StageId, within_stage};
-use superloop_lint::observation::{
-    Entry, FailureClass, Operation as ObservedOperation, Output, Publication, WorkCounter,
-};
+use superloop_lint::observation::{self, Attribution};
+use superloop_lint::observation::{FailureClass, Output, Publication, WorkCounter};
 use superloop_lint::output_policy as policy;
 use superloop_lint::{
     AssemblyWritePlan, BurnWritePlan, Configuration, Control, ControlWritePlan, DEFAULT_HUBS,
     DEFAULT_UNCITED, ExecutionPlan, ExportReport, FixWritePlan, Label, Operation, PlanError,
     ProjectionWritePlan, SnapshotMode, WriteGuardPlan, assemble_with_write_plan,
-    audit_meson_census, burn_with_write_plan, check_reader_readiness, check_with_plan,
-    configuration_with_mode, coverage_with_plan, export_with_plan, fix_todo_with_write_plan,
-    fix_with_write_plan, format_paths, is_tree_dirty, lower_lists_with_plan, maintain_with_plan,
+    burn_with_write_plan, check_reader_readiness, check_with_plan, configuration_with_mode,
+    coverage_with_plan, export_with_plan, fix_todo_with_write_plan, fix_with_write_plan,
+    format_paths, is_tree_dirty, lower_lists_with_plan, maintain_with_plan,
     project_with_write_plan, report_with_plan, shape_with_plan, verify_write_guard, write_export,
 };
 use superloop_machine_output as output;
@@ -358,6 +368,64 @@ enum Command {
 }
 
 impl Command {
+    const fn operation_token(&self) -> &'static str {
+        match self {
+            Self::Check { .. } => "check",
+            Self::Fmt { .. } => "fmt",
+            Self::Project { .. } => "project",
+            Self::Fix { .. } => "fix",
+            Self::Assemble { .. } => "assemble",
+            Self::Burn { .. } => "burn",
+            Self::Census { .. } => "census",
+            Self::Export { .. } => "export",
+            Self::CitationSites { .. } => "citation-sites",
+            Self::Report { .. } => "report",
+            Self::Coverage { .. } => "coverage",
+            Self::Shape { .. } => "shape",
+        }
+    }
+    /// Stable mode selector for observation profile routing.
+    const fn profile_selector(&self) -> &'static str {
+        match self {
+            Self::Check { .. } => "check",
+            Self::Fmt { check: true, .. } => "fmt-check",
+            Self::Fmt { check: false, .. } => "fmt-write",
+            Self::Project { write: true, .. } => "project-write",
+            Self::Project { write: false, .. } => "project-preview",
+            Self::Fix {
+                profile: Profile::Test,
+                write: true,
+                ..
+            } => "fix-test-write",
+            Self::Fix {
+                profile: Profile::Test,
+                write: false,
+                ..
+            } => "fix-test-preview",
+            Self::Fix {
+                profile: Profile::Todo,
+                write: true,
+                ..
+            } => "fix-todo-write",
+            Self::Fix {
+                profile: Profile::Todo,
+                write: false,
+                ..
+            } => "fix-todo-preview",
+            Self::Assemble { write: true, .. } => "assemble-write",
+            Self::Assemble { write: false, .. } => "assemble-verify",
+            Self::Burn { audit: true, .. } | Self::Burn { append: true, .. } => "burn-maintenance",
+            Self::Burn { write: true, .. } => "burn-write",
+            Self::Burn { write: false, .. } => "burn-verify",
+            Self::Census { .. } => "census",
+            Self::Export { .. } => "export",
+            Self::CitationSites { .. } => "citation-sites",
+            Self::Report { .. } => "report",
+            Self::Coverage { .. } => "coverage",
+            Self::Shape { .. } => "shape",
+        }
+    }
+
     /// The repository root this invocation names.
     ///
     /// Every corpus subcommand takes one, and the configuration is read from it
@@ -391,29 +459,32 @@ enum Profile {
 }
 
 fn main() -> ExitCode {
-    enum Admitted {
-        Final(ExitCode, bool),
-        Other(Box<Args>, Instant),
-    }
     let started = Instant::now();
-    let recorded = observation::record_operation_at(Entry::Cli, started, |scope| {
-        within_stage(StageId::StartupIdentity, Attribution::clear(), |_| {
-            let _registered = policy::register_build_identity(build_identity());
-        });
+    let scope = policy::install_observation_tracing(started);
+    let root = superloop_lint::observation_span!("operation");
+    let guard = root.enter();
+    let (code, publish) = (|| {
+        register_identity_observed();
         policy::install_json_panic_hook(COMMAND);
         policy::version_or_exit("superloop-lint", env!("CARGO_PKG_VERSION"), None);
         let command_started = Instant::now();
-        let args = match within_stage(StageId::AdmissionArguments, Attribution::clear(), |stage| {
-            let parsed =
-                output::parse_args_from::<Args, _, _>(std::env::args_os()).map_err(Box::new);
-            if parsed
-                .as_ref()
-                .is_err_and(|exit| exit.exit == output::ExitClass::Usage)
+        let parsed = {
+            let observation_span = superloop_lint::observation_span!("admission.arguments");
+            superloop_lint::observation::apply_attribution(&observation_span, Attribution::clear());
+            let _observation_guard = observation_span.clone().entered();
             {
-                stage.refuse(FailureClass::Usage);
+                let parsed =
+                    output::parse_args_from::<Args, _, _>(std::env::args_os()).map_err(Box::new);
+                if parsed
+                    .as_ref()
+                    .is_err_and(|exit| exit.exit == output::ExitClass::Usage)
+                {
+                    superloop_lint::observation::refuse(&observation_span, FailureClass::Usage);
+                }
+                parsed
             }
-            parsed
-        }) {
+        };
+        let args = match parsed {
             Ok(args) => args,
             Err(exit) => {
                 let _ignored = policy::emit_control_plane_record(&exit.record);
@@ -422,65 +493,73 @@ fn main() -> ExitCode {
                     scope.refuse(FailureClass::Usage);
                     scope.finish_cli(2, Publication::NotAttempted);
                 }
-                return Admitted::Final(exit.exit.exit_code(), usage);
+                return (exit.exit.exit_code(), usage);
             }
         };
 
-        within_stage(StageId::AdmissionSetup, Attribution::clear(), |_| {
-            policy::install_json_panic_hook(COMMAND);
-            policy::init_json_tracing_with_debug(args.base.debug, tracing::Level::INFO);
+        setup_admission_observed(args.base.debug);
+        let selected = args.command.profile_selector();
+        let output = output_pair(&args.command).map_or(Output::Direct, |pair| {
+            if pair.report.is_some() {
+                Output::Build
+            } else {
+                Output::Direct
+            }
         });
-        let check_output = if let Command::Check { output, .. } = &args.command {
-            scope.admitted(
-                ObservedOperation::Check,
-                if output.report.is_some() {
-                    Output::Build
-                } else {
-                    Output::Direct
-                },
-            );
-            scope.enable_progress();
-            true
-        } else {
-            false
-        };
-        let refused = within_stage(StageId::AdmissionOutput, Attribution::clear(), |stage| {
+        scope.admitted(
+            args.command.operation_token(),
+            superloop_lint::observation_profile(selected),
+            output,
+        );
+        let refused = {
+            let observation_span = superloop_lint::observation_span!("admission.output");
+            superloop_lint::observation::apply_attribution(&observation_span, Attribution::clear());
+            let _observation_guard = observation_span.clone().entered();
             let output = output_pair(&args.command);
             let build_mode = output.is_some_and(|pair| pair.report.is_some());
             if !build_mode && let Some(record) = output::stdout_tty_refusal_record(COMMAND) {
                 let _ignored = policy::emit_control_plane_record(&record);
-                stage.refuse(FailureClass::Terminal);
-                return true;
+                superloop_lint::observation::refuse(&observation_span, FailureClass::Terminal);
+                true
+            } else {
+                false
             }
-            false
-        });
+        };
         if refused {
-            if check_output {
-                scope.refuse(FailureClass::Terminal);
-                scope.finish_cli(2, Publication::NotAttempted);
-            }
-            return Admitted::Final(output::ExitClass::Usage.exit_code(), check_output);
-        }
-        if !check_output {
-            return Admitted::Other(Box::new(args), command_started);
+            scope.refuse(FailureClass::Terminal);
+            scope.finish_cli(2, Publication::NotAttempted);
+            return (output::ExitClass::Usage.exit_code(), true);
         }
         let code = dispatch_admitted(args, command_started);
-        scope.finish_check(selected_exit_code(code));
-        Admitted::Final(code, true)
-    });
-    match recorded.value {
-        Admitted::Final(code, publish) => {
-            if publish {
-                return finish_observation(
-                    code,
-                    recorded.observation,
-                    policy::emit_control_plane_record,
-                );
-            }
-            code
-        }
-        Admitted::Other(args, command_started) => dispatch_admitted(*args, command_started),
+        scope.finish_exit(selected_exit_code(code));
+        (code, true)
+    })();
+    drop(guard);
+    drop(root);
+    if publish {
+        finish_observation(code, scope.snapshot(), policy::emit_control_plane_record)
+    } else {
+        code
     }
+}
+
+fn register_identity_observed() {
+    let span = superloop_lint::observation_span!("startup.identity");
+    superloop_lint::observation::apply_attribution(&span, Attribution::clear());
+    let guard = span.enter();
+    let _registered = policy::register_build_identity(build_identity());
+    drop(guard);
+    drop(span);
+}
+
+fn setup_admission_observed(debug: bool) {
+    let span = superloop_lint::observation_span!("admission.setup");
+    superloop_lint::observation::apply_attribution(&span, Attribution::clear());
+    let guard = span.enter();
+    policy::install_json_panic_hook(COMMAND);
+    policy::reload_diagnostic_filter(debug);
+    drop(guard);
+    drop(span);
 }
 
 fn finish_observation(
@@ -570,6 +649,7 @@ fn running_image_digest(handle: Option<&std::path::Path>) -> (Option<String>, Op
     let Some(handle) = handle else {
         return (None, Some("no-running-image-handle".to_owned()));
     };
+    let mut bytes_read = 0_u64;
     let measured = (|| {
         observation::add_work(WorkCounter::ArtifactReadAttempts, 1);
         let mut image = std::fs::File::open(handle)?;
@@ -580,10 +660,7 @@ fn running_image_digest(handle: Option<&std::path::Path>) -> (Option<String>, Op
             if count == 0 {
                 break;
             }
-            observation::add_work(
-                WorkCounter::ArtifactBytesRead,
-                u64::try_from(count).unwrap_or(u64::MAX),
-            );
+            bytes_read = bytes_read.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
             hash.update(&buffer[..count]);
         }
         // Full measurement permits comparison against an independently retained
@@ -601,6 +678,7 @@ fn running_image_digest(handle: Option<&std::path::Path>) -> (Option<String>, Op
                 .collect::<String>(),
         )
     })();
+    observation::add_work(WorkCounter::ArtifactBytesRead, bytes_read);
     match measured {
         Ok(digest) => (Some(digest), None),
         Err(error) => (
@@ -617,12 +695,9 @@ fn running_image_digest(handle: Option<&std::path::Path>) -> (Option<String>, Op
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the dispatch retains each existing command path"
-)]
 fn run_corpus_command(args: Args, command_started: Instant) -> ExitCode {
     let Some(root) = args.command.root().cloned() else {
+        policy::mark_refusal(FailureClass::Plan);
         return output::ExitClass::Failure.exit_code();
     };
 
@@ -632,19 +707,21 @@ fn run_corpus_command(args: Args, command_started: Instant) -> ExitCode {
     let mode = snapshot_mode(&args);
     let declared = match read_configuration(&root, mode) {
         Ok(declared) => declared,
-        Err(code) => return code,
+        Err(code) => {
+            policy::mark_refusal(FailureClass::Configuration);
+            return code;
+        }
     };
     let plan = match read_execution_plan(&root, declared) {
         Ok(plan) => plan,
-        Err(code) => return code,
+        Err(code) => {
+            policy::mark_refusal(FailureClass::Plan);
+            return code;
+        }
     };
 
-    if let Err(code) = observation::within_result(
-        StageId::ReaderPrepare,
-        Attribution::clear(),
-        FailureClass::Reader,
-        || reader_preflight(&plan, &args.command),
-    ) {
+    if let Err(code) = reader_preflight_observed(&plan, &args.command) {
+        policy::mark_refusal(FailureClass::Reader);
         return code;
     }
 
@@ -663,21 +740,15 @@ fn run_corpus_command(args: Args, command_started: Instant) -> ExitCode {
             required,
             output,
             ..
-        } => {
-            let required = required.as_deref();
-            let report = match audit_meson_census(&plan, &declared, &excluded, &pattern, required) {
-                Ok(report) => report,
-                Err(error) => {
-                    tracing::error!(error = %error, "census could not run");
-                    return output::ExitClass::Failure.exit_code();
-                }
-            };
-            for refusal in &report.refusals {
-                tracing::error!(refusal = %refusal, "census refusal");
-            }
-            let clean = report.clean;
-            finish_judgment(&report, clean, &output, args.base.debug)
-        }
+        } => run_census(
+            &plan,
+            &declared,
+            &excluded,
+            &pattern,
+            required.as_deref(),
+            &output,
+            args.base.debug,
+        ),
         Command::Report { cites, hubs, .. } => run_report(&plan, cites.as_deref(), hubs),
         Command::Coverage { uncited, .. } => run_coverage(&plan, uncited),
         Command::Shape { .. } => run_shape(&plan),
@@ -733,6 +804,19 @@ fn run_corpus_command(args: Args, command_started: Instant) -> ExitCode {
             output,
         } => run_fmt(&paths, check, &output, args.base.debug),
     }
+}
+
+fn reader_preflight_observed(plan: &ExecutionPlan, command: &Command) -> Result<(), ExitCode> {
+    let span = superloop_lint::observation_span!("reader.prepare");
+    superloop_lint::observation::apply_attribution(&span, Attribution::clear());
+    let guard = span.enter();
+    let result = reader_preflight(plan, command);
+    if result.is_err() {
+        superloop_lint::observation::refuse(&span, FailureClass::Reader);
+    }
+    drop(guard);
+    drop(span);
+    result
 }
 
 fn reader_preflight(plan: &ExecutionPlan, command: &Command) -> Result<(), ExitCode> {
@@ -830,6 +914,7 @@ fn emit_configuration_refusals(refusals: &[superloop_lint::Refusal]) {
 }
 
 fn refuse_write_pair() -> ExitCode {
+    policy::mark_refusal(FailureClass::Usage);
     let record = output::ControlPlaneRecord::usage_error(COMMAND, "argument_conflict");
     let _ignored = policy::emit_control_plane_record(&record);
     output::ExitClass::Usage.exit_code()
@@ -843,6 +928,21 @@ fn finish_judgment<T: Serialize>(
     output: &checker_output::CheckOutputArgs,
     debug: bool,
 ) -> ExitCode {
+    let span = superloop_lint::observation_span!("publication.result");
+    let _guard = span.clone().entered();
+    let result = finish_judgment_unobserved(report, clean, output, debug);
+    if let Some(class) = result.refusal {
+        superloop_lint::observation::refuse(&span, class);
+    }
+    result.code
+}
+
+fn finish_judgment_unobserved<T: Serialize>(
+    report: &T,
+    clean: bool,
+    output: &checker_output::CheckOutputArgs,
+    debug: bool,
+) -> checker_output::CheckCommandResult {
     if output.report.is_none() {
         return checker_output::run_check_command(
             COMMAND,
@@ -856,7 +956,11 @@ fn finish_judgment<T: Serialize>(
         Ok(value) => value,
         Err(error) => {
             tracing::error!(error = %error, "failed to serialize check report");
-            return output::ExitClass::Failure.exit_code();
+            policy::mark_refusal(FailureClass::Publication);
+            return checker_output::CheckCommandResult {
+                code: output::ExitClass::Failure.exit_code(),
+                refusal: Some(FailureClass::Publication),
+            };
         }
     };
     if output.report.is_some()
@@ -895,589 +999,15 @@ fn refuse_incoherent_write(plan: WriteGuardPlan<'_>, write: bool) -> Result<(), 
         tracing::error!(finding = %finding, "the declared configuration disagrees with the tree");
     }
 
+    policy::mark_refusal(FailureClass::Admission);
+
     Err(output::ExitClass::Failure.exit_code())
-}
-
-/// Publish the check recognizer's resolved-site protocol without document prose.
-fn run_citation_sites(plan: &ExecutionPlan, output: &checker_output::CheckOutputArgs) -> ExitCode {
-    let report = superloop_lint::citation_sites_with_plan(plan);
-    if let Err(error) = checker_output::finish_check_command(COMMAND, output, &report) {
-        tracing::error!(error = %error, "failed to publish citation sites");
-        return finalizer_error_exit(&error);
-    }
-    output::ExitClass::Success.exit_code()
-}
-
-/// Write one local owner's portable registry and report its size.
-fn run_export(
-    plan: &ExecutionPlan,
-    owner: &str,
-    out: &std::path::Path,
-    output: &checker_output::CheckOutputArgs,
-) -> ExitCode {
-    let document = match export_with_plan(plan, owner) {
-        Ok(document) => document,
-        Err(refusal) => {
-            tracing::error!(refusal, "label export refused");
-            return output::ExitClass::Failure.exit_code();
-        }
-    };
-    if let Err(refusal) = policy::require_consistent_runtime() {
-        tracing::error!(%refusal, "label export refused");
-        return output::ExitClass::Failure.exit_code();
-    }
-    if let Err(refusal) = write_export(&document, out) {
-        tracing::error!(refusal, "label export refused");
-        return output::ExitClass::Failure.exit_code();
-    }
-    let report = ExportReport {
-        owner: owner.to_owned(),
-        out: out.to_string_lossy().into_owned(),
-        labels: document.labels.len(),
-    };
-    if let Err(error) = checker_output::finish_check_command(COMMAND, output, &report) {
-        tracing::error!(error = %error, "failed to publish export report");
-        return finalizer_error_exit(&error);
-    }
-    output::ExitClass::Success.exit_code()
 }
 
 fn finalizer_error_exit(error: &checker_output::CheckResultError) -> ExitCode {
     match error {
         checker_output::CheckResultError::TtyRefusal => output::ExitClass::Usage.exit_code(),
         _ => output::ExitClass::Failure.exit_code(),
-    }
-}
-
-/// Check every carrier source and emit the report.
-fn run_check(
-    plan: &ExecutionPlan,
-    output: &checker_output::CheckOutputArgs,
-    debug: bool,
-    command_started: Instant,
-) -> ExitCode {
-    let report = check_with_plan(plan);
-    let elapsed_micros = command_started.elapsed().as_micros();
-    let clean = report.clean;
-
-    if report.deferred != 0 {
-        tracing::info!(
-            "deferred to the repository's own programme: {} rows",
-            report.deferred
-        );
-    }
-    tracing::info!(
-        sources_scanned = report.sources_scanned,
-        mints = report.mints,
-        citations_resolved = report.citations_resolved,
-        covered = report.profile.covered,
-        missing = report.profile.missing,
-        collision_groups = report.profile.collision_groups,
-        failures = report.failures,
-        warnings = report.warnings,
-        tolerated = report.tolerated,
-        deferred = report.deferred,
-        elapsed_micros,
-        "label check complete"
-    );
-
-    let timed_report = TimedReport {
-        report: &report,
-        elapsed_micros,
-    };
-
-    // Keep the observation outside the build value and stamp decision
-    // (´[TOOLS-inv:output:observation-stays-out-of-build-artifacts]´).
-    within_stage(StageId::ResultPublish, Attribution::clear(), |scope| {
-        let code = finish_judgment(&timed_report, clean, output, debug);
-        if code == ExitCode::from(1) {
-            scope.refuse(FailureClass::Publication);
-        } else if code == ExitCode::from(2) {
-            scope.refuse(FailureClass::Terminal);
-        }
-        code
-    })
-}
-
-/// Report the reference graph and emit the result.
-///
-/// A label that is not well-formed is a usage failure rather than an empty
-/// lookup: asking for the citations of a token that no occurrence could ever
-/// carry is a mistake in the question, and answering "none" would hide it.
-fn run_report(plan: &ExecutionPlan, cites: Option<&str>, hubs: usize) -> ExitCode {
-    let label = match cites.map(Label::parse) {
-        None => None,
-        Some(Some(label)) => Some(label),
-        Some(None) => {
-            tracing::error!(
-                cites = cites.unwrap_or_default(),
-                "the label to look up is not well-formed"
-            );
-            return output::ExitClass::Usage.exit_code();
-        }
-    };
-
-    let report = report_with_plan(plan, label.as_ref(), hubs);
-
-    tracing::info!(
-        sources_scanned = report.sources_scanned,
-        mints = report.summary.mints,
-        citations = report.summary.citations,
-        orphans = report.summary.orphans.len(),
-        dangling = report.dangling.len(),
-        "graph report complete"
-    );
-
-    if let Err(error) = policy::emit(&report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    output::ExitClass::Success.exit_code()
-}
-
-/// Count the corpus's claims and emit the coverage report.
-fn run_coverage(plan: &ExecutionPlan, uncited: usize) -> ExitCode {
-    let report = coverage_with_plan(plan, uncited);
-
-    tracing::info!(
-        sources_scanned = report.sources_scanned,
-        covered = report.summary.covered,
-        claimed = report.summary.claimed,
-        unclaimed = report.summary.unclaimed,
-        mints = report.summary.mints,
-        citations = report.summary.citations,
-        uncited = report.summary.uncited,
-        intents = report.summary.intents,
-        unwitnessed = report.summary.unwitnessed,
-        "coverage report complete"
-    );
-
-    if let Err(error) = policy::emit(&report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    output::ExitClass::Success.exit_code()
-}
-
-/// Measure the corpus's shape and emit the report.
-fn run_shape(plan: &ExecutionPlan) -> ExitCode {
-    let report = shape_with_plan(plan);
-
-    tracing::info!(
-        sources_scanned = report.sources_scanned,
-        documents_measured = report.summary.documents_measured,
-        environments = report.summary.environments,
-        named = report.summary.named,
-        words_p50 = report.summary.words.p50,
-        words_p90 = report.summary.words.p90,
-        division_words_p50 = report.summary.division_words.p50,
-        "shape report complete"
-    );
-
-    if let Err(error) = policy::emit(&report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    output::ExitClass::Success.exit_code()
-}
-
-/// Verify or regenerate every assembled publication and emit the report.
-fn run_assemble(
-    plan: AssemblyWritePlan<'_>,
-    write: bool,
-    output: &checker_output::CheckOutputArgs,
-    debug: bool,
-    command_started: Instant,
-) -> ExitCode {
-    let report = assemble_with_write_plan(plan, write);
-    let elapsed_micros = command_started.elapsed().as_micros();
-
-    tracing::info!(
-        declared = report.assemblies.len(),
-        dormant = report
-            .assemblies
-            .iter()
-            .filter(|assembly| assembly.dormant)
-            .count(),
-        written = report
-            .assemblies
-            .iter()
-            .filter(|assembly| assembly.written)
-            .count(),
-        failures = report.failures,
-        elapsed_micros,
-        write,
-        "assembly complete"
-    );
-
-    let timed_report = TimedReport {
-        report: &report,
-        elapsed_micros,
-    };
-
-    if !write {
-        return finish_judgment(&timed_report, report.failures == 0, output, debug);
-    }
-    if let Err(error) = policy::emit(&timed_report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    if report.failures == 0 {
-        output::ExitClass::Success.exit_code()
-    } else {
-        ExitCode::from(FINDINGS)
-    }
-}
-
-/// Format Markdown paths and emit the result.
-fn run_fmt(
-    paths: &[PathBuf],
-    check: bool,
-    output: &checker_output::CheckOutputArgs,
-    debug: bool,
-) -> ExitCode {
-    let report = match format_paths(paths, check) {
-        Ok(report) => report,
-        Err(error) => {
-            tracing::error!(error = %error, check, "markdown formatting failed");
-            return output::ExitClass::Failure.exit_code();
-        }
-    };
-
-    for change in &report.changed {
-        if check {
-            tracing::info!(
-                path = change.path,
-                elapsed_micros = change.elapsed_micros,
-                "markdown would change"
-            );
-        } else {
-            tracing::info!(
-                path = change.path,
-                elapsed_micros = change.elapsed_micros,
-                "markdown formatted"
-            );
-        }
-    }
-
-    for rejection in &report.rejected {
-        if let (Some(event_index), Some(difference), Some(input_range)) = (
-            rejection.event_index,
-            rejection.difference.as_deref(),
-            rejection.input_range.as_ref(),
-        ) {
-            tracing::error!(
-                path = rejection.path,
-                kind = rejection.kind,
-                cause = rejection.cause,
-                event_index,
-                difference,
-                input_start = input_range.start,
-                input_end = input_range.end,
-                elapsed_micros = rejection.elapsed_micros,
-                "markdown rejected"
-            );
-        } else {
-            tracing::error!(
-                path = rejection.path,
-                kind = rejection.kind,
-                cause = rejection.cause,
-                elapsed_micros = rejection.elapsed_micros,
-                "markdown rejected"
-            );
-        }
-    }
-
-    tracing::info!(
-        files_scanned = report.files_scanned,
-        files_changed = report.files_changed,
-        files_rejected = report.files_rejected,
-        elapsed_micros = report.elapsed_micros,
-        check,
-        "markdown formatting complete"
-    );
-
-    if check {
-        return finish_judgment(
-            &report,
-            report.files_rejected == 0 && !report.has_changes(),
-            output,
-            debug,
-        );
-    }
-    if let Err(error) = policy::emit(&report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    if report.files_rejected != 0 || (check && report.has_changes()) {
-        ExitCode::from(FINDINGS)
-    } else {
-        output::ExitClass::Success.exit_code()
-    }
-}
-
-/// Dispatch the burn command to whichever of its four readings was asked for.
-///
-/// The three maintenance modes are mutually exclusive. Audit and append read one
-/// request from standard input and require a response path, so a mode named
-/// without its durable receipt is a usage failure rather than a run with a
-/// default. Bare verification and the lowering write are the fourth reading, and
-/// the write lowers the declared lists beside the Markdown registers it has
-/// always rewritten.
-fn run_burn_command(
-    plan: &ExecutionPlan,
-    write: bool,
-    maintenance: Option<(Operation, Option<PathBuf>)>,
-    command_started: Instant,
-) -> ExitCode {
-    if let Some((operation, output)) = maintenance {
-        let Some(output) = output else {
-            return output::ExitClass::Usage.exit_code();
-        };
-
-        return run_maintenance(plan.control_write(), operation, &output);
-    }
-
-    let writer = plan.burn_write();
-
-    if let Err(code) = refuse_incoherent_write(writer.guard(), write) {
-        return code;
-    }
-
-    let lowered = match lower_declared_lists(writer, write) {
-        Ok(lowered) => lowered,
-        Err(error) => {
-            tracing::error!(error = %error, "could not lower the declared lists");
-
-            return output::ExitClass::Failure.exit_code();
-        }
-    };
-
-    run_burn(writer, write, lowered, command_started)
-}
-
-/// Lower the declared lists to the census, where a lowering write asked for it.
-///
-/// The Markdown registers keep their own writer; what this adds is that a wave
-/// which has earned a lower ceiling records it in the declaration as well. A run
-/// that is not writing, and a tree with no declaration, both have nothing to
-/// lower.
-fn lower_declared_lists(plan: BurnWritePlan<'_>, write: bool) -> std::io::Result<bool> {
-    if write {
-        lower_lists_with_plan(plan.control())
-    } else {
-        Ok(false)
-    }
-}
-
-/// Run one controlled maintenance mode and emit its response.
-///
-/// The response file and the stdout object are the same bytes: the file is made
-/// durable first and copied to stdout afterwards, so the receipt travelling with
-/// a change and the object a caller reads cannot tell different stories
-/// (´rule:lintcontracts:maintenance´). A refused precondition leaves
-/// the configuration and the response path unchanged and writes no stdout. The
-/// request arrives through standard input and is handed to the control plan as
-/// bytes rather than as a path (´rule:lintcontracts:maintenance´).
-fn run_maintenance(
-    plan: ControlWritePlan<'_>,
-    operation: Operation,
-    output: &std::path::Path,
-) -> ExitCode {
-    use std::io::Read as _;
-
-    let mut request = Vec::new();
-    let read = std::io::stdin().lock().read_to_end(&mut request);
-
-    if let Err(error) = read {
-        tracing::error!(error = %error, "failed to read the maintenance request from stdin");
-
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    match maintain_with_plan(plan, operation, &request, output) {
-        Control::Refused { message } => {
-            tracing::error!(operation = operation.as_str(), message = %message, "the maintenance mode refused to run");
-
-            output::ExitClass::Failure.exit_code()
-        }
-        Control::Completed { bytes, failures } => {
-            use std::io::Write as _;
-
-            tracing::info!(
-                operation = operation.as_str(),
-                failures,
-                "maintenance complete"
-            );
-
-            if let Err(error) = std::io::stdout().write_all(&bytes) {
-                tracing::error!(error = %error, "failed to write JSON to stdout");
-
-                return output::ExitClass::Failure.exit_code();
-            }
-
-            if failures == 0 {
-                output::ExitClass::Success.exit_code()
-            } else {
-                ExitCode::from(FINDINGS)
-            }
-        }
-    }
-}
-
-/// Census every burn list and emit the report.
-fn run_burn(
-    plan: BurnWritePlan<'_>,
-    write: bool,
-    lowered: bool,
-    command_started: Instant,
-) -> ExitCode {
-    let mut report = burn_with_write_plan(plan, write);
-    report.lowered = lowered;
-    let elapsed_micros = command_started.elapsed().as_micros();
-
-    for family in &report.families {
-        tracing::info!(
-            family = family.family,
-            files_scanned = family.files_scanned,
-            occurrences = family.occurrences,
-            files_holding = family.files_holding,
-            registered = family.registered,
-            owed = family.owed,
-            excluded = family.excluded.join(", "),
-            "burn list censused"
-        );
-    }
-
-    tracing::info!(
-        declared = report.families.len(),
-        occurrences = report
-            .families
-            .iter()
-            .map(|family| family.occurrences)
-            .sum::<usize>(),
-        failures = report.failures,
-        elapsed_micros,
-        write,
-        lowered,
-        "burn census complete"
-    );
-
-    let timed_report = TimedReport {
-        report: &report,
-        elapsed_micros,
-    };
-
-    if let Err(error) = policy::emit(&timed_report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    if report.failures == 0 {
-        output::ExitClass::Success.exit_code()
-    } else {
-        ExitCode::from(FINDINGS)
-    }
-}
-
-/// Verify or regenerate three generated surfaces — both projections of ADR-T-017 and
-/// the constant pins of ADR-T-018 — and emit the report.
-fn run_project(
-    plan: &ProjectionWritePlan<'_>,
-    write: bool,
-    output: &checker_output::CheckOutputArgs,
-    debug: bool,
-    command_started: Instant,
-) -> ExitCode {
-    let report = project_with_write_plan(plan, write);
-    let elapsed_micros = command_started.elapsed().as_micros();
-
-    tracing::info!(
-        index_considered = report.index.considered,
-        index_unchanged = report.index.unchanged,
-        index_rewritten = report.index.rewritten,
-        index_bootstrapped = report.index.bootstrapped,
-        matrix_considered = report.matrix.considered,
-        matrix_unchanged = report.matrix.unchanged,
-        matrix_rewritten = report.matrix.rewritten,
-        matrix_bootstrapped = report.matrix.bootstrapped,
-        failures = report.failures,
-        elapsed_micros,
-        write,
-        "projection complete"
-    );
-
-    let timed_report = TimedReport {
-        report: &report,
-        elapsed_micros,
-    };
-
-    if !write {
-        return finish_judgment(&timed_report, report.failures == 0, output, debug);
-    }
-    if let Err(error) = policy::emit(&timed_report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    if report.failures == 0 {
-        output::ExitClass::Success.exit_code()
-    } else {
-        ExitCode::from(FINDINGS)
-    }
-}
-
-/// Sweep an inventory profile's labels and emit the report.
-fn run_fix(plan: FixWritePlan<'_>, profile: Profile, write: bool, allow_dirty: bool) -> ExitCode {
-    let dry_run = !write;
-
-    if write && !allow_dirty {
-        match is_tree_dirty(plan.root()) {
-            Ok(true) => {
-                tracing::error!(
-                    "the working tree has uncommitted changes; pass --allow-dirty to sweep anyway"
-                );
-                return output::ExitClass::Failure.exit_code();
-            }
-            Ok(false) => {}
-            Err(error) => {
-                tracing::error!(error = %error, "could not establish whether the working tree is clean");
-                return output::ExitClass::Failure.exit_code();
-            }
-        }
-    }
-
-    let report = match profile {
-        Profile::Test => fix_with_write_plan(plan, dry_run),
-        Profile::Todo => fix_todo_with_write_plan(plan, dry_run),
-    };
-
-    tracing::info!(
-        profile = report.profile,
-        covered = report.outcome.covered,
-        inserted = report.outcome.inserted,
-        repaired = report.outcome.repaired,
-        unchanged = report.outcome.unchanged,
-        refused = report.outcome.refused,
-        files_changed = report.outcome.files_changed,
-        dry_run,
-        "label sweep complete"
-    );
-
-    if let Err(error) = policy::emit(&report) {
-        tracing::error!(error = %error, "failed to write JSON to stdout");
-        return output::ExitClass::Failure.exit_code();
-    }
-
-    if report.failures == 0 {
-        output::ExitClass::Success.exit_code()
-    } else {
-        ExitCode::from(FINDINGS)
     }
 }
 
@@ -1532,8 +1062,12 @@ mod identity_tests {
     /// ´test:unit:failed-observation-delivery-keeps-the-selected-exit´
     #[test]
     fn failed_observation_delivery_keeps_the_selected_exit() {
-        let observation =
-            super::observation::record_operation(super::Entry::LibraryRoot, |_| ()).observation;
+        let observation = super::observation::record_operation(
+            superloop_lint::observation_profile("check"),
+            super::observation::Entry::LibraryRoot,
+            |_| (),
+        )
+        .observation;
         let code = std::process::ExitCode::from(3);
         let retained = super::finish_observation(code, observation, |_| {
             Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))

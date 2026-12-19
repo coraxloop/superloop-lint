@@ -1,18 +1,23 @@
 //! Linter-owned checker output, report and stamp composition.
 use super::output::{ExitClass, redact_text, stdout_tty_refusal_record};
 use super::policy;
-use super::policy::{
-    emit, emit_control_plane_record, init_json_tracing_with_debug, install_json_panic_hook,
-};
+use super::policy::{emit_control_plane_record, install_json_panic_hook};
 use publication::PublicationChange;
 use std::io;
 use std::process::ExitCode;
 use superloop_file_publication as publication;
+use superloop_lint::observation::FailureClass;
 
 /// A completed checker verdict and its report.
 pub struct CheckOutcome<Report> {
     pub report: Report,
     pub clean: bool,
+}
+
+/// A command exit and the refusal class already determined by publication.
+pub struct CheckCommandResult {
+    pub code: ExitCode,
+    pub refusal: Option<FailureClass>,
 }
 
 /// Run an ADR-014 checker that produces a JSON report and a verdict.
@@ -26,18 +31,17 @@ pub struct CheckOutcome<Report> {
 /// `Err` is reserved for an incomplete command and exits 1.
 pub fn run_check_command<Report, CommandError, Run>(
     command_name: &str,
-    debug: bool,
-    default_level: tracing::Level,
+    _debug: bool,
+    _default_level: tracing::Level,
     output: &CheckOutputArgs,
     run: Run,
-) -> ExitCode
+) -> CheckCommandResult
 where
     Report: serde::Serialize,
     CommandError: std::fmt::Display,
     Run: FnOnce() -> Result<CheckOutcome<Report>, CommandError>,
 {
     install_json_panic_hook(command_name);
-    init_json_tracing_with_debug(debug, default_level);
 
     // Direct mode (no --write-report/--write-stamp) refuses terminal stdout *before*
     // any semantic work: the JSON result would have nowhere safe to go,
@@ -50,7 +54,11 @@ where
         && let Some(record) = stdout_tty_refusal_record(command_name)
     {
         let _ignored = emit_control_plane_record(&record);
-        return ExitClass::Usage.exit_code();
+        policy::mark_refusal(FailureClass::Terminal);
+        return CheckCommandResult {
+            code: ExitClass::Usage.exit_code(),
+            refusal: Some(FailureClass::Terminal),
+        };
     }
 
     let outcome = match run() {
@@ -58,13 +66,21 @@ where
         Err(error) => {
             // ADR-010: arbitrary errors may embed credential URLs.
             tracing::error!(error = %redact_text(&error.to_string()), "command failed");
-            return ExitClass::Failure.exit_code();
+            policy::mark_refusal(FailureClass::Verification);
+            return CheckCommandResult {
+                code: ExitClass::Failure.exit_code(),
+                refusal: Some(FailureClass::Verification),
+            };
         }
     };
 
     if let Err(error) = policy::require_consistent_runtime() {
         tracing::error!(error = %error, "Python reader runtime refused");
-        return ExitClass::Failure.exit_code();
+        policy::mark_refusal(FailureClass::Reader);
+        return CheckCommandResult {
+            code: ExitClass::Failure.exit_code(),
+            refusal: Some(FailureClass::Reader),
+        };
     }
 
     let published = if outcome.clean {
@@ -83,12 +99,36 @@ where
     };
 
     match published {
-        Ok(()) if outcome.clean => ExitClass::Success.exit_code(),
-        Ok(()) => ExitCode::from(3),
-        Err(CheckResultError::TtyRefusal) => ExitClass::Usage.exit_code(),
+        Ok(()) if outcome.clean => CheckCommandResult {
+            code: ExitClass::Success.exit_code(),
+            refusal: None,
+        },
+        Ok(()) => CheckCommandResult {
+            code: ExitCode::from(3),
+            refusal: None,
+        },
+        Err(CheckResultError::TtyRefusal) => {
+            policy::mark_refusal(FailureClass::Terminal);
+            CheckCommandResult {
+                code: ExitClass::Usage.exit_code(),
+                refusal: Some(FailureClass::Terminal),
+            }
+        }
         Err(error) => {
             tracing::error!(error = %error, "failed to publish the check result");
-            ExitClass::Failure.exit_code()
+            let class = match &error {
+                CheckResultError::Io(_) => FailureClass::Publication,
+                CheckResultError::InconsistentRuntime(_) => FailureClass::Reader,
+                CheckResultError::InvalidMode | CheckResultError::AliasedOutputs(_) => {
+                    FailureClass::Admission
+                }
+                CheckResultError::TtyRefusal => FailureClass::Terminal,
+            };
+            policy::mark_refusal(class);
+            CheckCommandResult {
+                code: ExitClass::Failure.exit_code(),
+                refusal: Some(class),
+            }
         }
     }
 }
@@ -116,6 +156,7 @@ where
 /// Returns the underlying I/O error, or an `InvalidData` error for an
 /// existing nonempty stamp.
 pub fn touch_stamp(path: &std::path::Path) -> io::Result<()> {
+    let _stage = superloop_lint::observation_span!("publication.stamp").entered();
     match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -239,7 +280,7 @@ pub fn finish_check_command<T: serde::Serialize>(
                 let _ignored = emit_control_plane_record(&record);
                 return Err(CheckResultError::TtyRefusal);
             }
-            emit(report)?;
+            policy::emit_unobserved(report).map_err(|error| CheckResultError::Io(error.error))?;
             Ok(())
         }
 
@@ -249,7 +290,10 @@ pub fn finish_check_command<T: serde::Serialize>(
             // the publication's freshness components; a mode-repaired
             // report is still a current report.
             let _change = write_json_report_if_changed(report_path, report)?;
-            touch_stamp(stamp_path)?;
+            if let Err(error) = touch_stamp(stamp_path) {
+                policy::mark_publication_attempt(false);
+                return Err(error.into());
+            }
             Ok(())
         }
 
@@ -278,7 +322,13 @@ fn write_json_report_if_changed<T: serde::Serialize>(
     let mut bytes = policy::publication_json(value)?;
     bytes.push(b'\n');
 
-    publication::publish_file(path, &bytes, publication::PublicationMode::Public)
+    let result = superloop_lint::observation::destination::publish_file(
+        path,
+        &bytes,
+        publication::PublicationMode::Public,
+    );
+    policy::mark_publication_attempt(result.is_ok());
+    result
 }
 
 #[cfg(test)]

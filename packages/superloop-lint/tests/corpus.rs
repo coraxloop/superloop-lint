@@ -89,7 +89,7 @@
 //! | [`the_burn_command_reports_elapsed_micros`] | cli | The burn command reports its wall time in the result object, matching the judging commands that decide a corpus verdict. |
 //! | [`the_external_document_in_public_pack_mode_is_honored_and_its_path_reported`] | burn | Public-pack mode reads the outside-tree document when the declared local document is absent, reports the supplied path and external source kind, and uses its modes to find public occurrences with their file and line while preserving the policy-local exclusion. |
 //! | [`two_runs_over_the_same_tree_produce_payload_identical_reports`] | report | Two superloop-pack checks over the same immutable tree and verifier input emit identical JSON payloads after eliding the wall-time field, so neither filesystem order nor value matching introduces report drift. |
-//! | [`check_observation_covers_admission_and_publication`] | observation | A completed direct check records entry, work, publication and wire-form progress. |
+//! | [`check_observation_covers_admission_and_publication`] | observation | A completed direct check records entry, work and publication. |
 //! | [`check_observation_survives_filters_and_configuration_refusal`] | observation | Tracing filters cannot hide the final observation on configuration refusal. |
 //! | [`a_clean_build_check_publishes_stable_report_bytes`] | cli | A clean build check publishes stable report bytes and an empty, refreshed stamp. |
 //! | [`a_failing_build_check_never_stamps_success`] | cli | A completed check with findings writes a report but never a success stamp. |
@@ -123,11 +123,17 @@
 //! | [`nondeferred_inline_owner_rewrite_is_valid`] | control | The shared envelope boundary rewrites inline owners without duplicating keys even without deferred policies, and malformed source is refused unchanged. |
 //! | [`programme_outside_checkout_names_tracked_directory_requirement`] | cli | A programme outside Git names its row and its tracked-directory requirement. |
 
+#[path = "support/observation_fixtures.rs"]
+mod observation_fixtures;
+use observation_fixtures::*;
+#[path = "support/observation.rs"]
+mod observation_support;
+
 use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use superloop_lint::{
     Adoption, Assembly, BurnList, CodeSurface, ExecutionPlan, Finding, LegacyRule, Location,
@@ -2058,9 +2064,6 @@ fn an_imported_owner_with_a_partition_is_refused() {
 }
 use sha2::{Digest, Sha256};
 
-#[path = "support/git.rs"]
-mod git_fixture;
-
 fn index_adoption(
     packages: &[Package],
     names: Option<&OwnerNames>,
@@ -2073,12 +2076,6 @@ fn index_adoption(
         fixture_kind_registry(),
         "index",
     )
-}
-
-fn write(root: &Path, relative: &str, text: &str) {
-    let path = root.join(relative);
-    fs::create_dir_all(path.parent().expect("parent")).expect("create");
-    fs::write(path, text).expect("write");
 }
 
 fn codes(findings: &[Finding]) -> Vec<&'static str> {
@@ -2769,103 +2766,6 @@ fn a_small_declared_graph_reports_totals_orphans_dangles_and_hubs() {
             "every mint is cited or is not"
         );
     }
-}
-
-/// The parts directory of the one adopted assembly, and the document it publishes.
-const SPEC_PARTS: &str = "packages/project-b/docs/spec";
-const SPEC_TARGET: &str = "packages/project-b/docs/spec.md";
-
-/// The fictional kind registry shared by command-level corpus fixtures.
-const FIXTURE_ENVIRONMENTS: &str = "reserved_kinds = [\"test\"]\n\
-    reserved_extensions = [\"const\", \"legacy\", \"todo\"]\n\n\
-    environments = [\n\
-      { environment = \"Appendix\", kind = \"app\" },\n\
-      { environment = \"Assertion\", kind = \"claim\" },\n\
-      { environment = \"Convention\", kind = \"conv\" },\n\
-      { environment = \"Document\", kind = \"doc\" },\n\
-      { environment = \"Entry\", kind = \"entry\" },\n\
-      { environment = \"Invariant\", kind = \"inv\" },\n\
-      { environment = \"Meta-theorem\", kind = \"metathm\" },\n\
-      { environment = \"Note\", kind = \"rem\" },\n\
-      { environment = \"Part\", kind = \"part\" },\n\
-      { environment = \"Section\", kind = \"sec\" },\n\
-      { environment = \"Table\", kind = \"tab\" },\n\
-      { environment = \"Theorem\", kind = \"thm\" },\n\
-    ]\n\n\
-    extensions = [\n\
-      { environment = \"Constant\", kind = \"const\" },\n\
-      { environment = \"To-do\", kind = \"todo\" },\n\
-    ]\n";
-
-/// One part of the fixture specification.
-fn spec_part(name: &str, body: &str) -> String {
-    format!(
-        "## The {name} part · `sec:fixture:{name}`\n\n**Invariant ({name})** · `inv:fixture:{name}`\n\n{body}\n"
-    )
-}
-
-/// The fixture manifest, given the rows it lists.
-fn spec_manifest(rows: &str) -> String {
-    format!(
-        "# The specification manifest\n\n\
-         **Convention (Assembly)** · `conv:fixture:assembly`\n\n\
-         | Part |\n| --- |\n{rows}\n"
-    )
-}
-
-/// Lay out a parts directory carrying two parts and listing both.
-/// The owner file the assembly fixtures are partitioned by.
-///
-/// Wider than the starting owner file because these fixtures stand under the
-/// package tree rather than under the record tree, and every tracked path must
-/// be accounted for the partition to be total.
-const SPEC_OWNERS: &str = "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\n\
-    partitions = [{ name = \"package-trees\", owner = \"PROJECTA\", pattern = '%s\"packages\" [ \"/\" *VCHAR ]' }, \
-    { name = \"declared-surface\", owner = \"PROJECTA\", pattern = '%s\".linter\" [ \"/\" *VCHAR ]' }]\n\
-    may_cite = []\n";
-
-/// Declare the publication the assembly fixtures assemble.
-///
-/// The parts and the target used to be compiled into the linter, so a fixture
-/// carrying the tree was a fixture the tool already knew how to assemble. They
-/// are the corpus's to state now, which is why an assembly fixture declares one:
-/// a tree that has not said what it publishes has nothing to publish.
-fn declare_spec_publication(root: &Path) {
-    declare(
-        root,
-        SPEC_OWNERS,
-        FIXTURE_ENVIRONMENTS,
-        DECLARED_POLICIES,
-        DECLARED_LISTS,
-    );
-    write(
-        root,
-        ".linter/policy-assembly-publications.toml",
-        &format!(
-            "namespace = \"class.linter.policy.assembly-publications\"\nversion = [1, 0, 0]\n\n\
-             [owners.PROJECTA]\nspec = {{ parts = \"{SPEC_PARTS}\", target = \"{SPEC_TARGET}\" }}\n"
-        ),
-    );
-}
-
-fn spec_fixture(root: &Path) {
-    declare_spec_publication(root);
-
-    write(
-        root,
-        &format!("{SPEC_PARTS}/assembly.md"),
-        &spec_manifest("| ``alpha.md`` |\n| ``beta.md`` |"),
-    );
-    write(
-        root,
-        &format!("{SPEC_PARTS}/alpha.md"),
-        &spec_part("alpha", "The first part."),
-    );
-    write(
-        root,
-        &format!("{SPEC_PARTS}/beta.md"),
-        &spec_part("beta", "The second part."),
-    );
 }
 
 /// The assemble and check commands agree through the whole cycle: unpublished
@@ -4853,39 +4753,6 @@ fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-/// Write the five declared files into a tree's declaration directory.
-///
-/// The four declarations are written under the envelope allocated for each
-/// schema, because the loader requires one of every declared file before it
-/// interprets a single declaration. What a caller passes is therefore the
-/// declaration it is testing rather than the header every declared file repeats.
-fn declare(root: &Path, owners: &str, environments: &str, policies: &str, lists: &str) {
-    for (file, schema, text) in [
-        ("owners", "owners", owners),
-        ("environments", "environments", environments),
-        ("policies", "policies", policies),
-        ("lists", "lists", lists),
-        (
-            "shape",
-            "shape",
-            "universe = \"git-tracked\"\n\nignore = []\n",
-        ),
-    ] {
-        write(
-            root,
-            &format!(".linter/{file}.toml"),
-            &format!(
-                "namespace = \"{}.{schema}\"\nversion = [1, 0, 0]\n\n{text}",
-                if schema == "lists" || schema.starts_with("policy.") {
-                    "class.linter"
-                } else {
-                    "org.example.linter"
-                }
-            ),
-        );
-    }
-}
-
 /// Give legacy semantic fixtures an explicit, untracked declaration without
 /// changing the tracked corpus they exercise.
 fn ensure_fixture_surface(root: &Path) {
@@ -4923,47 +4790,6 @@ fn ensure_fixture_surface(root: &Path) {
     }
 }
 
-/// Make a fixture tree a repository whose tracked corpus is everything in it.
-///
-/// The partition's accounting universe is the tracked corpus rather than the
-/// physical tree, so a fixture that means to be partitioned has to be a
-/// repository. An untracked tree has an empty universe, against which every
-/// inclusion row is vacuously total and no path can be unaccounted — the
-/// opposite of what these fixtures exist to show.
-///
-/// The index is built directly so neither an external executable nor ambient
-/// ignore configuration can decide what the fixture tracks.
-fn track(root: &Path) {
-    git_fixture::track_all(root);
-}
-
-/// The owner file a declared fixture starts from, accounting the whole tree.
-const DECLARED_OWNERS: &str = "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\n\
-    partitions = [{ name = \"decision-records\", owner = \"PROJECTA\", pattern = '%s\"adr\" [ \"/\" *VCHAR ]' }, \
-    { name = \"declared-surface\", owner = \"PROJECTA\", pattern = '%s\".linter\" [ \"/\" *VCHAR ]' }]\n\
-    may_cite = []\n";
-
-/// The activation file a declared fixture starts from.
-const DECLARED_POLICIES: &str =
-    "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n";
-
-/// The list file a declared fixture starts from.
-const DECLARED_LISTS: &str = "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n";
-
-fn build_mode_fixture(source: &str) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("temporary corpus");
-    write(root.path(), "adr/001-one.md", source);
-    declare(
-        root.path(),
-        DECLARED_OWNERS,
-        FIXTURE_ENVIRONMENTS,
-        DECLARED_POLICIES,
-        DECLARED_LISTS,
-    );
-    track(root.path());
-    root
-}
-
 fn run_build_check(root: &Path, report: &Path, stamp: &Path) -> std::process::Output {
     run_build_check_with_filter(root, report, stamp, None)
 }
@@ -4991,27 +4817,9 @@ fn run_build_check_with_filter(
         .expect("run build-mode check")
 }
 
-fn stderr_records(output: &std::process::Output) -> Vec<serde_json::Value> {
-    output
-        .stderr
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| serde_json::from_slice(line).expect("JSON stderr record"))
-        .collect()
-}
+use observation_support::{final_observation, stderr_records};
 
-fn final_observation(output: &std::process::Output) -> serde_json::Value {
-    let records = stderr_records(output);
-    let observations: Vec<_> = records
-        .iter()
-        .filter(|record| record["kind"] == "observation")
-        .collect();
-    assert_eq!(observations.len(), 1, "{:?}", output.stderr);
-    assert_eq!(records.last(), Some(observations[0]));
-    observations[0]["fields"]["observation"].clone()
-}
-
-/// A completed direct check records entry, work, publication and wire-form progress.
+/// A completed direct check records entry, work and publication.
 ///
 /// # Panics
 /// Panics only if the fixture or executable fails its output contract.
@@ -5034,6 +4842,10 @@ fn check_observation_covers_admission_and_publication() {
     assert_eq!(observation["output"], "direct");
     assert_eq!(observation["publication"], "complete");
     assert_eq!(observation["exit_code"], 0);
+    assert_eq!(
+        observation_support::stage_by_path(&observation, &["check"])["name"],
+        "check"
+    );
     let stages = observation["stages"].as_array().expect("stages");
     assert_eq!(stages[0]["name"], "check");
     for name in [
@@ -5043,7 +4855,7 @@ fn check_observation_covers_admission_and_publication() {
         "plan.compile",
         "reader.prepare",
         "check.evaluate",
-        "result.publish",
+        "publication.result",
     ] {
         assert!(stages.iter().any(|stage| stage["name"] == name), "{name}");
     }
@@ -5051,31 +4863,16 @@ fn check_observation_covers_admission_and_publication() {
         .iter()
         .map(|stage| stage["counts"]["checks_run"].as_u64().unwrap_or(0))
         .sum();
-    assert_eq!(checks_run, 17);
-    assert_eq!(
-        observation["unmeasured"]
-            .as_array()
-            .expect("unmeasured")
-            .len(),
-        12
-    );
+    assert_eq!(checks_run, 11);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
     assert!(report["elapsed_micros"].is_number());
 
-    let progress = stderr_records(&output);
-    let admission = progress
-        .iter()
-        .find(|record| record["fields"]["stage"] == "admission.output")
-        .expect("admission progress");
-    let fields = admission["fields"].as_object().expect("progress fields");
-    assert!(!fields.contains_key("policy"));
-    assert!(!fields.contains_key("owner"));
-    assert_eq!(fields["outcome"], "completed");
-    let profile = progress
-        .iter()
-        .find(|record| record["fields"]["stage"] == "inventory.tests")
-        .expect("profile progress");
-    assert_eq!(profile["fields"]["policy"], "profile.tests-conform");
+    assert!(
+        stages
+            .iter()
+            .any(|stage| stage["name"] == "check.inventory.tests"
+                && stage["policy"] == "profile.tests-conform")
+    );
 }
 
 /// Tracing filters cannot hide the final observation on configuration refusal.
@@ -5087,15 +4884,41 @@ fn check_observation_covers_admission_and_publication() {
 #[test]
 fn check_observation_survives_filters_and_configuration_refusal() {
     let root = tempfile::tempdir().expect("fixture");
-    for filter in ["off", "debug"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
-            .env("RUST_LOG", filter)
+    for filter in [
+        None,
+        Some("off"),
+        Some("error"),
+        Some("debug"),
+        Some("superloop-lint-observation=off"),
+        Some("superloop-lint-observation=trace"),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+        if let Some(filter) = filter {
+            command.env("RUST_LOG", filter);
+        } else {
+            command.env_remove("RUST_LOG");
+        }
+        let output = command
             .args(["check", "--root"])
             .arg(root.path())
             .output()
             .expect("refused check");
         assert_eq!(output.status.code(), Some(1));
         assert_eq!(output.stdout, b"");
+        if filter == Some("error") {
+            for record in stderr_records(&output)
+                .into_iter()
+                .filter(|record| record["kind"] != "observation")
+            {
+                assert!(record.get("span").is_none(), "{record}");
+                assert!(record.get("spans").is_none(), "{record}");
+            }
+        }
+        if filter == Some("superloop-lint-observation=trace") {
+            assert!(stderr_records(&output).iter().all(|record| {
+                record["kind"] == "observation" || record["target"] != "superloop-lint-observation"
+            }));
+        }
         let observation = final_observation(&output);
         assert_eq!(observation["publication"], "not-attempted");
         assert_eq!(
@@ -5103,9 +4926,36 @@ fn check_observation_survives_filters_and_configuration_refusal() {
                 .as_array()
                 .expect("stages")
                 .last()
-                .expect("last")["outcome"],
-            "refused"
+                .expect("last")["outcomes"]["refused"],
+            1
         );
+    }
+    for (filter, debug, expect_debug) in [
+        (None, true, true),
+        (Some("warn"), true, false),
+        (None, false, false),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+        if let Some(filter) = filter {
+            command.env("RUST_LOG", filter);
+        } else {
+            command.env_remove("RUST_LOG");
+        }
+        if debug {
+            command.arg("--debug");
+        }
+        let output = command
+            .args(["check", "--root"])
+            .arg(root.path())
+            .output()
+            .expect("diagnostic filter check");
+        let records = stderr_records(&output);
+        let has_debug = records.iter().any(|record| {
+            record["level"] == "DEBUG" && record["fields"]["code"] == "diagnostic_filter_ready"
+        });
+        assert_eq!(has_debug, expect_debug, "{filter:?} {debug}");
+        assert!(records.iter().any(|record| record["level"] == "ERROR"));
+        assert_eq!(final_observation(&output)["schema"], 2);
     }
 }
 
@@ -5566,57 +5416,6 @@ fn a_title_minting_the_departed_document_kind_fails_at_the_catalogue() {
     assert_eq!(repaired["heads_validated"], 1);
 }
 
-/// Run one command from inside its fixture so every reported root is `.`.
-fn observable(root: &Path, arguments: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
-        .env("RUST_LOG", "off")
-        .current_dir(root)
-        .args(arguments)
-        .args(["--root", "."])
-        .output()
-        .expect("run the characterized command")
-}
-
-/// Run one command with caller-supplied standard input from inside its fixture.
-///
-/// A child is entitled to exit without draining its stdin: only the controlled
-/// maintenance modes read a request at all, and a rejected command line leaves the
-/// binary before the read. A read end the child has closed therefore says nothing
-/// about the characterization — the frozen bytes, the exit code, and the response
-/// file are the verdict. Any other write failure is a fault of the harness itself
-/// and must be seen.
-fn observable_with_input(root: &Path, arguments: &[&str], input: &[u8]) -> std::process::Output {
-    use std::io::Write as _;
-
-    let mut child = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
-        .env("RUST_LOG", "off")
-        .current_dir(root)
-        .args(arguments)
-        .args(["--root", "."])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("start the characterized command");
-
-    let write = child
-        .stdin
-        .take()
-        .expect("piped standard input")
-        .write_all(input);
-    if let Err(error) = write {
-        assert_eq!(
-            error.kind(),
-            std::io::ErrorKind::BrokenPipe,
-            "write the characterized request: {error}"
-        );
-    }
-
-    child
-        .wait_with_output()
-        .expect("run the characterized command")
-}
-
 /// The lowercase SHA-256 spelling used by every byte oracle.
 fn byte_digest(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -5704,6 +5503,13 @@ fn frozen_observable(
     expected_len: usize,
     expected_digest: &str,
 ) {
+    let operation = match name {
+        "projection" => "project",
+        "assembly" => "assemble",
+        "control" => "burn",
+        "fix-test" | "fix-todo" => "fix",
+        other => other,
+    };
     frozen_observable_with_observation(
         name,
         output,
@@ -5711,7 +5517,7 @@ fn frozen_observable(
         expected_status,
         expected_len,
         expected_digest,
-        false,
+        Some(operation),
     );
 }
 
@@ -5722,7 +5528,7 @@ fn frozen_observable_with_observation(
     expected_status: i32,
     expected_len: usize,
     expected_digest: &str,
-    expected_observation: bool,
+    expected_observation: Option<&str>,
 ) {
     assert_eq!(
         output.status.code(),
@@ -5731,10 +5537,11 @@ fn frozen_observable_with_observation(
         output.stdout,
         output.stderr
     );
-    if expected_observation {
-        let records = stderr_records(output);
-        assert_eq!(records.len(), 1, "{name} stderr");
-        assert_eq!(final_observation(output)["operation"], "check");
+    if let Some(operation) = expected_observation {
+        observation_support::assert_observation_records(output, operation, 2, 1);
+        if operation == "check" && expected_status == 1 {
+            observation_support::assert_check_refusal_records(output);
+        }
     } else {
         assert_eq!(output.stderr, b"", "{name} stderr");
     }
@@ -5809,7 +5616,7 @@ fn characterizes_no_surface_bytes() {
             1,
             0,
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            name == "no-surface-check",
+            Some(arguments[0]),
         );
     }
 }
@@ -5862,71 +5669,6 @@ fn characterization_census_fixture() -> tempfile::TempDir {
     root
 }
 
-/// A projection fixture with one authored claim, one citing test, and an empty test folder.
-fn characterization_projection_fixture() -> tempfile::TempDir {
-    let acute = '\u{b4}';
-    let root = tempfile::tempdir().expect("temporary directory");
-    write(
-        root.path(),
-        "Cargo.toml",
-        "[workspace]\nmembers = [\"packages/demo\"]\n",
-    );
-    write(
-        root.path(),
-        "packages/demo/Cargo.toml",
-        "[package]\nname = \"example-demo\"\n",
-    );
-    write(
-        root.path(),
-        "packages/demo/src/tests/resonance.rs",
-        &format!(
-            "/// The widths are identical across the sweep.\n///\n\
-             /// {acute}claim:resonance:crossover-widths{acute}\n\
-             /// {acute}test:crate:widths-are-identical{acute}\n\
-             #[test]\nfn widths_are_identical() {{}}\n\n\
-             /// ({acute}claim:resonance:crossover-widths{acute})\n\
-             /// {acute}test:crate:widths-survive-the-surface{acute}\n\
-             #[test]\nfn widths_survive_the_surface() {{}}\n"
-        ),
-    );
-    write(
-        root.path(),
-        "packages/demo/src/maths/norms.rs",
-        "pub fn norm() {}\n",
-    );
-    declare(
-        root.path(),
-        "root_owner = \"DEMO\"\nowners = [\"DEMO\"]\n\
-         partitions = [{ name = \"fixture\", owner = \"DEMO\", pattern = '*VCHAR' }]\n\
-         may_cite = []\n",
-        "environments = []\n",
-        "policies = [\n\
-         { owner = \"DEMO\", policy = \"labels.mints-well-formed\" },\n\
-         { owner = \"DEMO\", policy = \"profile.tests-conform\" },\n\
-         { owner = \"DEMO\", policy = \"profile.constants-conform\" },\n\
-         { owner = \"DEMO\", policy = \"projection.test-indexes-current\" },\n\
-         { owner = \"DEMO\", policy = \"projection.test-matrices-current\" },\n\
-         { owner = \"DEMO\", policy = \"projection.constant-pins-current\" },\n\
-         ]\n",
-        "[DEMO.\"labels.mints-well-formed\"]\nallowances = []\n\n\
-         [DEMO.\"profile.tests-conform\"]\nallowances = []\n\n\
-         [DEMO.\"profile.constants-conform\"]\nallowances = []\n\n\
-         [DEMO.\"projection.test-indexes-current\"]\nallowances = []\n\n\
-         [DEMO.\"projection.test-matrices-current\"]\nallowances = []\n\n\
-         [DEMO.\"projection.constant-pins-current\"]\nallowances = []\n",
-    );
-    write(
-        root.path(),
-        ".linter/policy-owner-names.toml",
-        "namespace = \"class.linter.policy.owner.names\"\n\
-         version = [1, 0, 0]\n\n\
-         [set.name-prefix-ignore]\n\
-         example = \"example-\"\n",
-    );
-    track(root.path());
-    root
-}
-
 /// A check over this deliberately undeclared fixture refuses before findings
 /// can be ordered.
 ///
@@ -5943,7 +5685,7 @@ fn characterizes_check_bytes() {
         1,
         0,
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        true,
+        Some("check"),
     );
 }
 
@@ -6208,6 +5950,14 @@ fn characterizes_projection_bytes() {
         267,
         "2949efc2ac292b94f923613417fccda0b65f6a4316dd6ecaa05d16cf04049ab3",
     );
+    let write_observation = final_observation(&output);
+    assert_eq!(write_observation["detail_complete"], true);
+    assert_eq!(write_observation["loss"]["undeclared_counters"], 0);
+    let report_output = observable(root.path(), &["report"]);
+    assert_eq!(report_output.status.code(), Some(0), "{report_output:?}");
+    let report_observation = final_observation(&report_output);
+    assert_eq!(report_observation["detail_complete"], true);
+    assert_eq!(report_observation["loss"]["undeclared_counters"], 0);
 
     for (relative, expected_len, expected_digest) in [
         (
@@ -6923,7 +6673,13 @@ fn programme_outside_checkout_names_tracked_directory_requirement() {
             )))),
         "{stderr}"
     );
-    assert!(!stderr.contains("public-set"), "{stderr}");
+    assert!(
+        records
+            .iter()
+            .filter(|record| record["kind"] != "observation")
+            .all(|record| !record.to_string().contains("public-set")),
+        "{stderr}"
+    );
 }
 
 fn programme_command(root: &Path, arguments: &[&str]) -> std::process::Output {

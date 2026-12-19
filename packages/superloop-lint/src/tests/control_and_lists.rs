@@ -646,7 +646,7 @@ fn completed(control: Control) -> serde_json::Value {
 
 /// The message a refused run gave.
 fn refused(control: Control) -> String {
-    let Control::Refused { message } = control else {
+    let Control::Refused { message, .. } = control else {
         panic!("expected a refusal")
     };
 
@@ -2007,7 +2007,8 @@ fn an_envelope_defect_is_observation_rather_than_disagreement() {
     );
 
     let (input, output) = request(root.path(), &append);
-    let Control::Refused { message } = maintain(root.path(), Operation::Append, &input, &output)
+    let Control::Refused { message, .. } =
+        maintain(root.path(), Operation::Append, &input, &output)
     else {
         panic!("expected the undivided share to refuse the append");
     };

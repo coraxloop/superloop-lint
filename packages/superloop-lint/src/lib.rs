@@ -84,6 +84,7 @@
 mod abnf;
 mod adoption;
 mod application;
+pub use application::observation_profile;
 mod areas;
 mod assembly;
 mod burn;
@@ -239,7 +240,9 @@ pub use matrix::{
     assets_by_folder, committed_matrices, derive_matrix, planned_folders as folders,
     region as matrix_region, verify_planned_matrices as verify_matrices, write_matrix,
 };
-pub use meson_census::{MesonCensusRefusal, MesonCensusReport, audit_meson_census};
+pub use meson_census::{
+    MesonCensusRefusal, MesonCensusReport, audit_meson_census, audit_meson_census_classified,
+};
 pub use names::{
     Encoding, NamesParameters, conform as conform_names, violating_paths as violating_name_paths,
     well_formed,

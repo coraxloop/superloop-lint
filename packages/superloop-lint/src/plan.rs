@@ -113,12 +113,12 @@ impl ExecutionPlan {
     /// Returns declaration refusals without reading the corpus. Every
     /// materialized path enters the corpus over its bytes.
     pub fn compile(root: &Path, configuration: Configuration) -> Result<Self, PlanError> {
-        crate::observation::within_result(
-            crate::observation::StageId::PlanCompile,
-            crate::observation::Attribution::clear(),
-            crate::observation::FailureClass::Plan,
-            || Self::compile_unobserved(root, configuration),
-        )
+        let stage = crate::observation_span!("plan.compile").entered();
+        let result = Self::compile_unobserved(root, configuration);
+        if result.is_err() {
+            crate::observation::refuse(&stage, crate::observation::FailureClass::Plan);
+        }
+        result
     }
 
     fn compile_unobserved(root: &Path, configuration: Configuration) -> Result<Self, PlanError> {
@@ -1119,10 +1119,15 @@ impl WorkspacePlan {
         directory: &Path,
         findings: &mut Vec<Finding>,
     ) -> Option<toml::Table> {
+        use crate::observation::{WorkCounter as Counter, add_work};
+        let _stage = crate::observation_span!("reader.manifest").entered();
         let relative = Self::manifest_path(directory);
+        add_work(Counter::ReadAttempts, 1);
+        add_work(Counter::ReadConfigurationAttempts, 1);
         let text = match fs::read_to_string(root.join(&relative)) {
             Ok(text) => text,
             Err(error) => {
+                add_work(Counter::ReadFailures, 1);
                 findings.push(Finding::TraversalFailure {
                     path: crate::pattern::display_path(&relative),
                     message: error.to_string(),
@@ -1130,10 +1135,18 @@ impl WorkspacePlan {
                 return None;
             }
         };
+        add_work(Counter::FilesRead, 1);
+        let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+        add_work(Counter::BytesRead, bytes);
+        add_work(Counter::ReadConfigurationBytes, bytes);
+        add_work(Counter::ParseAttempts, 1);
+        add_work(Counter::ParseTomlAttempts, 1);
 
         match toml::from_str::<toml::Table>(&text) {
             Ok(table) => Some(table),
             Err(error) => {
+                add_work(Counter::ParseFailures, 1);
+                add_work(Counter::ParseTomlFailures, 1);
                 findings.push(Finding::TraversalFailure {
                     path: crate::pattern::display_path(&relative),
                     message: error.to_string(),
@@ -1345,49 +1358,36 @@ impl LabelPlan {
     /// Read the finite prose surface without performing discovery; return only its read failures, since configuration verification reports the corpus plan's findings once.
     #[must_use]
     pub fn read(&self, root: &Path) -> (Vec<Source>, Vec<Finding>) {
-        crate::observation::within_stage(
-            crate::observation::StageId::LabelsRead,
-            crate::observation::Attribution::clear(),
-            |_| {
-                let mut findings = Vec::new();
-                let sources = self
-                    .sources
-                    .iter()
-                    .filter_map(|path| {
-                        crate::observation::add_work(
-                            crate::observation::WorkCounter::ReadAttempts,
-                            1,
-                        );
-                        match fs::read_to_string(root.join(path)) {
-                            Ok(text) => {
-                                crate::observation::add_work(
-                                    crate::observation::WorkCounter::FilesRead,
-                                    1,
-                                );
-                                crate::observation::add_work(
-                                    crate::observation::WorkCounter::BytesRead,
-                                    u64::try_from(text.len()).unwrap_or(u64::MAX),
-                                );
-                                Some(Source::new(path.clone(), text))
-                            }
-                            Err(error) => {
-                                crate::observation::add_work(
-                                    crate::observation::WorkCounter::ReadFailures,
-                                    1,
-                                );
-                                findings.push(Finding::TraversalFailure {
-                                    path: crate::pattern::display_path(path),
-                                    message: error.to_string(),
-                                });
-                                None
-                            }
-                        }
-                    })
-                    .collect();
+        use crate::observation::{WorkCounter as Counter, add_work};
+        let _stage = crate::observation_span!("labels.read").entered();
+        let mut findings = Vec::new();
+        let sources = self
+            .sources
+            .iter()
+            .filter_map(|path| {
+                add_work(Counter::ReadAttempts, 1);
+                add_work(Counter::ReadOriginalAttempts, 1);
+                match fs::read_to_string(root.join(path)) {
+                    Ok(text) => {
+                        add_work(Counter::FilesRead, 1);
+                        let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+                        add_work(Counter::BytesRead, bytes);
+                        add_work(Counter::ReadOriginalBytes, bytes);
+                        Some(Source::new(path.clone(), text))
+                    }
+                    Err(error) => {
+                        add_work(Counter::ReadFailures, 1);
+                        findings.push(Finding::TraversalFailure {
+                            path: crate::pattern::display_path(path),
+                            message: error.to_string(),
+                        });
+                        None
+                    }
+                }
+            })
+            .collect();
 
-                (sources, findings)
-            },
-        )
+        (sources, findings)
     }
 }
 

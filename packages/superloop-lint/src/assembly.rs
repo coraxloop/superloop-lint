@@ -655,7 +655,7 @@ pub fn write_assembly(root: &Path, assembly: &Assembly, text: &str) -> Result<()
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
 
-    fs::write(path, text).map_err(|error| error.to_string())
+    crate::observation::destination::write(path, text).map_err(|error| error.to_string())
 }
 
 /// The bytes a set of part texts assembles into.

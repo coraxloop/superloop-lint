@@ -297,15 +297,108 @@ fn exit_with(exit: output::ExitClass) -> ! {
 ///
 /// # Errors
 /// Returns a runtime, serialization, or stdout write error.
-pub fn emit<T: Serialize>(value: &T) -> io::Result<()> {
-    require_consistent_runtime()?;
-    output::emit_result(&identified(value))
+pub fn emit<T: Serialize>(value: &T) -> Result<(), EmitError> {
+    let span = crate::observation_span!("publication.result");
+    let _guard = span.clone().entered();
+    let result = emit_unobserved(value);
+    if let Err(error) = &result {
+        crate::observation::refuse(&span, error.class);
+    }
+    result
+}
+
+/// A result emission refusal and its already determined observation class.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+pub struct EmitError {
+    pub error: io::Error,
+    pub class: crate::observation::FailureClass,
+}
+
+/// Publish through an already entered result stage.
+///
+/// # Errors
+/// Returns the original emission error with its class.
+#[doc(hidden)]
+pub fn emit_unobserved<T: Serialize>(value: &T) -> Result<(), EmitError> {
+    require_consistent_runtime().map_err(|error| EmitError {
+        error,
+        class: crate::observation::FailureClass::Reader,
+    })?;
+    let result = output::emit_result(&identified(value));
+    mark_publication_attempt(result.is_ok());
+    result.map_err(|error| EmitError {
+        error,
+        class: crate::observation::FailureClass::Publication,
+    })
 }
 
 /// Configure JSON tracing with the tool's identity envelope.
 pub fn init_json_tracing_with_debug(debug: bool, default_level: tracing::Level) {
     let _installed =
         output::init_json_tracing_with(debug, default_level, publish_identified_diagnostic);
+}
+
+type DiagnosticReload =
+    tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
+static DIAGNOSTIC_RELOAD: std::sync::OnceLock<DiagnosticReload> = std::sync::OnceLock::new();
+static OBSERVATION_HANDLE: std::sync::OnceLock<crate::observation::OperationHandle> =
+    std::sync::OnceLock::new();
+
+/// Report a semantic output attempt to the active operation without altering its result.
+pub fn mark_publication_attempt(success: bool) {
+    if let Some(handle) = OBSERVATION_HANDLE.get() {
+        handle.publication_attempted(success);
+    }
+}
+
+/// Mark a typed root refusal before returning the original command exit.
+pub fn mark_refusal(class: crate::observation::FailureClass) {
+    if let Some(handle) = OBSERVATION_HANDLE.get() {
+        handle.refuse(class);
+    }
+}
+
+/// Install the observation and diagnostic layers before acquiring identity.
+pub fn install_observation_tracing(
+    start: std::time::Instant,
+) -> crate::observation::OperationHandle {
+    use tracing_subscriber::{filter::FilterExt as _, prelude::*};
+    let (observation, handle) = crate::observation::layer(crate::observation::Entry::Cli, start);
+    let (diagnostic_filter, reload) = tracing_subscriber::reload::Layer::new(
+        output::json_diagnostic_filter(false, tracing::Level::INFO),
+    );
+    let diagnostics = output::json_diagnostic_layer(publish_identified_diagnostic).with_filter(
+        diagnostic_filter.and(
+            tracing_subscriber::filter::Targets::new()
+                .with_default(tracing::level_filters::LevelFilter::TRACE)
+                .with_target(
+                    crate::observation::TARGET,
+                    tracing::level_filters::LevelFilter::OFF,
+                ),
+        ),
+    );
+    let subscriber = tracing_subscriber::Registry::default()
+        .with(diagnostics)
+        .with(
+            observation.with_filter(tracing_subscriber::filter::Targets::new().with_target(
+                crate::observation::TARGET,
+                tracing::level_filters::LevelFilter::TRACE,
+            )),
+        );
+    if subscriber.try_init().is_ok() {
+        let _ignored = DIAGNOSTIC_RELOAD.set(reload);
+        let _ignored = OBSERVATION_HANDLE.set(handle.clone());
+    }
+    handle
+}
+
+/// Reload only the diagnostic filter after argument parsing.
+pub fn reload_diagnostic_filter(debug: bool) {
+    if let Some(reload) = DIAGNOSTIC_RELOAD.get() {
+        let _ = reload.reload(output::json_diagnostic_filter(debug, tracing::Level::INFO));
+        tracing::debug!(target: "superloop_lint", code = "diagnostic_filter_ready", "diagnostic filter ready");
+    }
 }
 
 fn diagnostic_value(bytes: &[u8]) -> serde_json::Value {

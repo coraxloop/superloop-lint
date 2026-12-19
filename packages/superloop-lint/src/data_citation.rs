@@ -14,7 +14,7 @@ use crate::adoption::Owner;
 use crate::declaration::TomlSegment;
 use crate::finding::{Finding, Location};
 use crate::label::{Label, Prefix};
-use crate::observation::{Attribution, StageId, WorkCounter, add_work, within_stage};
+use crate::observation::{WorkCounter, add_work};
 use crate::occurrence::{Form, Occurrence, Syntax};
 use crate::plan::{ExecutionPlan, PathParticipation, WriteGuardPlan};
 
@@ -94,26 +94,24 @@ impl<'de> Deserialize<'de> for Node {
 
 /// Select declared literal files through the compiled corpus and owner partition.
 pub fn collect(plan: &ExecutionPlan) -> (Vec<Site>, Vec<Finding>) {
-    within_stage(StageId::LabelsRead, Attribution::clear(), |_| {
-        collect_parts(
-            plan.root(),
-            plan.snapshot(),
-            plan.topology(),
-            plan.labels().adoption(),
-        )
-    })
+    let _stage = crate::observation_span!("labels.read").entered();
+    collect_parts(
+        plan.root(),
+        plan.snapshot(),
+        plan.topology(),
+        plan.labels().adoption(),
+    )
 }
 
 /// Select the same sites for a writer's narrower compiled guard.
 pub fn collect_guard(plan: WriteGuardPlan<'_>) -> (Vec<Site>, Vec<Finding>) {
-    within_stage(StageId::LabelsRead, Attribution::clear(), |_| {
-        collect_parts(
-            plan.root(),
-            plan.snapshot(),
-            plan.topology(),
-            plan.labels().adoption(),
-        )
-    })
+    let _stage = crate::observation_span!("labels.read").entered();
+    collect_parts(
+        plan.root(),
+        plan.snapshot(),
+        plan.topology(),
+        plan.labels().adoption(),
+    )
 }
 
 #[expect(
@@ -187,6 +185,7 @@ fn collect_parts(
         }
         let native = Path::new(literal.as_ref()).to_path_buf();
         add_work(WorkCounter::ReadAttempts, 1);
+        add_work(WorkCounter::ReadOriginalAttempts, 1);
         let text = match fs::read_to_string(root_path.join(&native)) {
             Ok(text) => text,
             Err(error) => {
@@ -202,11 +201,21 @@ fn collect_parts(
             }
         };
         add_work(WorkCounter::FilesRead, 1);
-        add_work(
-            WorkCounter::BytesRead,
-            u64::try_from(text.len()).unwrap_or(u64::MAX),
-        );
-        let root = match toml::from_str::<BTreeMap<String, toml::Spanned<Node>>>(&text) {
+        let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+        add_work(WorkCounter::BytesRead, bytes);
+        add_work(WorkCounter::ReadOriginalBytes, bytes);
+        let parsed = {
+            let _parse = crate::observation_span!("reader.toml").entered();
+            add_work(WorkCounter::ParseAttempts, 1);
+            add_work(WorkCounter::ParseTomlAttempts, 1);
+            let parsed = toml::from_str::<BTreeMap<String, toml::Spanned<Node>>>(&text);
+            if parsed.is_err() {
+                add_work(WorkCounter::ParseFailures, 1);
+                add_work(WorkCounter::ParseTomlFailures, 1);
+            }
+            parsed
+        };
+        let root = match parsed {
             Ok(root) => root,
             Err(error) => {
                 findings.push(Finding::DataCitationBadValue {
@@ -448,6 +457,77 @@ mod tests {
     use crate::plan::ExecutionPlan;
     use crate::snapshot::{OwnerRow, Pair, configuration};
     use crate::test_support::{declare_surface, initialise_and_track, track_all};
+
+    /// A malformed selected source is acquired, then fails exactly one TOML parse.
+    ///
+    /// # Panics
+    /// Panics only if the fixed source or its captured counters differ.
+    #[test]
+    fn malformed_selected_toml_counts_read_and_parse_failure() {
+        use crate::observation::{Entry, Profile, WorkCounter as Counter, record_operation};
+        const PROFILE: Profile = Profile {
+            selector: "check",
+            stages: &[],
+        };
+        let root = fixture("edges = [\n", "docs/edges.toml", "[{ key = 'edges' }]");
+        let plan = plan(&root);
+        let captured = record_operation(&PROFILE, Entry::LibraryRoot, |_| collect(&plan));
+        assert!(captured.value.0.is_empty());
+        assert!(captured.value.1.iter().any(|finding| matches!(
+            finding, Finding::DataCitationBadValue { value, .. }
+                if value.starts_with("malformed TOML source:")
+        )));
+        let row = captured
+            .observation
+            .stages
+            .iter()
+            .find(|row| row.name == "reader.toml")
+            .expect("TOML parse stage");
+        assert_eq!(row.counts[&Counter::ParseAttempts], 1);
+        assert_eq!(row.counts[&Counter::ParseFailures], 1);
+        assert_eq!(row.counts[&Counter::ParseTomlFailures], 1);
+    }
+
+    /// Two declaration rows acquire the same source twice.
+    ///
+    /// # Panics
+    /// Panics only if the fixed declaration or logical read counts differ.
+    #[test]
+    fn two_rows_acquire_one_toml_source_twice() {
+        use crate::observation::{Entry, Profile, WorkCounter as Counter, record_operation};
+        const PROFILE: Profile = Profile {
+            selector: "check",
+            stages: &[],
+        };
+        let root = fixture(
+            "edges = [{ endpoint = 'PROJECTA::req:site:one' }]\n",
+            "docs/edges.toml",
+            "[{ key = 'edges' }, { each = true }, { key = 'endpoint' }]",
+        );
+        let declaration = root.path().join(".linter/policy-data-citations.toml");
+        let text = fs::read_to_string(&declaration).expect("declaration");
+        let text = text.replace("[set.toml-citation]\n", "[set.toml-citation]\nanother = { segments = [{ key = 'edges' }, { each = true }, { key = 'endpoint' }] }\n");
+        let text = text.replace("include = [{", "include = [{ name = \"another\", toml-citation = \"another\", pattern = '%s\"docs/edges.toml\"' }, {");
+        fs::write(&declaration, text).expect("second row");
+        let plan = plan(&root);
+        let captured = record_operation(&PROFILE, Entry::LibraryRoot, |_| collect(&plan));
+        let read = captured
+            .observation
+            .stages
+            .iter()
+            .find(|row| row.name == "labels.read")
+            .expect("read stage");
+        assert_eq!(read.counts[&Counter::ReadAttempts], 2);
+        assert_eq!(read.counts[&Counter::FilesRead], 2);
+        let parse = captured
+            .observation
+            .stages
+            .iter()
+            .find(|row| row.name == "reader.toml")
+            .expect("TOML stage");
+        assert_eq!(parse.invocations, 2);
+        assert_eq!(parse.counts[&Counter::ParseTomlAttempts], 2);
+    }
 
     fn fixture(text: &str, path: &str, segments: &str) -> tempfile::TempDir {
         let root = tempfile::tempdir().expect("a fixture root");

@@ -12,6 +12,7 @@ use std::process::Command;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::observation::{Counter, FailureClass, add, refuse};
 use crate::{BytePath, ExecutionPlan, Finding};
 
 /// One actionable difference between Meson's graph and the checkout.
@@ -116,7 +117,9 @@ fn required_refusals(
         .map(|(path, _)| path.as_bytes())
         .collect();
     let mut refusals = Vec::new();
+    let mut inspected = 0u64;
     for row in list.paths.into_iter().filter(|row| row.required) {
+        inspected = inspected.saturating_add(1);
         let path = row.path;
         if path.contains('*') {
             let basename = path.rsplit('/').next().unwrap_or(&path);
@@ -158,6 +161,7 @@ fn required_refusals(
             });
         }
     }
+    add(Counter::ItemsInspected, inspected);
     refusals
 }
 
@@ -211,82 +215,132 @@ pub fn audit_meson_census(
     pattern: &str,
     required_file: Option<&Path>,
 ) -> Result<MesonCensusReport, String> {
-    let declared = read_paths(declared_file)?;
-    let excluded = read_paths(excluded_file)?;
-    let pattern = Regex::new(pattern).map_err(|error| error.to_string())?;
-    let corpus = plan.topology().corpus();
-    let tracked: BTreeSet<_> = corpus.base().iter().cloned().collect();
-    let mut refusals = Vec::new();
-    let mut declared_set = BTreeSet::new();
-    let excluded_set: BTreeSet<_> = excluded.iter().cloned().collect();
+    audit_meson_census_classified(plan, declared_file, excluded_file, pattern, required_file)
+        .map_err(|(message, _class)| message)
+}
 
-    for path in &declared {
-        if !declared_set.insert(path.clone()) {
-            refusals.push(refusal("duplicate_declared_path", path, None));
-        }
-        if !tracked.contains(path) {
-            refusals.push(refusal("stale_declared_path", path, None));
-        }
-        if pattern.is_match(&path.display()) {
-            refusals.push(refusal("declared_pattern_overlap", path, None));
-        }
-    }
-    for path in &excluded_set {
-        if !tracked.contains(path) {
-            refusals.push(refusal("stale_excluded_path", path, None));
-        }
-    }
+/// Audit with the refusal class already determined by the census.
+///
+/// # Errors
+/// Returns the original census error and its classification.
+#[expect(
+    clippy::too_many_lines,
+    reason = "observation wraps the existing census flow"
+)]
+pub fn audit_meson_census_classified(
+    plan: &ExecutionPlan,
+    declared_file: &Path,
+    excluded_file: &Path,
+    pattern: &str,
+    required_file: Option<&Path>,
+) -> Result<MesonCensusReport, (String, FailureClass)> {
+    let span = crate::observation_span!("census.audit");
+    let _stage = span.enter();
+    let mut failure_class = FailureClass::Configuration;
+    let result = (|| {
+        let declared = read_paths(declared_file)?;
+        let excluded = read_paths(excluded_file)?;
+        let pattern = Regex::new(pattern).map_err(|error| {
+            failure_class = FailureClass::Usage;
+            error.to_string()
+        })?;
+        let corpus = plan.topology().corpus();
+        let tracked: BTreeSet<_> = corpus.base().iter().cloned().collect();
+        let mut refusals = Vec::new();
+        let mut declared_set = BTreeSet::new();
+        let excluded_set: BTreeSet<_> = excluded.iter().cloned().collect();
 
-    let mut pattern_matched = 0;
-    for path in &tracked {
-        if pattern.is_match(&path.display()) {
-            pattern_matched += 1;
-        } else if !declared_set.contains(path) && !excluded_set.contains(path) {
-            refusals.push(refusal("missing_path", path, None));
+        for path in &declared {
+            if !declared_set.insert(path.clone()) {
+                refusals.push(refusal("duplicate_declared_path", path, None));
+            }
+            if !tracked.contains(path) {
+                refusals.push(refusal("stale_declared_path", path, None));
+            }
+            if pattern.is_match(&path.display()) {
+                refusals.push(refusal("declared_pattern_overlap", path, None));
+            }
         }
-    }
-
-    for finding in corpus.findings() {
-        match finding {
-            Finding::UntrackedPath { path } => refusals.push(MesonCensusRefusal {
-                code: "untracked_path",
-                path: path.clone(),
-                detail: None,
-            }),
-            Finding::MissingTrackedPath { path } => refusals.push(MesonCensusRefusal {
-                code: "missing_tracked_path",
-                path: path.clone(),
-                detail: None,
-            }),
-            Finding::TraversalFailure { path, message } => refusals.push(MesonCensusRefusal {
-                code: "traversal_failure",
-                path: path.clone(),
-                detail: Some(message.clone()),
-            }),
-            _ => {}
+        add(
+            Counter::ItemsInspected,
+            u64::try_from(declared.len()).unwrap_or(u64::MAX),
+        );
+        for path in &excluded_set {
+            if !tracked.contains(path) {
+                refusals.push(refusal("stale_excluded_path", path, None));
+            }
         }
-    }
+        add(
+            Counter::ItemsInspected,
+            u64::try_from(excluded_set.len()).unwrap_or(u64::MAX),
+        );
 
-    let modes = tracked_modes(plan.root())?;
-    for (path, mode) in &modes {
-        if mode.as_str() != "100644" && mode.as_str() != "100755" {
-            refusals.push(refusal("invalid_tracked_mode", path, Some(mode.clone())));
+        let mut pattern_matched = 0;
+        for path in &tracked {
+            if pattern.is_match(&path.display()) {
+                pattern_matched += 1;
+            } else if !declared_set.contains(path) && !excluded_set.contains(path) {
+                refusals.push(refusal("missing_path", path, None));
+            }
         }
-    }
+        add(
+            Counter::ItemsInspected,
+            u64::try_from(tracked.len()).unwrap_or(u64::MAX),
+        );
 
-    if let Some(file) = required_file {
-        refusals.extend(required_refusals(plan.root(), file, &modes));
-    }
+        let mut findings_inspected = 0u64;
+        for finding in corpus.findings() {
+            findings_inspected = findings_inspected.saturating_add(1);
+            match finding {
+                Finding::UntrackedPath { path } => refusals.push(MesonCensusRefusal {
+                    code: "untracked_path",
+                    path: path.clone(),
+                    detail: None,
+                }),
+                Finding::MissingTrackedPath { path } => refusals.push(MesonCensusRefusal {
+                    code: "missing_tracked_path",
+                    path: path.clone(),
+                    detail: None,
+                }),
+                Finding::TraversalFailure { path, message } => refusals.push(MesonCensusRefusal {
+                    code: "traversal_failure",
+                    path: path.clone(),
+                    detail: Some(message.clone()),
+                }),
+                _ => {}
+            }
+        }
+        add(Counter::ItemsInspected, findings_inspected);
 
-    refusals.sort_by(|left, right| (&left.path, left.code).cmp(&(&right.path, right.code)));
-    let failures = refusals.len();
-    Ok(MesonCensusReport {
-        tracked: tracked.len(),
-        declared: declared.len(),
-        excluded: excluded.len(),
-        pattern_matched,
-        failures,
-        clean: failures == 0,
-        refusals,
-    })
+        let modes = tracked_modes(plan.root())?;
+        for (path, mode) in &modes {
+            if mode.as_str() != "100644" && mode.as_str() != "100755" {
+                refusals.push(refusal("invalid_tracked_mode", path, Some(mode.clone())));
+            }
+        }
+        add(
+            Counter::ItemsInspected,
+            u64::try_from(modes.len()).unwrap_or(u64::MAX),
+        );
+
+        if let Some(file) = required_file {
+            refusals.extend(required_refusals(plan.root(), file, &modes));
+        }
+
+        refusals.sort_by(|left, right| (&left.path, left.code).cmp(&(&right.path, right.code)));
+        let failures = refusals.len();
+        Ok(MesonCensusReport {
+            tracked: tracked.len(),
+            declared: declared.len(),
+            excluded: excluded.len(),
+            pattern_matched,
+            failures,
+            clean: failures == 0,
+            refusals,
+        })
+    })();
+    if result.is_err() {
+        refuse(&span, failure_class);
+    }
+    result.map_err(|message| (message, failure_class))
 }

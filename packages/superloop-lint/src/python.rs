@@ -195,6 +195,9 @@ pub fn is_test_path(path: &Path) -> bool {
 }
 
 fn run_reader(source: &str, repair: bool) -> Result<Scan, String> {
+    use crate::observation::{WorkCounter as Counter, add_work};
+    let _stage = crate::observation_span!("reader.python").entered();
+    add_work(Counter::ReaderLaunchAttempts, 1);
     let mut child = Command::new("python3")
         .args([
             "-I",
@@ -207,15 +210,24 @@ fn run_reader(source: &str, repair: bool) -> Result<Scan, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("python-docstrings: cannot start python3: {error}"))?;
+    add_work(Counter::ReaderLaunches, 1);
     let written = child
         .stdin
         .take()
         .ok_or("python-docstrings: missing input pipe")?
         .write_all(source.as_bytes());
+    if written.is_ok() {
+        add_work(Counter::ParseAttempts, 1);
+        add_work(Counter::ParsePythonAttempts, 1);
+    }
     let output = child
         .wait_with_output()
         .map_err(|error| format!("python-docstrings: cannot wait for reader: {error}"))?;
     if !output.status.success() {
+        if written.is_ok() {
+            add_work(Counter::ParseFailures, 1);
+            add_work(Counter::ParsePythonFailures, 1);
+        }
         return Err(format!(
             "python-docstrings: {}",
             String::from_utf8_lossy(&output.stderr)
@@ -224,6 +236,10 @@ fn run_reader(source: &str, repair: bool) -> Result<Scan, String> {
     written.map_err(|error| format!("python-docstrings: cannot send source: {error}"))?;
     let scan: Scan = serde_json::from_slice(&output.stdout)
         .map_err(|error| format!("python-docstrings: invalid reader result: {error}"))?;
+    if scan.error.is_some() {
+        add_work(Counter::ParseFailures, 1);
+        add_work(Counter::ParsePythonFailures, 1);
+    }
     crate::output_policy::observe_python_runtime(scan.runtime.clone())?;
     Ok(scan)
 }
@@ -267,10 +283,28 @@ pub fn check_reader_readiness(
     };
     let path = crate::pattern::display_path(first.path());
     let remedy = "selected Python files feed the label graph even without an active test profile; provide a working python3 on PATH with isolated mode, string AST constants, source end positions and the reader JSON protocol, or globally ignore those files to exclude them from every check; see sec:indexlinter:python-test-reading in packages/superloop-lint/README.md";
+    let stage = crate::observation_span!("reader.probe").entered();
+    let result = readiness_work(plan, sources, &path, remedy);
+    if result.is_err() {
+        crate::observation::refuse(&stage, crate::observation::FailureClass::Reader);
+    }
+    result
+}
+
+fn readiness_work(
+    plan: &crate::plan::ExecutionPlan,
+    sources: Vec<&crate::plan::ProfileSource>,
+    path: &str,
+    remedy: &str,
+) -> Result<(), String> {
+    use crate::observation::{WorkCounter as Counter, add_work};
+    add_work(Counter::ReaderProbes, 1);
+    add_work(Counter::ReaderLaunchAttempts, 1);
     let output = Command::new("python3")
         .args(["-I", "-c", CAPABILITY_PROBE])
         .output()
         .map_err(|error| format!("python3 cannot start for {path}: {error}; {remedy}"))?;
+    add_work(Counter::ReaderLaunches, 1);
     if !output.status.success() {
         return Err(format!(
             "python3 capability probe failed for {path}: {}; {remedy}",
@@ -289,9 +323,16 @@ pub fn check_reader_readiness(
         ));
     }
     for source in sources {
+        add_work(Counter::ReadAttempts, 1);
+        add_work(Counter::ReadOriginalAttempts, 1);
         let Ok(text) = std::fs::read_to_string(plan.root().join(source.path())) else {
+            add_work(Counter::ReadFailures, 1);
             continue;
         };
+        add_work(Counter::FilesRead, 1);
+        let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+        add_work(Counter::BytesRead, bytes);
+        add_work(Counter::ReadOriginalBytes, bytes);
         run_reader(&text, false).map_err(|error| {
             format!(
                 "python3 reader failed for {} (runtime {} {}): {error}; {remedy}",
@@ -730,6 +771,46 @@ mod tests {
         RepairStatus, plan_repair, repair_source, repair_source_with_candidate_scan,
         scan_for_repair,
     };
+
+    /// Two reader calls aggregate their parser outcomes without changing either result.
+    ///
+    /// # Panics
+    /// Panics only if the fixed Python reader or its captured counters differ.
+    /// ´test:unit:python-reader-counts-success-and-syntax-failure´
+    #[test]
+    fn python_reader_counts_success_and_syntax_failure() {
+        use crate::observation::{Entry, Profile, WorkCounter, record_operation};
+        const PROFILE: Profile = Profile {
+            selector: "check",
+            stages: &[],
+        };
+        let captured = record_operation(&PROFILE, Entry::LibraryRoot, |_| {
+            let good = super::scan("def test_ok():\n    pass\n");
+            let bad = super::scan("def (");
+            (good, bad)
+        });
+        let good = captured.value.0.expect("valid Python source");
+        assert_eq!(good.tests.len(), 1);
+        assert_eq!(good.tests[0].name, "test_ok");
+        assert!(good.documents.is_empty());
+        let Err(error) = captured.value.1 else {
+            panic!("invalid Python source must fail");
+        };
+        assert!(error.contains("syntax"), "{error}");
+        let row = captured
+            .observation
+            .stages
+            .iter()
+            .find(|row| row.name == "reader.python")
+            .expect("reader stage");
+        assert_eq!(row.invocations, 2);
+        assert_eq!(row.counts[&WorkCounter::ReaderLaunchAttempts], 2);
+        assert_eq!(row.counts[&WorkCounter::ReaderLaunches], 2);
+        assert_eq!(row.counts[&WorkCounter::ParseAttempts], 2);
+        assert_eq!(row.counts[&WorkCounter::ParseFailures], 1);
+        assert_eq!(row.counts[&WorkCounter::ParsePythonAttempts], 2);
+        assert_eq!(row.counts[&WorkCounter::ParsePythonFailures], 1);
+    }
 
     /// The private planner keeps exact source spans and authored text for its
     /// four standard-place decisions.

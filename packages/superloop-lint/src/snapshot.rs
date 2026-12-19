@@ -1657,17 +1657,24 @@ pub fn configuration(root: &Path) -> Configuration {
 /// absent: that one document is then supplied by the outside-tree burn input.
 #[must_use]
 pub fn configuration_with_mode(root: &Path, mode: SnapshotMode) -> Configuration {
-    crate::observation::within_stage(
-        crate::observation::StageId::ConfigurationLoad,
-        crate::observation::Attribution::clear(),
-        |scope| {
+    {
+        let observation_span = crate::observation_span!("configuration.load");
+        crate::observation::apply_attribution(
+            &observation_span,
+            crate::observation::Attribution::clear(),
+        );
+        let _observation_guard = observation_span.clone().entered();
+        {
             let configuration = configuration_with_mode_unobserved(root, mode);
             if matches!(&configuration, Configuration::Refused(_)) {
-                scope.refuse(crate::observation::FailureClass::Configuration);
+                crate::observation::refuse(
+                    &observation_span,
+                    crate::observation::FailureClass::Configuration,
+                );
             }
             configuration
-        },
-    )
+        }
+    }
 }
 
 fn configuration_with_mode_unobserved(root: &Path, mode: SnapshotMode) -> Configuration {
