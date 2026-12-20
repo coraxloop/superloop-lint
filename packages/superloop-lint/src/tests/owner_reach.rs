@@ -29,14 +29,14 @@
 //! | [`admits_an_imported_owner_in_the_root_corpus_prose_along_a_declared_row`] | layers | The root corpus's prose may cite an imported owner's published label when an explicit may-cite row takes on that owner; the registry resolves the citation and reach admits it. |
 //! | [`refuses_an_unreached_imported_owner_in_the_root_corpus_prose`] | layers | Without a declared row, the same resolved root-prose citation of an imported owner raises an unreached-import finding, not a policy import. The declared root identity is PROJECTA; the undeclared index identity does not replace the declaration in the finding. |
 //! | [`admits_a_reached_package_import_in_the_root_corpus_code`] | layers | The narrow converse is narrow: the root crate's own commentary may import a package it declares a dependency on, because what the rule closes is policy resting on a private premise, not the crate's code resting on its dependencies. |
-//! | [`refuses_an_import_of_a_registered_but_absent_owner`] | layers | A prefix registered against no workspace member is reachable by nobody: no manifest can declare a dependency on a crate the workspace does not build, so an import naming it is refused like any other unreached one. |
+//! | [`refuses_an_import_of_a_registered_but_absent_owner`] | layers | A prefix registered against no workspace member requires a declared `may_cite` edge; without the row its import is refused as unreached. |
 //! | [`sees_nothing_at_a_displayed_import`] | layers | A displayed import commits nothing: an import form standing in a fenced block or a double-backtick span never reaches this pass, so a record may exhibit a violating label as evidence without committing one. |
 //! | [`reports_a_declared_row_set_that_diverges`] | layers | A declared may-cite row set disagreeing with the manifests fails, naming the owner and both sets, so the declaration is checked rather than believed. |
 //! | [`reconciles_structural_root_without_declared_rows`] | layers | Reconciliation supplies self and the crate-bearing root without rows; owners with no remaining manifest edges are complete without a source row. |
 //! | [`reports_a_member_the_declaration_heads_no_row_for`] | layers | A crate-bearing owner with a non-structural manifest edge and no source row fails as an omission; supplying self and root must not hide the edge. |
 //! | [`passes_over_an_owner_the_workspace_builds_no_member_for`] | layers | A registered owner with no workspace member may declare reach with no manifest edge behind it, so its rows are passed over rather than reported: the registration is the fact and the crate is merely not present yet. |
 //! | [`reconciles_nothing_where_the_surface_declares_no_reach`] | layers | A surface declaring no may-cite row at all is dormant rather than divergent: the reach rules still hold, and the reconciliation reports nothing about a relation nobody stated. |
-//! | [`derives_no_edge_for_a_package_the_workspace_does_not_build`] | layers | cites (´claim:layers:an-absent-owner-is-reachable-by-nobody´) |
+//! | [`derives_no_edge_for_a_package_the_workspace_does_not_build`] | layers | cites (´claim:layers:an-absent-owner-requires-a-declared-edge´) |
 //! | [`keeps_an_edgeless_corpus_in_the_relation`] | layers | cites (´claim:layers:reach-is-one-declared-hop´) |
 
 use std::fmt::Write as _;
@@ -1375,7 +1375,8 @@ fn refuses_a_package_import_in_the_root_corpus_prose() {
         Finding::PolicyImport {
             prefix,
             cited_owner,
-            ..
+            crateless: false,
+            location: _,
         },
     ] = findings.as_slice()
     else {
@@ -1384,6 +1385,9 @@ fn refuses_a_package_import_in_the_root_corpus_prose() {
 
     assert_eq!(prefix.as_str(), "ALPHA");
     assert_eq!(cited_owner, "example-alpha");
+    assert!(findings[0].to_string().contains(
+        "repo-wide policy imports prefix ALPHA of package example-alpha; promote the head instead"
+    ));
     assert_eq!(counts.downward_imports, 1);
     assert_eq!(counts.violations, 1);
 }
@@ -1486,11 +1490,10 @@ fn admits_a_reached_package_import_in_the_root_corpus_code() {
     assert_eq!(counts.violations, 0);
 }
 
-/// A prefix registered against no workspace member is reachable by nobody:
-/// no manifest can declare a dependency on a crate the workspace does not
-/// build, so an import naming it is refused like any other unreached one.
+/// A prefix registered against no workspace member requires a declared
+/// `may_cite` edge; without the row its import is refused as unreached.
 ///
-/// ´claim:layers:an-absent-owner-is-reachable-by-nobody´
+/// ´claim:layers:an-absent-owner-requires-a-declared-edge´
 /// ´test:crate:refuses-an-import-of-a-registered-but-absent-owner´
 #[test]
 fn refuses_an_import_of_a_registered_but_absent_owner() {
@@ -1515,8 +1518,8 @@ fn refuses_an_import_of_a_registered_but_absent_owner() {
     };
 
     assert!(
-        absent_edge.contains("no workspace member"),
-        "the answer is that nothing can declare the dependency: {absent_edge}"
+        absent_edge.contains("may_cite = [{ owner = \"GAMMA\", target = \"PROJECTC\" }]"),
+        "the missing declared edge explains the refusal: {absent_edge}"
     );
 }
 
@@ -1720,7 +1723,7 @@ fn reconciles_nothing_where_the_surface_declares_no_reach() {
 /// A member the workspace does not build owns no row and derives no edge,
 /// so a package present on disk without a manifest cannot be reached.
 ///
-/// (´claim:layers:an-absent-owner-is-reachable-by-nobody´)
+/// (´claim:layers:an-absent-owner-requires-a-declared-edge´)
 /// ´test:crate:derives-no-edge-for-a-package-the-workspace-does-not-build´
 #[test]
 fn derives_no_edge_for_a_package_the_workspace_does_not_build() {

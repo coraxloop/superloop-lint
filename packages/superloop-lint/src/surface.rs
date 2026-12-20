@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
 
 /// Every declared document after one physical read and at most one TOML parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,27 +193,102 @@ pub enum DocumentDefect {
 }
 
 /// The one syntax tree for all list tables.
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct ListDocument {
     /// The allocated schema label carried by the list file's envelope.
-    #[serde(default, rename = "namespace")]
     pub(crate) _namespace: String,
     /// The list schema's version triple.
-    #[serde(default, rename = "version")]
     pub(crate) _version: [u64; 3],
     /// Each owner's tables, keyed by the program or deployed instance.
-    #[serde(flatten)]
     pub(crate) tables: BTreeMap<String, BTreeMap<String, ListEntry>>,
 }
 
+#[derive(Deserialize)]
+struct RawListDocument {
+    #[serde(default, rename = "namespace")]
+    namespace: String,
+    #[serde(default, rename = "version")]
+    version: [u64; 3],
+    #[serde(flatten)]
+    tables: BTreeMap<String, BTreeMap<String, toml::Value>>,
+}
+
+impl<'de> Deserialize<'de> for ListDocument {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = RawListDocument::deserialize(deserializer)?;
+        let mut tables = BTreeMap::new();
+        for (owner, policies) in raw.tables {
+            let mut decoded = BTreeMap::new();
+            for (policy, value) in policies {
+                let entry = value
+                    .try_into()
+                    .map_err(|error| D::Error::custom(format!("{owner} : {policy}: {error}")))?;
+                decoded.insert(policy, entry);
+            }
+            tables.insert(owner, decoded);
+        }
+        Ok(Self {
+            _namespace: raw.namespace,
+            _version: raw.version,
+            tables,
+        })
+    }
+}
+
 /// One singleton list or one list per declared family.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 pub enum ListEntry {
     /// The list of a program this corpus deploys once.
     Singleton(ListTable),
     /// One list per declared family of a multiply deployed program.
     Instanced(BTreeMap<String, ListTable>),
+}
+
+impl<'de> Deserialize<'de> for ListEntry {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = toml::Value::deserialize(deserializer)?;
+        let Some(table) = value.as_table() else {
+            return Err(D::Error::custom(
+                "list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables",
+            ));
+        };
+        if table.is_empty() || !table.values().all(toml::Value::is_table) {
+            decode_list_table(value)
+                .map(Self::Singleton)
+                .map_err(D::Error::custom)
+        } else {
+            let mut families = BTreeMap::new();
+            for (name, family) in table {
+                let decoded = decode_list_table(family.clone())
+                    .map_err(|error| D::Error::custom(format!("family {name}: {error}")))?;
+                families.insert(name.clone(), decoded);
+            }
+            Ok(Self::Instanced(families))
+        }
+    }
+}
+
+fn decode_list_table(value: toml::Value) -> Result<ListTable, String> {
+    let Some(table) = value.as_table() else {
+        return Err("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables".into());
+    };
+    if let Some(rows) = table.get("allowances").and_then(toml::Value::as_array) {
+        for (index, row) in rows.iter().enumerate() {
+            let decoded: Result<AllowanceRow, toml::de::Error> = row.clone().try_into();
+            if let Err(error) = decoded {
+                return Err(format!(
+                    "allowances row {index}: allowances entries require {{ fingerprint = \"sha256:<64 lowercase hex digits>\", maximum = <positive integer> }}; unknown fields are not accepted: {error}"
+                ));
+            }
+        }
+    }
+    value.try_into().map_err(|error| format!("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables: {error}"))
 }
 
 /// One raw table retaining row order, duplicates, and undecoded identities.
@@ -240,4 +315,45 @@ pub struct PathCountRow {
     pub(crate) path: String,
     pub(crate) maximum: i64,
     pub(crate) kept: Option<String>,
+}
+
+#[cfg(test)]
+mod list_diagnostic_tests {
+    use super::{DocumentAst, DocumentDefect, ListDocument};
+
+    #[test]
+    fn malformed_allowance_names_row_and_required_shape() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("lists.toml");
+        std::fs::write(&path, "namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = \"one\" }]\n").expect("write list");
+        let error = DocumentAst::read(&path)
+            .deserialize::<ListDocument>()
+            .expect_err("malformed row");
+        let DocumentDefect::Malformed(message) = error else {
+            panic!("expected malformed list")
+        };
+        assert!(message.contains("DOCS"), "{message}");
+        assert!(message.contains("labels.mints-well-formed"), "{message}");
+        assert!(message.contains("row 0"), "{message}");
+        assert!(message.contains("invalid type"), "{message}");
+        assert!(
+            message.contains("unknown fields are not accepted"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn empty_singleton_and_reserved_family_names_keep_their_shapes() {
+        let empty: ListDocument =
+            toml::from_str("[DOCS.\"labels.mints-well-formed\"]\n").expect("empty singleton");
+        assert!(matches!(
+            empty.tables["DOCS"]["labels.mints-well-formed"],
+            super::ListEntry::Singleton(_)
+        ));
+        let families: ListDocument = toml::from_str("[DOCS.\"legacy.todos\".paths]\npath_counts = []\n[DOCS.\"legacy.todos\".allowances]\npath_counts = []\n[DOCS.\"legacy.todos\".path_counts]\npath_counts = []\n").expect("reserved family names");
+        assert!(matches!(
+            families.tables["DOCS"]["legacy.todos"],
+            super::ListEntry::Instanced(_)
+        ));
+    }
 }

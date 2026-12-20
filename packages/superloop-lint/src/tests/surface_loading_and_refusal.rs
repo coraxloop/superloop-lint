@@ -1861,6 +1861,12 @@ fn every_pair_carries_one_list_in_its_own_codec() {
         }]
     );
 
+    let lists = format!("{LISTS}\n[PROJECTB.\"labels.mints-unique\"]\n");
+    let root = tree(OWNERS, ENVIRONMENTS, POLICIES, &lists);
+    assert!(refusals(&root).contains(&Refusal::OrphanList {
+        pair: Pair::singleton("PROJECTB", "labels.mints-unique"),
+    }));
+
     let root = tree(
         OWNERS,
         ENVIRONMENTS,

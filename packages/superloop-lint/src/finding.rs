@@ -366,17 +366,19 @@ pub enum Finding {
         prefix: Prefix,
         /// The owner that prefix registers.
         cited_owner: String,
-        /// The manifest edge whose absence refuses the import.
+        /// The declared or manifest edge whose absence refuses the import.
         absent_edge: String,
         /// Where the import stands.
         location: Location,
     },
-    /// The root corpus's prose carried an import of a package prefix.
+    /// The root corpus's prose carried an import of another local owner's prefix.
     PolicyImport {
         /// The prefix the import named.
         prefix: Prefix,
         /// The owner that prefix registers.
         cited_owner: String,
+        /// Whether the cited owner has no workspace crate.
+        crateless: bool,
         /// Where the import stands.
         location: Location,
     },
@@ -1143,21 +1145,16 @@ pub enum Finding {
         /// Markdown sources attributed to that owner by the partition.
         sources: usize,
     },
-    /// One activation governs nothing where other activations govern a share.
+    /// One owner's activations govern nothing where other owners govern a share.
     ///
     /// The whole-check report above cannot see this: a declaration where most
-    /// pairs govern a share and a few govern nothing measures a corpus, reports
-    /// what it found, and says nothing at all about the pairs that reached no
-    /// file. Naming the pair is what turns an ablation — removing one activation
-    /// at a time to see whether the verdict moves — into a line of the report.
+    /// owners govern a share and another owns no paths measures a corpus, reports
+    /// what it found, and names the empty owner and all affected policies.
     UngovernedActivation {
-        /// The owner whose activation reaches nothing.
+        /// The owner whose activations reach nothing.
         owner: String,
-        /// The policy it activates.
-        policy: String,
-        /// The set entry naming one deployment, where the key names one.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        family: Option<String>,
+        /// The affected policy names, sorted and deduplicated.
+        policies: Vec<String>,
     },
     /// A policy's declared surface reaches no participating path.
     ///
@@ -1997,13 +1994,23 @@ impl fmt::Display for Finding {
             Self::PolicyImport {
                 prefix,
                 cited_owner,
+                crateless,
                 location,
-            } => write!(
-                formatter,
-                "{location}: repo-wide policy imports prefix {prefix} of package {cited_owner}; \
-                 promote the head instead{}",
-                location.data_note()
-            ),
+            } => {
+                if *crateless {
+                    write!(
+                        formatter,
+                        "{location}: root prose cites prefix {prefix} of local owner {cited_owner}; place shared heads in the root owner instead{}",
+                        location.data_note()
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "{location}: repo-wide policy imports prefix {prefix} of package {cited_owner}; promote the head instead{}",
+                        location.data_note()
+                    )
+                }
+            }
             Self::ReachDeclarationDivergence {
                 corpus,
                 registered,
@@ -2490,20 +2497,11 @@ impl fmt::Display for Finding {
                 formatter,
                 "activation: every activation governs nothing: {cause}"
             ),
-            Self::UngovernedActivation {
-                owner,
-                policy,
-                family,
-            } => {
-                write!(formatter, "activation: {owner} : {policy}")?;
-
-                family
-                    .as_ref()
-                    .map_or(Ok(()), |family| write!(formatter, " : {family}"))?;
-
+            Self::UngovernedActivation { owner, policies } => {
                 write!(
                     formatter,
-                    ": the declared partition attributes no path to this owner"
+                    "activation: {owner} : {}: the declared partition attributes no path to this owner",
+                    policies.join(", ")
                 )
             }
             Self::VacuousSurface { policy, domain } => write!(
@@ -2830,8 +2828,7 @@ mod tests {
 
         let ungoverned = Finding::UngovernedActivation {
             owner: "QUINCE".to_owned(),
-            policy: "labels.mints-well-formed".to_owned(),
-            family: None,
+            policies: vec!["labels.mints-well-formed".to_owned()],
         };
         assert_eq!(ungoverned.severity(), Severity::Warning);
         assert!(!ungoverned.is_failure());

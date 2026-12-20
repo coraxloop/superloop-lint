@@ -413,7 +413,7 @@ pub fn verify_layers(
             counts.sideways_imports += 1;
         }
 
-        // Root prose cannot rest on a package's private premise. An imported
+        // Root prose cannot cite another local owner's heads. An imported
         // owner's published policy is common once a declared row takes it on,
         // so the ordinary crateless reach judgment applies to that import.
         if citing_is_root
@@ -424,6 +424,7 @@ pub fn verify_layers(
             findings.push(Finding::PolicyImport {
                 prefix: import.prefix().clone(),
                 cited_owner: cited.as_str().to_owned(),
+                crateless: !reach.is_crate_bearing(&cited),
                 location: import.location().clone(),
             });
             continue;
@@ -447,7 +448,7 @@ pub fn verify_layers(
             citing_owner: import.citing().as_str().to_owned(),
             prefix: import.prefix().clone(),
             cited_owner: cited.as_str().to_owned(),
-            absent_edge: absent_edge(&reach, import, &cited),
+            absent_edge: absent_edge(&reach, adoption, import, &cited),
             location: import.location().clone(),
         });
     }
@@ -455,15 +456,27 @@ pub fn verify_layers(
     (counts, findings)
 }
 
-/// Name the manifest edge whose absence refuses an import.
+/// Name the missing reach declaration or manifest edge that refuses an import.
 ///
-/// The repair is what the sentence has to convey, so it names the citing
-/// manifest and the directory it would have to declare. Where the cited owner
-/// is registered against no workspace member there is no directory to name, and
-/// saying so is the whole answer: nothing can declare a dependency on a crate
-/// the workspace does not build.
-/// Both paths use the reversible byte display of every repository path a reader prints.
-fn absent_edge(reach: &Reach, import: &ImportSite, cited: &Owner) -> String {
+/// Crateless edges name the exact prefix row to declare. Crate-bearing pairs
+/// name the citing manifest and cited directory using reversible path display.
+///
+/// # Panics
+///
+/// Panics only if a crate-bearing owner lacks its registered prefix or directory,
+/// which the compiled adoption and reach plans cannot arrange.
+fn absent_edge(reach: &Reach, adoption: &Adoption, import: &ImportSite, cited: &Owner) -> String {
+    if !reach.is_crate_bearing(import.citing()) || !reach.is_crate_bearing(cited) {
+        let citing = adoption
+            .prefix_of_owner(import.citing())
+            .expect("registered citing prefix");
+        let target = adoption
+            .prefix_of_owner(cited)
+            .expect("registered cited prefix");
+        return format!(
+            "declare may_cite = [{{ owner = \"{citing}\", target = \"{target}\" }}] in .linter/owners.toml"
+        );
+    }
     if reach
         .directories
         .get(import.citing())
@@ -473,11 +486,10 @@ fn absent_edge(reach: &Reach, import: &ImportSite, cited: &Owner) -> String {
             .get(cited)
             .is_some_and(|paths| paths.len() > 1)
     {
-        let Some(targets) = reach.directories.get(cited) else {
-            return format!(
-                "{cited} is registered against no workspace member, so no manifest can declare a dependency on it"
-            );
-        };
+        let targets = reach
+            .directories
+            .get(cited)
+            .expect("crate-bearing cited directories");
         let manifests = reach
             .directories
             .get(import.citing())
@@ -495,14 +507,16 @@ fn absent_edge(reach: &Reach, import: &ImportSite, cited: &Owner) -> String {
             "the citing owner's manifests [{manifests}] declare no path dependency on the cited owner's directories [{targets}]"
         );
     }
-    let manifest = reach.manifest_of(import.citing()).map_or_else(
-        || "the citing corpus's manifest".to_owned(),
-        |path| crate::pattern::display_path(&path),
-    );
-
-    reach.directory_of(cited).map_or_else(
-        || format!("{cited} is registered against no workspace member, so no manifest can declare a dependency on it"),
-        |directory| format!("{manifest} declares no path dependency on {}", crate::pattern::display_path(directory)),
+    let manifest = reach
+        .manifest_of(import.citing())
+        .expect("crate-bearing citing manifest");
+    let directory = reach
+        .directory_of(cited)
+        .expect("crate-bearing cited directory");
+    format!(
+        "{} declares no path dependency on {}",
+        crate::pattern::display_path(&manifest),
+        crate::pattern::display_path(directory)
     )
 }
 
@@ -517,7 +531,11 @@ pub fn import_obstacle(
 ) -> Option<&'static str> {
     if citing == reach.root() && syntax == Syntax::Prose && !adoption.imported().contains_key(cited)
     {
-        return Some("root prose cannot import a member owner's private premise");
+        return Some(if reach.is_crate_bearing(cited) {
+            "root prose cannot import a member owner's private premise"
+        } else {
+            "root prose cannot cite another local owner's heads"
+        });
     }
     if !reach.reaches(citing, cited)
         && !declared_crateless_edge(reach, adoption, rows, citing, cited)
@@ -651,12 +669,13 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use super::{absent_edge, derive_reach, verify_layers};
+    use super::{absent_edge, derive_reach, import_obstacle, verify_layers};
     use crate::adoption::{Owner, index_adoption};
     use crate::carrier::index_carrier;
     use crate::code::CodeSurface;
     use crate::engine::analyze;
     use crate::finding::Finding;
+    use crate::occurrence::Syntax;
     use crate::plan::{CorpusPlan, WorkspacePlan};
     use crate::registry::fixture_kind_registry;
     use crate::roster::OwnerNames;
@@ -747,6 +766,159 @@ mod tests {
         (findings, engine_codes)
     }
 
+    #[test]
+    fn two_crateless_owners_cite_through_a_declared_edge() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        workspace(root.path());
+        write(
+            root.path(),
+            "docs/concept.md",
+            "# Concept\n\n## Rule · `sec:concept:rule`\n\nA head.\n",
+        );
+        write(
+            root.path(),
+            "docs/guide.md",
+            "# Guide\n\n## Use · `sec:guide:use`\n\nSee (`[CONCEPT-sec:concept:rule]`).\n",
+        );
+        let packages = packages(root.path());
+        let adoption = index_adoption(
+            &packages,
+            Some(&OwnerNames::new("example-", [])),
+            &[],
+            fixture_kind_registry(),
+            "index",
+        )
+        .with_declared_owners(&["CONCEPT".into(), "GUIDE".into()], None)
+        .with_path_owners([
+            (
+                Path::new("docs/concept.md").to_path_buf(),
+                Owner::new("CONCEPT"),
+            ),
+            (
+                Path::new("docs/guide.md").to_path_buf(),
+                Owner::new("GUIDE"),
+            ),
+        ]);
+        let (sources, _) = index_carrier(root.path(), &corpus(root.path())).read();
+        let analysis = analyze(&adoption, &sources, &CodeSurface::default());
+        let reach = derive_reach(root.path(), &packages, &adoption);
+        assert_eq!(
+            import_obstacle(
+                &reach,
+                &adoption,
+                &[],
+                reach.root(),
+                &Owner::new("CONCEPT"),
+                Syntax::Prose
+            ),
+            Some("root prose cannot cite another local owner's heads")
+        );
+        let (_, missing) = verify_layers(
+            root.path(),
+            &packages,
+            &adoption,
+            &analysis,
+            &declared_rows(&[]),
+        );
+        assert!(matches!(
+            missing.as_slice(),
+            [Finding::UnreachedImport { .. }]
+        ));
+        let rows = declared_rows(&[("GUIDE", "CONCEPT")]);
+        let (_, findings) = verify_layers(root.path(), &packages, &adoption, &analysis, &rows);
+        assert!(
+            analysis.findings().is_empty(),
+            "citation resolves: {:?}",
+            analysis.findings()
+        );
+        assert!(
+            findings.is_empty(),
+            "declared crateless edge passes: {findings:?}"
+        );
+    }
+
+    #[test]
+    fn root_to_crateless_owner_names_local_heads() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        workspace(root.path());
+        write(
+            root.path(),
+            "docs/policy.md",
+            "# Policy\n\n## Rule · `sec:policy:rule`\n\nA head.\n",
+        );
+        write(
+            root.path(),
+            "docs/root-cites.md",
+            "# Root cites\n\n## Cites · `sec:root:cites`\n\nSee (`[POLICY-sec:policy:rule]`).\n",
+        );
+        let (findings, _) = judge(
+            root.path(),
+            &declared_rows(&[("PROJECTA", "POLICY")]),
+            &["docs/policy.md"],
+        );
+        assert!(matches!(
+            findings.as_slice(),
+            [Finding::PolicyImport {
+                crateless: true,
+                ..
+            }]
+        ));
+        assert!(findings[0].to_string().contains("local owner POLICY"));
+    }
+
+    #[test]
+    fn crate_owner_reaches_crateless_root_only_by_declared_edge() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        write(
+            root.path(),
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"packages/alpha\"]\n",
+        );
+        write(
+            root.path(),
+            "packages/alpha/Cargo.toml",
+            "[package]\nname = \"example-alpha\"\n",
+        );
+        write(
+            root.path(),
+            "docs/root.md",
+            "# Root\n\n## Rule · `sec:root:rule`\n\nA head.\n",
+        );
+        write(
+            root.path(),
+            "packages/alpha/docs/cites.md",
+            "# Alpha\n\n## Cites · `sec:alpha:cites`\n\nSee (`[ROOT-sec:root:rule]`).\n",
+        );
+        let packages = packages(root.path());
+        let adoption = index_adoption(
+            &packages,
+            Some(&OwnerNames::new("example-", [])),
+            &[],
+            fixture_kind_registry(),
+            "index",
+        )
+        .with_declared_owners(&["ROOT".into(), "ALPHA".into()], Some("ROOT"))
+        .with_path_owners([(Path::new("docs/root.md").to_path_buf(), Owner::new("ROOT"))]);
+        let (sources, _) = index_carrier(root.path(), &corpus(root.path())).read();
+        let analysis = analyze(&adoption, &sources, &CodeSurface::default());
+        let (_, missing) = verify_layers(root.path(), &packages, &adoption, &analysis, &[]);
+        assert!(matches!(
+            missing.as_slice(),
+            [Finding::UnreachedImport { .. }]
+        ));
+        assert!(
+            missing[0]
+                .to_string()
+                .contains("owner = \"ALPHA\", target = \"ROOT\"")
+        );
+        let rows = [ReachRow {
+            owner: "ALPHA".into(),
+            target: "ROOT".into(),
+        }];
+        let (_, admitted) = verify_layers(root.path(), &packages, &adoption, &analysis, &rows);
+        assert!(admitted.is_empty(), "declared root edge: {admitted:?}");
+    }
+
     fn reconcile(root: &Path, rows: &[ReachRow]) -> Vec<Finding> {
         let packages = packages(root);
         let adoption = index_adoption(
@@ -819,6 +991,17 @@ mod tests {
             root.path(),
             "docs/policy-cites.md",
             "# Policy cites\n\n## Cites · `sec:policy:cites`\n\nSee (`[BETA-sec:beta:thing]`).\n",
+        );
+
+        let (missing, _) = judge(root.path(), &declared_rows(&[]), &["docs/policy-cites.md"]);
+        assert!(matches!(
+            missing.as_slice(),
+            [Finding::UnreachedImport { .. }]
+        ));
+        assert!(
+            missing[0]
+                .to_string()
+                .contains("owner = \"POLICY\", target = \"BETA\"")
         );
 
         let (findings, engine_codes) = judge(
@@ -1018,14 +1201,15 @@ mod tests {
         assert_eq!(
             absent_edge(
                 &reach,
+                &adoption,
                 import,
                 adoption.owner_of(Path::new("packages/beta")),
             ),
             "packages/my%20crate/Cargo.toml declares no path dependency on packages/beta"
         );
         assert_eq!(
-            absent_edge(&reach, import, &Owner::new("POLICY")),
-            "POLICY is registered against no workspace member, so no manifest can declare a dependency on it"
+            absent_edge(&reach, &adoption, import, &Owner::new("POLICY")),
+            "declare may_cite = [{ owner = \"MYCRATE\", target = \"POLICY\" }] in .linter/owners.toml"
         );
     }
 }

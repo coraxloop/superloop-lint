@@ -10,7 +10,7 @@ A frontier test is one of the eight repository-facing integration tests whose pr
 
 **Requirement (Current owner prefixes)** · `req:conformance:current-owner-prefixes`
 
-The owner partition and prefix signature must be derived from the present workspace member manifests on every check. For each crate name, the derivation strips a leading project namespace when present, removes hyphens, and uppercases the remainder; an invalid result registers no prefix and fails the owning reconciliation. Repository prose in this virtual-root workspace belongs to its crateless repository owner. This part keeps no independently editable prefix roster.
+The crate-bearing owner partition and prefix signature must be derived from the present workspace member manifests on every check. For each crate name, the derivation strips a leading project namespace when present, removes hyphens, and uppercases the remainder; an invalid result registers no prefix and fails the owning reconciliation. Repository prose may be partitioned among several declared crateless owners with one designated repository root owner; their prefixes come from owner declarations rather than member manifests. This part keeps no independently editable prefix roster.
 
 **Requirement (Carrier completeness)** · `req:conformance:carrier-completeness`
 

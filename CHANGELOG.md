@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.0
+
+- Amend the current owner prefixes requirement and ownership rule to state support for several crateless prose owners, declared citation edges, and the root prose restriction.
+- Explain crateless citation refusals with owner declarations instead of manifest dependencies or private package premises.
+- `ungoverned_activation` now emits one finding per empty owner with a `policies` JSON array instead of per-pair `policy` and optional `family` fields; `configuration.activations` retains per-pair policy, family, and count details.
+- `policy_import` findings now carry a `crateless` JSON boolean.
+- Malformed allowance rows now identify their owner, policy, row index, required form, and underlying decoder error. All malformed list entries now use more specific singleton and family error text; empty list tables retain their singleton validation, and family names `paths`, `allowances`, and `path_counts` remain valid.
+
 ## 0.25.0
 
 - Commands and library captures publish schema-2 span observation records for declared work, counters, refusals and publication outcomes.

@@ -498,14 +498,14 @@ fn activation_counts(
 
 /// Report what an activation reaches nothing by: the check, pair, or surface.
 ///
-/// The whole-check report and the per-pair one answer different questions and
+/// The whole-check report and the per-owner one answer different questions and
 /// neither subsumes the other. A declaration where every activation governs
 /// nothing has measured no corpus at all, and the cause is what tells its reader
 /// which document to open. A declaration where one pair governs nothing beside
 /// others that do has measured a corpus, so it reports what it found and would
-/// otherwise say nothing whatever about the pair that reached no file — which is
-/// the silence that made removing one activation at a time the only way to find
-/// out. Both advise and neither fails: what is wrong is a declaration, and a
+/// otherwise say nothing about the owner with no attributed file. The advisory
+/// names all affected policies; structured activation counts retain each pair.
+/// Both advise and neither fails: what is wrong is a declaration, and a
 /// corpus that is mid-adoption is entitled to be told rather than refused.
 ///
 /// A policy's declared surface can reach no participating path even while its
@@ -532,14 +532,18 @@ fn ungoverned_findings(counts: Option<&ConfigurationCounts>) -> Vec<Finding> {
 
         vec![Finding::NothingGoverned { cause }]
     } else {
-        counts
-            .activations
-            .iter()
-            .filter(|entry| entry.paths == 0)
-            .map(|entry| Finding::UngovernedActivation {
-                owner: entry.owner.clone(),
-                policy: entry.policy.clone(),
-                family: entry.family.clone(),
+        let mut by_owner: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for entry in counts.activations.iter().filter(|entry| entry.paths == 0) {
+            by_owner
+                .entry(entry.owner.clone())
+                .or_default()
+                .insert(entry.policy.clone());
+        }
+        by_owner
+            .into_iter()
+            .map(|(owner, policies)| Finding::UngovernedActivation {
+                owner,
+                policies: policies.into_iter().collect(),
             })
             .collect()
     };
@@ -559,6 +563,50 @@ fn ungoverned_findings(counts: Option<&ConfigurationCounts>) -> Vec<Finding> {
     }
 
     findings
+}
+
+#[cfg(test)]
+mod empty_owner_diagnostic_tests {
+    use super::{ConfigurationCounts, Finding, ungoverned_findings};
+    use crate::report::ActivationCounts;
+
+    #[test]
+    fn two_policies_on_one_empty_owner_make_one_advisory() {
+        let counts = ConfigurationCounts {
+            activations: vec![
+                ActivationCounts {
+                    owner: "FILLED".into(),
+                    policy: "labels.mints-well-formed".into(),
+                    paths: 1,
+                    ..ActivationCounts::default()
+                },
+                ActivationCounts {
+                    owner: "EMPTY".into(),
+                    policy: "labels.mints-well-formed".into(),
+                    ..ActivationCounts::default()
+                },
+                ActivationCounts {
+                    owner: "EMPTY".into(),
+                    policy: "legacy.todos".into(),
+                    family: Some("first".into()),
+                    ..ActivationCounts::default()
+                },
+                ActivationCounts {
+                    owner: "EMPTY".into(),
+                    policy: "legacy.todos".into(),
+                    family: Some("second".into()),
+                    ..ActivationCounts::default()
+                },
+            ],
+            ..ConfigurationCounts::default()
+        };
+        let findings = ungoverned_findings(Some(&counts));
+        assert!(
+            matches!(findings.as_slice(), [Finding::UngovernedActivation { owner, policies }] if owner == "EMPTY" && policies == &["labels.mints-well-formed", "legacy.todos"])
+        );
+        assert_eq!(counts.activations[2].family.as_deref(), Some("first"));
+        assert_eq!(counts.activations[3].family.as_deref(), Some("second"));
+    }
 }
 
 /// The catalogued programme that emitted a finding, where the taxonomy names one.
