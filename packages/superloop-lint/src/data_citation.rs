@@ -1471,7 +1471,7 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_allowance_tolerates_one_bad_data_value() {
+    fn typed_allowance_tolerates_one_bad_data_value() {
         let root = fixture(
             "edges = [{ endpoint = 'ordinary words' }]\n",
             "docs/edges.toml",
@@ -1483,15 +1483,17 @@ mod tests {
             .iter()
             .find(|reported| matches!(reported.finding, Finding::DataCitationBadValue { .. }))
             .expect("bad selected value");
-        let fingerprint =
-            crate::control::finding_fingerprint(&finding.finding).expect("fingerprint");
-        let lists_path = root.path().join(".linter/lists.toml");
-        let lists = fs::read_to_string(&lists_path).expect("allowance lists");
-        let table = "[PROJECTA.\"labels.data-citations\"]\nallowances = []";
-        let replacement = format!(
-            "[PROJECTA.\"labels.data-citations\"]\nallowances = [{{ fingerprint = \"{fingerprint}\", maximum = 1 }}]"
+        assert!(finding.finding.allowance_subject().is_some());
+        let generated = crate::control::maintain_generated_with_plan(
+            plan(&root).control_write(),
+            crate::control::MaintenanceMode::Append,
+            &["PROJECTA".into()],
+            &["labels.data-citations".into()],
         );
-        fs::write(lists_path, lists.replace(table, &replacement)).expect("one allowance");
+        assert!(
+            matches!(generated, crate::Control::Completed { .. }),
+            "{generated:?}"
+        );
         let second = crate::application::check_with_plan(&plan(&root));
         assert!(second.findings.iter().any(|reported| matches!(
             reported.finding,
@@ -1513,15 +1515,27 @@ mod tests {
             .iter()
             .find(|reported| matches!(reported.finding, Finding::UnresolvedCitation { .. }))
             .expect("unresolved data citation");
-        let fingerprint =
-            crate::control::finding_fingerprint(&finding.finding).expect("fingerprint");
+        let subject = finding.finding.allowance_subject().expect("subject");
         let lists_path = root.path().join(".linter/lists.toml");
-        let lists = fs::read_to_string(&lists_path).expect("allowance lists");
-        let table = "[PROJECTA.\"labels.data-citations\"]\nallowances = []";
-        let replacement = format!(
-            "[PROJECTA.\"labels.data-citations\"]\nallowances = [{{ fingerprint = \"{fingerprint}\", maximum = 1 }}]"
-        );
-        fs::write(lists_path, lists.replace(table, &replacement)).expect("one stale allowance");
+        let crate::snapshot::Configuration::Present(snapshot) = configuration(root.path()) else {
+            panic!("snapshot")
+        };
+        let mut lists = snapshot.lists().clone();
+        let pair = crate::snapshot::Pair::singleton("PROJECTA", "labels.data-citations");
+        let Some(crate::snapshot::Rows::Allowances(rows)) = lists.get_mut(&pair) else {
+            panic!("allowance rows")
+        };
+        rows.push(crate::snapshot::Allowance {
+            fingerprint: String::new(),
+            subject: Some(subject),
+            maximum: 1,
+        });
+        let rendered = crate::render_lists(&snapshot.list_keys(), &lists);
+        fs::write(
+            lists_path,
+            format!("namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n\n{rendered}"),
+        )
+        .expect("typed allowance");
         let second = crate::application::check_with_plan(&plan(&root));
         assert!(second.findings.iter().any(|reported| matches!(
             reported.finding,

@@ -1325,6 +1325,7 @@ fn refuses_a_sideways_import_across_no_edge() {
 
     let [
         Finding::UnreachedImport {
+            label,
             citing_owner,
             prefix,
             cited_owner,
@@ -1337,6 +1338,7 @@ fn refuses_a_sideways_import_across_no_edge() {
     };
 
     assert_eq!(citing_owner, "example-gamma");
+    assert_eq!(label.to_string(), "sec:beta:thing");
     assert_eq!(prefix.as_str(), "BETA");
     assert_eq!(cited_owner, "example-beta");
     assert!(
@@ -1373,6 +1375,7 @@ fn refuses_a_package_import_in_the_root_corpus_prose() {
 
     let [
         Finding::PolicyImport {
+            label,
             prefix,
             cited_owner,
             crateless: false,
@@ -1384,6 +1387,7 @@ fn refuses_a_package_import_in_the_root_corpus_prose() {
     };
 
     assert_eq!(prefix.as_str(), "ALPHA");
+    assert_eq!(label.to_string(), "sec:alpha:thing");
     assert_eq!(cited_owner, "example-alpha");
     assert!(findings[0].to_string().contains(
         "repo-wide policy imports prefix ALPHA of package example-alpha; promote the head instead"

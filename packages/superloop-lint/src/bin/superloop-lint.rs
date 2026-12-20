@@ -116,12 +116,12 @@ use superloop_lint::observation::{FailureClass, Output, Publication, WorkCounter
 use superloop_lint::output_policy as policy;
 use superloop_lint::{
     AssemblyWritePlan, BurnWritePlan, Configuration, Control, ControlWritePlan, DEFAULT_HUBS,
-    DEFAULT_UNCITED, ExecutionPlan, ExportReport, FixWritePlan, Label, Operation, PlanError,
+    DEFAULT_UNCITED, ExecutionPlan, ExportReport, FixWritePlan, Label, MaintenanceMode, PlanError,
     ProjectionWritePlan, SnapshotMode, WriteGuardPlan, assemble_with_write_plan,
     burn_with_write_plan, check_reader_readiness, check_with_plan, configuration_with_mode,
     coverage_with_plan, export_with_plan, fix_todo_with_write_plan, fix_with_write_plan,
-    format_paths, is_tree_dirty, lower_lists_with_plan, maintain_with_plan,
-    project_with_write_plan, report_with_plan, shape_with_plan, verify_write_guard, write_export,
+    format_paths, is_tree_dirty, maintain_generated_with_plan, project_with_write_plan,
+    report_with_plan, shape_with_plan, verify_write_guard, write_export,
 };
 use superloop_machine_output as output;
 
@@ -290,12 +290,16 @@ enum Command {
         #[command(flatten)]
         output: checker_output::CheckOutputArgs,
     },
-    /// Census every burn list and judge it against its declared ceilings.
+    /// Census burn lists or generate readable allowance maintenance.
     ///
     /// The three maintenance modes are mutually exclusive, and each is a reading
     /// of the one relation between what the tree holds and what the lists
-    /// declare. Audit and append read request JSON from standard input. Bare
-    /// verification is the fourth reading and the default.
+    /// declare. Maintenance generates rows from current observations. Bare
+    /// verification is the fourth reading and the default. For example, run
+    /// `burn --audit --owner PROJECTA --policy labels.citations-local-resolve`
+    /// to preview, then `burn --append` to add current debt and `burn --write`
+    /// after repair to remove unused capacity. Legacy fingerprint rows remain
+    /// readable for cleanup but never tolerate a finding. No mode reads stdin.
     Burn {
         /// Repository root whose burn lists are censused.
         #[arg(long, default_value = ".")]
@@ -306,16 +310,19 @@ enum Command {
         write: bool,
 
         /// Compare the declared lists against the tree, writing no declaration.
-        #[arg(long, requires = "output", conflicts_with = "append")]
+        #[arg(long, conflicts_with = "append")]
         audit: bool,
 
-        /// Record growth the tree already holds, under an authority the request carries.
-        #[arg(long, requires = "output")]
+        /// Generate additions and increases at current observed counts.
+        #[arg(long)]
         append: bool,
 
-        /// The response file a maintenance mode writes, which is also its stdout object.
-        #[arg(long, value_name = "RESPONSE")]
-        output: Option<PathBuf>,
+        /// Select an owner exactly; repeat to select a union.
+        #[arg(long)]
+        owner: Vec<String>,
+        /// Select a policy exactly; repeat to select a union.
+        #[arg(long)]
+        policy: Vec<String>,
     },
     /// Verify, or regenerate, three generated surfaces: both projections of ADR-T-017 and
     /// the constant pins of ADR-T-018.
@@ -695,6 +702,10 @@ fn running_image_digest(handle: Option<&std::path::Path>) -> (Option<String>, Op
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the command dispatch covers every corpus operation"
+)]
 fn run_corpus_command(args: Args, command_started: Instant) -> ExitCode {
     let Some(root) = args.command.root().cloned() else {
         policy::mark_refusal(FailureClass::Plan);
@@ -764,18 +775,21 @@ fn run_corpus_command(args: Args, command_started: Instant) -> ExitCode {
             write,
             audit,
             append,
-            output,
+            owner,
+            policy,
             ..
         } => {
             let maintenance = if audit {
-                Some((Operation::Audit, output))
+                Some(MaintenanceMode::Audit)
             } else if append {
-                Some((Operation::Append, output))
+                Some(MaintenanceMode::Append)
+            } else if write {
+                Some(MaintenanceMode::Write)
             } else {
                 None
             };
 
-            run_burn_command(&plan, write, maintenance, command_started)
+            run_burn_command(&plan, maintenance, &owner, &policy, command_started)
         }
         Command::Project { write, output, .. } => {
             let writer = plan.projection_write();

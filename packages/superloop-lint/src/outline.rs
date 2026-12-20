@@ -466,6 +466,7 @@ impl<'a> Reader<'a> {
 
                 if declaring && opening_backticks(&self.source[start..end]) == 1 {
                     self.findings.push(Finding::ParticipatingTrackingCell {
+                        label: Label::parse(text),
                         text: text.to_string(),
                         location: Location::new(self.path, self.source, start),
                     });

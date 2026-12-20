@@ -383,7 +383,11 @@ pub struct EnvironmentRow {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Allowance {
     /// The violation's fingerprint.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub fingerprint: String,
+    /// The readable identity of a typed row; absent only for legacy data.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<crate::finding::AllowanceSubject>,
     /// How many occurrences of it are tolerated.
     pub maximum: u64,
 }
@@ -1216,13 +1220,6 @@ impl DeclarationCore {
     }
 }
 
-/// What the permissive consumer found where a declaration core would stand.
-pub enum CoreConfiguration {
-    Absent,
-    Refused(Vec<Refusal>),
-    Present(Box<DeclarationCore>),
-}
-
 impl Snapshot {
     /// Validated literal data-citation selections from the loaded declaration.
     #[must_use]
@@ -1769,30 +1766,6 @@ fn policy_dependency_refusals(snapshot: &Snapshot) -> Vec<Refusal> {
     }
 
     refusals
-}
-
-/// Read the declaration core the permissive list validator consumes.
-///
-/// The audit mode must survive a configuration it would refuse to run policy
-/// against, because finding out what the lists say is exactly what a caller runs
-/// it for. So the three declarations the lists are checked against are loaded
-/// under the ordinary rules — a defect in any of them still refuses, since there
-/// would be nothing to check the lists against — while the list file's own
-/// semantic defects are left for the audit to report as anomalies rather than
-/// refused here. This is the declaration half of a snapshot, not a listless
-/// snapshot manufactured to fit the strict configuration type.
-#[must_use]
-pub fn core_configuration(root: &Path) -> CoreConfiguration {
-    let directory = root.join(DIRECTORY);
-
-    if !directory.is_dir() {
-        return CoreConfiguration::Absent;
-    }
-
-    match load(root, &directory, false, SnapshotMode::Normal) {
-        Ok((core, _lists)) => CoreConfiguration::Present(Box::new(core)),
-        Err(refusals) => CoreConfiguration::Refused(refusals),
-    }
 }
 
 /// Every recognized document standing in a declaration directory, ordered by name.
@@ -4174,8 +4147,12 @@ fn allowance_rows(
     let mut parsed = Vec::with_capacity(rows.len());
     let mut seen = BTreeSet::new();
 
-    for row in rows {
-        if !is_fingerprint(&row.fingerprint) {
+    for (index, row) in rows.iter().enumerate() {
+        let identity = row.subject.as_ref().map_or_else(
+            || row.fingerprint.clone(),
+            |subject| format!("{} {:?}", subject.finding, subject.fields),
+        );
+        if row.subject.is_none() && !is_fingerprint(&row.fingerprint) {
             refusals.push(Refusal::MalformedFingerprint {
                 fingerprint: row.fingerprint.clone(),
             });
@@ -4185,16 +4162,16 @@ fn allowance_rows(
 
         let Some(maximum) = positive(row.maximum) else {
             refusals.push(Refusal::NonPositiveMaximum {
-                row: format!("{pair}: {}", row.fingerprint),
+                row: format!("{pair}: allowance row {index}: {identity}"),
             });
 
             continue;
         };
 
-        if !seen.insert(row.fingerprint.clone()) {
+        if !seen.insert((row.fingerprint.clone(), row.subject.clone())) {
             refusals.push(Refusal::DuplicateRow {
                 file: LISTS_FILE,
-                row: format!("{pair}: {}", row.fingerprint),
+                row: format!("{pair}: allowance row {index}: {identity}"),
             });
 
             continue;
@@ -4202,6 +4179,7 @@ fn allowance_rows(
 
         parsed.push(Allowance {
             fingerprint: row.fingerprint.clone(),
+            subject: row.subject.clone(),
             maximum,
         });
     }

@@ -30,7 +30,10 @@
 //! | [`near_misses_are_warnings_and_the_rest_are_failures`] | report | The severity split falls in one place: a near miss and the three reports of an activation that reaches nothing are warnings, and every other finding is a failure. A span that merely looks like a label therefore cannot fail a run, and neither can a report of what an activation reached, while anything the calculus actually rejects always does. |
 //! | [`traversal_failures_do_not_duplicate_message_keys_when_flattened`] | report | A flattened traversal-failure finding emits one JSON `message` key: the generic human sentence carries that name, while the finding's own cause uses a distinct key strict JSON consumers can parse. |
 //! | [`python_label_message_preserves_structured_identity`] | report | A literal JSON baseline pins the missing-label finding's serialized fields while the Python message names its site, label and repair command. |
+//! | [`allowance_subject_uses_kind_label_and_far_owner_across_files`] | finding | A crossing allowance uses kind, parsed label and far owner, independent of source file. |
+//! | [`allowance_subject_table_covers_distinct_kinds`] | finding | Distinct finding kinds produce their declared readable subject fields. |
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -39,6 +42,26 @@ use serde::{Serialize, Serializer};
 
 use crate::label::{Label, Prefix};
 use crate::pattern::{BytePath, display_path, path_bytes};
+
+/// A readable allowance identity, independent of source position and wording.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct AllowanceSubject {
+    /// The emitted finding code.
+    pub finding: String,
+    /// The exact fields required by this finding kind.
+    #[serde(flatten)]
+    pub fields: BTreeMap<String, SubjectField>,
+}
+
+/// One scalar or canonical set of labels in an allowance subject.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(untagged)]
+pub enum SubjectField {
+    /// A label, owner, prefix, asset, head, corpus, entry or key path.
+    Scalar(String),
+    /// Sorted unique parsed labels.
+    Labels(Vec<String>),
+}
 
 /// A position in a carrier source, counted in characters from one.
 ///
@@ -360,6 +383,8 @@ pub enum Finding {
     },
     /// A participating import named an owner the citing corpus does not reach.
     UnreachedImport {
+        /// The parsed citation label.
+        label: Label,
         /// The corpus the import stands in.
         citing_owner: String,
         /// The prefix the import named.
@@ -373,6 +398,8 @@ pub enum Finding {
     },
     /// The root corpus's prose carried an import of another local owner's prefix.
     PolicyImport {
+        /// The parsed citation label.
+        label: Label,
         /// The prefix the import named.
         prefix: Prefix,
         /// The owner that prefix registers.
@@ -548,7 +575,8 @@ pub enum Finding {
     ///
     /// A collision is a naming defect of the assets under the inventory
     /// invariant (ADR-T-014, A calculus of documentation and source labels), repaired by renaming them
-    /// and never by exempting them. ADR-T-015 states the requirement of the
+    /// and never by treating tolerance as repair. A counted allowance records
+    /// visible adoption debt until the collision is repaired. ADR-T-015 states the requirement of the
     /// test profile in terms of the identifier rather than the label, which is
     /// the stricter reading: two assets of one owner sharing an identifier in
     /// two areas derive two labels and still collide, because the reader of
@@ -720,6 +748,8 @@ pub enum Finding {
     },
     /// A tracking cell is written to participate rather than to display.
     ParticipatingTrackingCell {
+        /// The parsed label, if this span names one.
+        label: Option<Label>,
         /// The span's interior text.
         text: String,
         /// Where the cell's span stands.
@@ -866,6 +896,25 @@ pub enum Finding {
         /// Where the entry stands in the canonical list.
         location: Location,
     },
+    /// A complete observation used less permission than an allowance declares.
+    UnusedAllowanceCapacity {
+        /// Repository root used for the repairing command.
+        root: String,
+        /// Owner whose allowance row has excess capacity.
+        owner: String,
+        /// Policy whose allowance row has excess capacity.
+        policy: String,
+        /// Typed subject, when the row uses the current codec.
+        subject: Option<AllowanceSubject>,
+        /// Legacy digest, when the row uses the retired codec.
+        fingerprint: Option<String>,
+        /// Declared occurrence ceiling.
+        maximum: u64,
+        /// Occurrences found by the complete observation.
+        observed: u64,
+        /// Position of this exact row in the lists file.
+        location: Location,
+    },
     /// A covered test of a package whose authoring wave has closed carries no claim.
     ///
     /// Staged until that commit, by the staging requirement of ADR-T-017, The test
@@ -886,6 +935,8 @@ pub enum Finding {
         owner: String,
         /// The test function's bare identifier.
         asset: String,
+        /// Parsed claim labels in the defective comment.
+        labels: Vec<Label>,
         /// What the claim line failed to be.
         defect: crate::claim::ClaimDefect,
         /// Where the test stands.
@@ -894,8 +945,8 @@ pub enum Finding {
     /// Two covered tests of one package mint the same statement.
     ///
     /// The repair is to make one of the two statements say what distinguishes it,
-    /// never to exempt either: a claim nobody can tell from its neighbour was not
-    /// worth writing.
+    /// never to treat tolerance as repair: a counted allowance records visible
+    /// adoption debt until one claim is distinguished from its neighbour.
     DuplicateClaimMint {
         /// The doubly minted claim.
         label: Label,
@@ -1523,6 +1574,140 @@ impl fmt::Display for UnwarrantedPinReason {
 }
 
 impl Finding {
+    /// The exact subject an allowance can name, if this finding is tolerable.
+    #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the subject inventory is one explicit taxonomy"
+    )]
+    pub fn allowance_subject(&self) -> Option<AllowanceSubject> {
+        use SubjectField::{Labels, Scalar};
+        let mut fields = BTreeMap::new();
+        match self {
+            Self::DuplicateMint { label, .. }
+            | Self::UnwarrantedReservedKind { label, .. }
+            | Self::DeadUnpublishedLabel { label, .. }
+            | Self::HeadlessMint { label, .. }
+            | Self::UncataloguedHead { label, .. }
+            | Self::MisclassifiedHead { label, .. }
+            | Self::DanglingGeneratedCitation { label, .. }
+            | Self::BareGeneratedOccurrence { label, .. }
+            | Self::MissingInventoryLabel { label, .. }
+            | Self::MisplacedInventoryLabel { label, .. }
+            | Self::OrphanTodoLabel { label, .. }
+            | Self::OrphanLegacyLabel { label, .. }
+            | Self::DuplicateClaimMint { label, .. }
+            | Self::UnresolvedClaimCitation { label, .. }
+            | Self::ParticipatingTrackingCell {
+                label: Some(label), ..
+            } => {
+                fields.insert("label".into(), Scalar(label.to_string()));
+            }
+            Self::UnresolvedCitation {
+                label, imported, ..
+            } => {
+                fields.insert("label".into(), Scalar(label.to_string()));
+                if let Some((owner, _)) = imported {
+                    fields.insert("target_owner".into(), Scalar(owner.clone()));
+                }
+            }
+            Self::UnresolvedCitationWantingImport {
+                label,
+                minting_owner,
+                ..
+            }
+            | Self::UnresolvedCitationBlockedImport {
+                label,
+                minting_owner,
+                ..
+            } => {
+                fields.insert("label".into(), Scalar(label.to_string()));
+                fields.insert("target_owner".into(), Scalar(minting_owner.clone()));
+            }
+            Self::UnreachedImport {
+                label, cited_owner, ..
+            }
+            | Self::PolicyImport {
+                label, cited_owner, ..
+            } => {
+                fields.insert("label".into(), Scalar(label.to_string()));
+                fields.insert("target_owner".into(), Scalar(cited_owner.clone()));
+            }
+            Self::SelfQualifiedImport { label, prefix, .. }
+            | Self::NonParenthesizedImport { label, prefix, .. }
+            | Self::UnregisteredPrefix { label, prefix, .. } => {
+                fields.insert("label".into(), Scalar(label.to_string()));
+                fields.insert("prefix".into(), Scalar(prefix.to_string()));
+            }
+            Self::UnfulfilledOutlineEntry { head, .. }
+            | Self::UnclaimedHead { head, .. }
+            | Self::DoublyClaimedHead { head, .. }
+            | Self::UntrackableDocument { head, .. } => {
+                fields.insert("label".into(), Scalar(head.to_string()));
+            }
+            Self::UnknownOutlineEntry { entry, .. } => {
+                fields.insert("label".into(), Scalar(entry.to_string()));
+            }
+            Self::UncataloguedPinningProgram { cited, .. } => {
+                fields.insert("label".into(), Scalar(cited.to_string()));
+            }
+            Self::WrongInventoryLabel {
+                expected, found, ..
+            } => {
+                fields.insert("label".into(), Scalar(expected.to_string()));
+                fields.insert("found_label".into(), Scalar(found.to_string()));
+            }
+            Self::CollidingDerivation {
+                asset,
+                first_label,
+                second_label,
+                ..
+            } => {
+                fields.insert("asset".into(), Scalar(asset.clone()));
+                let mut labels = vec![first_label.to_string(), second_label.to_string()];
+                labels.sort();
+                labels.dedup();
+                fields.insert("labels".into(), Labels(labels));
+            }
+            Self::UnfixableStandardPlace { asset, .. }
+            | Self::UnderivableAssetName { asset, .. }
+            | Self::MissingClaimLabel { asset, .. } => {
+                fields.insert("asset".into(), Scalar(asset.clone()));
+            }
+            Self::DefectiveClaimLine { asset, labels, .. } => {
+                fields.insert("asset".into(), Scalar(asset.clone()));
+                let mut labels: Vec<_> = labels.iter().map(ToString::to_string).collect();
+                labels.sort();
+                labels.dedup();
+                fields.insert("labels".into(), Labels(labels));
+            }
+            Self::RefusedConstantValue { identity, .. }
+            | Self::MissingConstantWarrant { identity, .. } => {
+                fields.insert("label".into(), Scalar(identity.to_string()));
+            }
+            Self::ReachDeclarationDivergence { corpus, .. }
+            | Self::ReachDeclarationOmission { corpus, .. } => {
+                fields.insert("corpus".into(), Scalar(corpus.clone()));
+            }
+            Self::MintlessHead { head, .. } => {
+                fields.insert("head".into(), Scalar(head.clone()));
+            }
+            Self::DataCitationBadValue {
+                entry, key_path, ..
+            }
+            | Self::DataCitationMissingKey {
+                entry, key_path, ..
+            } => {
+                fields.insert("entry".into(), Scalar(entry.clone()));
+                fields.insert("key_path".into(), Scalar(key_path.clone()));
+            }
+            _ => return None,
+        }
+        Some(AllowanceSubject {
+            finding: self.code().into(),
+            fields,
+        })
+    }
     /// Whether this finding blocks the check.
     #[must_use]
     pub const fn severity(&self) -> Severity {
@@ -1573,6 +1758,7 @@ impl Finding {
             | Self::MalformedManifestRow { location, .. }
             | Self::AbsentPart { location, .. }
             | Self::StaleBurnEntry { location, .. }
+            | Self::UnusedAllowanceCapacity { location, .. }
             | Self::LegacySectionReference { location, .. }
             | Self::LegacyTagReference { location, .. }
             | Self::LegacyRecordReference { location, .. }
@@ -1736,6 +1922,7 @@ impl Finding {
             Self::DraftAssemblyWrite { .. } => "draft_assembly_write",
             Self::BurnListGrowth { .. } => "burn_list_growth",
             Self::StaleBurnEntry { .. } => "stale_burn_entry",
+            Self::UnusedAllowanceCapacity { .. } => "unused_allowance_capacity",
             Self::UndeclaredBurnSurface { .. } => "undeclared_burn_surface",
             Self::LegacySectionReference { .. } => "legacy_section_reference",
             Self::LegacyTagReference { .. } => "legacy_tag_reference",
@@ -1980,6 +2167,7 @@ impl fmt::Display for Finding {
                 location.data_note()
             ),
             Self::UnreachedImport {
+                label: _,
                 citing_owner,
                 prefix,
                 cited_owner,
@@ -1992,6 +2180,7 @@ impl fmt::Display for Finding {
                 location.data_note()
             ),
             Self::PolicyImport {
+                label: _,
                 prefix,
                 cited_owner,
                 crateless,
@@ -2223,7 +2412,7 @@ impl fmt::Display for Finding {
                     "{location}: the tracking row `{text}` is not one: {reason}"
                 )
             }
-            Self::ParticipatingTrackingCell { text, location } => write!(
+            Self::ParticipatingTrackingCell { text, location, .. } => write!(
                 formatter,
                 "{location}: the tracking cell `{text}` participates; a tracking table displays its labels"
             ),
@@ -2306,6 +2495,36 @@ impl fmt::Display for Finding {
                 "{location}: the list accounts for {registered} {family} in {path}, where {found} now stand; \
                  a row leaves the list in the commit that empties it"
             ),
+            Self::UnusedAllowanceCapacity {
+                root,
+                owner,
+                policy,
+                subject,
+                fingerprint,
+                maximum,
+                observed,
+                location,
+            } => write!(
+                formatter,
+                "{location}: {owner}/{policy} allowance {} permits {maximum}, but {observed} stand; run superloop-lint burn --write --root {root} --owner {owner} --policy {policy}",
+                subject.as_ref().map_or_else(
+                    || fingerprint.as_deref().unwrap_or("legacy row").to_owned(),
+                    |subject| {
+                        let fields = subject
+                            .fields
+                            .iter()
+                            .map(|(key, value)| match value {
+                                SubjectField::Scalar(value) => format!("{key}={value}"),
+                                SubjectField::Labels(values) => {
+                                    format!("{key}=[{}]", values.join(", "))
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        format!("{} {fields}", subject.finding)
+                    }
+                )
+            ),
             Self::UndeclaredBurnSurface {
                 family,
                 policy,
@@ -2344,6 +2563,7 @@ impl fmt::Display for Finding {
                 asset,
                 defect,
                 location,
+                ..
             } => write!(
                 formatter,
                 "{location}: the claim of covered test {asset} of {owner} is not at the standard place: {defect}"
@@ -2721,6 +2941,81 @@ mod tests {
     use crate::label::Label;
     use crate::pattern::BytePath;
     use crate::report::ReportedFinding;
+
+    /// Subject fields are selected by kind rather than by source location.
+    ///
+    /// ´test:unit:allowance-subject-table-covers-distinct-kinds´
+    #[test]
+    fn allowance_subject_table_covers_distinct_kinds() {
+        let label = Label::parse("rule:transport:framing").expect("label");
+        let site = Location::new("a.md", "text", 0);
+        let cases = [
+            (
+                Finding::DuplicateMint {
+                    label,
+                    owner: "LOCAL".into(),
+                    first: site.clone(),
+                    second: site.clone(),
+                },
+                "duplicate_mint",
+                "label",
+                "rule:transport:framing",
+            ),
+            (
+                Finding::MintlessHead {
+                    head: "A heading".into(),
+                    location: site.clone(),
+                },
+                "mintless_head",
+                "head",
+                "A heading",
+            ),
+            (
+                Finding::DataCitationBadValue {
+                    value: "bad".into(),
+                    key_path: "package.name".into(),
+                    owner: "LOCAL".into(),
+                    entry: "manifest".into(),
+                    location: site,
+                },
+                "data_citation_bad_value",
+                "entry",
+                "manifest",
+            ),
+        ];
+        for (finding, code, field, value) in cases {
+            let subject = finding.allowance_subject().expect("typed subject");
+            assert_eq!(subject.finding, code);
+            assert_eq!(
+                subject.fields.get(field),
+                Some(&super::SubjectField::Scalar(value.into()))
+            );
+        }
+    }
+
+    /// A crossing allowance uses kind, parsed label and far owner, independent of source file.
+    ///
+    /// ´claim:finding:a-crossing-allowance-uses-its-qualified-subject´
+    /// ´test:unit:allowance-subject-uses-kind-label-and-far-owner-across-files´
+    #[test]
+    fn allowance_subject_uses_kind_label_and_far_owner_across_files() {
+        let label = Label::parse("rule:transport:framing").expect("parsed label");
+        let finding = |path: &str, owner: &str| Finding::UnresolvedCitationBlockedImport {
+            label: label.clone(),
+            location: Location::new(path, "citation", 0),
+            citing_owner: "LOCAL".into(),
+            minting_owner: owner.into(),
+            reason: "blocked".into(),
+        };
+        assert_eq!(
+            finding("a.md", "TRANSPORT").allowance_subject(),
+            finding("b.md", "TRANSPORT").allowance_subject()
+        );
+        assert_ne!(
+            finding("a.md", "TRANSPORT").allowance_subject(),
+            finding("a.md", "OTHER").allowance_subject()
+        );
+    }
 
     /// A location prints and serializes the same reversible path a list
     /// accepts, while its byte path preserves a literal percent that decoding

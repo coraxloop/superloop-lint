@@ -86,6 +86,9 @@
 //! | [`the_burn_command_emits_json_and_writes_nothing_by_default`] | cli | The burn command reports and writes nothing unless asked: every adopted family is registered at its census, none is rewritten, and the trees excluded from each census are named in the report rather than left to be remembered. |
 //! | [`kept_and_owed_counts_sum_across_families`] | cli | A family with kept and unkept rows retains their full registered count while reporting the two parts, and the check report sums each part across two families. |
 //! | [`the_burn_write_lowers_nothing_from_an_empty_declaration_and_keeps_growth`] | cli | A lowering write over empty declared lists has no ceiling to lower: growth in two files remains a finding for each file, and only append may record it. The declaration and the rest of the tree retain their bytes. |
+//! | [`generated_allowance_cli_converges_after_repair`] | cli | Append admits current typed findings; repair exposes unused capacity; write removes it and a repeated write preserves bytes. |
+//! | [`burn_selector_refusals_exit_usage`] | cli | Selectors without a maintenance mode and unknown selected owners exit with usage status. |
+//! | [`append_admits_spdx_path_without_remaining_failure`] | cli | An unrestricted append admits a newly found SPDX path and exits without a remaining failure. |
 //! | [`the_burn_command_reports_elapsed_micros`] | cli | The burn command reports its wall time in the result object, matching the judging commands that decide a corpus verdict. |
 //! | [`the_external_document_in_public_pack_mode_is_honored_and_its_path_reported`] | burn | Public-pack mode reads the outside-tree document when the declared local document is absent, reports the supplied path and external source kind, and uses its modes to find public occurrences with their file and line while preserving the policy-local exclusion. |
 //! | [`two_runs_over_the_same_tree_produce_payload_identical_reports`] | report | Two superloop-pack checks over the same immutable tree and verifier input emit identical JSON payloads after eliding the wall-time field, so neither filesystem order nor value matching introduces report drift. |
@@ -109,7 +112,7 @@
 //! | [`the_activation_reach_counts_a_missing_tracked_path`] | cli | A declared census surface counts both tracked paths before and after one leaves the checkout, while check reports the absent file once without calling the surface vacuous. |
 //! | [`characterizes_informational_bytes`] | harness | Each informational command refuses before dispatch over this deliberately undeclared fixture. |
 //! | [`characterizes_burn_bytes`] | harness | The burn report fixes its census rows and every surrounding report byte. |
-//! | [`characterizes_control_bytes`] | harness | The control response file and stdout are one frozen byte sequence. |
+//! | [`characterizes_control_bytes`] | harness | Audit publishes repeatable JSON on stdout and leaves the list bytes unchanged. |
 //! | [`characterizes_projection_bytes`] | harness | Projection fixes the report and every file the writer owns. |
 //! | [`the_project_command_reports_elapsed_micros`] | cli | The project command reports its wall time in the result object, matching the judging commands that decide a corpus verdict. |
 //! | [`characterizes_assembly_bytes`] | harness | Assembly fixes both its report and the generated publication. |
@@ -2350,12 +2353,17 @@ fn assert_binary_import_hints() {
     assert_eq!(code, Some(3), "{report}");
     let finding = &report["findings"][0];
     assert_eq!(finding["code"], "unresolved_citation_blocked_import");
-    assert_eq!(
-        finding["message"],
+    assert!(finding["message"].as_str().is_some_and(|message| message.starts_with(
         "README.md:1:2: citation of sec:units:measure-conversion resolves nowhere in owner PROJECTA; owner UNITS mints it, but root prose cannot import a member owner's private premise; use a prose reference, a root-owned label, or a declared reach edge where the manifest carries the dependency and the citation is admitted by the root-prose policy"
-    );
+    ) && !message.contains("burn --append")));
     let (_, graph) = run(&["report"], root.path());
-    assert_eq!(graph["dangling"][0]["message"], finding["message"]);
+    assert!(finding["message"].as_str().is_some_and(|message| {
+        message.starts_with(
+            graph["dangling"][0]["message"]
+                .as_str()
+                .expect("graph message"),
+        )
+    }));
     let owners = fs::read_to_string(root.path().join(".linter/owners.toml")).expect("owners");
     write(
         root.path(),
@@ -2366,10 +2374,9 @@ fn assert_binary_import_hints() {
         ),
     );
     let (_, root_reach) = run(&["check"], root.path());
-    assert_eq!(
-        root_reach["findings"][0]["message"],
+    assert!(root_reach["findings"][0]["message"].as_str().is_some_and(|message| message.starts_with(
         "README.md:1:2: citation of sec:units:measure-conversion resolves nowhere in owner PROJECTA; owner UNITS mints it, but root prose cannot import a member owner's private premise; use a prose reference, a root-owned label, or a declared reach edge where the manifest carries the dependency and the citation is admitted by the root-prose policy"
-    );
+    ) && !message.contains("burn --append")));
     write(root.path(), ".linter/owners.toml", &owners);
     write(root.path(), "README.md", "Root policy.\n");
     write(
@@ -2383,10 +2390,9 @@ fn assert_binary_import_hints() {
         unreachable["findings"][0]["code"],
         "unresolved_citation_blocked_import"
     );
-    assert_eq!(
-        unreachable["findings"][0]["message"],
+    assert!(unreachable["findings"][0]["message"].as_str().is_some_and(|message| message.starts_with(
         "crates/reader/README.md:1:2: citation of sec:units:measure-conversion resolves nowhere in owner READER; owner UNITS mints it, but the citing owner does not reach the minting owner; use a prose reference, a root-owned label, or a declared reach edge where the manifest carries the dependency and the citation is admitted by the root-prose policy"
-    );
+    ) && !message.contains("burn --append")));
     write(
         root.path(),
         "crates/reader/Cargo.toml",
@@ -2397,10 +2403,9 @@ fn assert_binary_import_hints() {
         reachable["findings"][0]["code"],
         "unresolved_citation_wanting_import"
     );
-    assert_eq!(
-        reachable["findings"][0]["message"],
+    assert!(reachable["findings"][0]["message"].as_str().is_some_and(|message| message.starts_with(
         "crates/reader/README.md:1:2: citation of sec:units:measure-conversion resolves nowhere in its own owner; owner UNITS mints it, so write (`[UNITS-sec:units:measure-conversion]`)"
-    );
+    ) && !message.contains("burn --append")));
     write(
         root.path(),
         "crates/reader/README.md",
@@ -3609,6 +3614,145 @@ fn a_fixture_package_tree_checks_and_then_fixes_clean() {
     assert_eq!(again["unchanged"], 3);
 }
 
+/// A generated allowance covers current debt and lowers after its repair.
+///
+/// ´test:integration:generated-allowance-cli-converges-after-repair´
+#[test]
+fn generated_allowance_cli_converges_after_repair() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    fixture_workspace(root.path());
+    track(root.path());
+    declare_fixture_profile(root.path(), "profile.tests-conform");
+    let (before_code, before) = run(&["check"], root.path());
+    assert_eq!(before_code, Some(3), "{before}");
+    assert!(
+        before["findings"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+    let (append_code, append) = run(&["burn", "--append"], root.path());
+    assert_eq!(append_code, Some(0), "{append}");
+    assert_eq!(append["failures"], 0);
+    assert!(
+        append["targets"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| {
+                row["added"]
+                    .as_array()
+                    .is_some_and(|changes| !changes.is_empty())
+            }))
+    );
+    let (covered_code, covered) = run(&["check"], root.path());
+    assert_eq!(covered_code, Some(0), "{covered}");
+    let (fix_code, fix) = run(
+        &["fix", "--profile", "test", "--write", "--allow-dirty"],
+        root.path(),
+    );
+    assert_eq!(fix_code, Some(0), "{fix}");
+    let (stale_code, stale) = run(&["check"], root.path());
+    assert_eq!(stale_code, Some(3), "{stale}");
+    assert!(
+        stale["findings"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| {
+                row["code"] == "unused_allowance_capacity"
+                    && row["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains("burn --write"))
+            }))
+    );
+    let (write_code, write) = run(&["burn", "--write"], root.path());
+    assert_eq!(write_code, Some(0), "{write}");
+    assert_eq!(write["failures"], 0);
+    let (settled_code, settled) = run(&["check"], root.path());
+    assert_eq!(settled_code, Some(0), "{settled}");
+    let lists = root.path().join(".linter/lists.toml");
+    let bytes = fs::read(&lists).expect("settled lists");
+    let (again_code, again) = run(&["burn", "--write"], root.path());
+    assert_eq!(again_code, Some(0), "{again}");
+    assert_eq!(again["failures"], 0);
+    assert_eq!(fs::read(lists).expect("repeat lists"), bytes);
+}
+
+/// Maintenance selectors require a mode and name an admitted pair.
+///
+/// ´test:integration:burn-selector-refusals-exit-usage´
+#[test]
+fn burn_selector_refusals_exit_usage() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    fixture_workspace(root.path());
+    track(root.path());
+    declare_fixture_profile(root.path(), "profile.tests-conform");
+    for arguments in [
+        &["burn", "--owner", "MISSING"][..],
+        &["burn", "--append", "--owner", "MISSING"][..],
+    ] {
+        let (status, report) = run(arguments, root.path());
+        assert_eq!(status, Some(2), "{arguments:?}: {report}");
+        assert!(report.is_null());
+    }
+}
+
+/// A broad append admits a newly found path-set defect in the same run.
+///
+/// ´test:integration:append-admits-spdx-path-without-remaining-failure´
+#[test]
+fn append_admits_spdx_path_without_remaining_failure() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    write(
+        root.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\".\"]\n[package]\nname = \"spdx-fixture\"\n",
+    );
+    write(root.path(), "src/lib.rs", "pub fn missing_header() {}\n");
+    ensure_fixture_surface(root.path());
+    let policies = fs::read_to_string(root.path().join(".linter/policies.toml")).expect("policies");
+    write(
+        root.path(),
+        ".linter/policies.toml",
+        &policies.replace(
+            "policies = [",
+            "policies = [{ owner = \"PROJECTA\", policy = \"spdx.headers-conform\" }, ",
+        ),
+    );
+    let lists = fs::read_to_string(root.path().join(".linter/lists.toml")).expect("lists");
+    write(
+        root.path(),
+        ".linter/lists.toml",
+        &format!("{lists}\n[PROJECTA.\"spdx.headers-conform\"]\npaths = []\n"),
+    );
+    write(
+        root.path(),
+        ".linter/policy-spdx.toml",
+        "namespace = \"class.linter.policy.spdx\"\nversion = [1, 0, 0]\n[set.identifier]\ngpl = \"GPL-3.0-or-later\"\n[set.copyright]\nfixture = \"2026 Fixture contributors\"\n[owners.PROJECTA.identifier]\nexclude = []\npartitions = [{ name = \"all\", identifier = \"gpl\", pattern = '*VCHAR' }]\n[owners.PROJECTA.copyright]\nexclude = []\npartitions = [{ name = \"all\", copyright = \"fixture\", pattern = '*VCHAR' }]\n",
+    );
+    track(root.path());
+    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        .args(["burn", "--append", "--root"])
+        .arg(root.path())
+        .output()
+        .expect("append");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{report}; {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(report["failures"], 0, "{report}");
+    assert!(
+        report["targets"]
+            .as_array()
+            .expect("targets")
+            .iter()
+            .any(|target| target["policy"] == "spdx.headers-conform"
+                && target["added"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty())),
+        "{report}"
+    );
+}
+
 /// Through the command as through the library, the default dry run reports
 /// what it would insert and leaves every file byte-for-byte as it was.
 /// The fixture activates its owners' test profile so it belongs to the sweep.
@@ -4388,20 +4532,12 @@ fn the_burn_write_lowers_nothing_from_an_empty_declaration_and_keeps_growth() {
     let (code, report) = run(&["burn", "--write"], root.path());
 
     assert_eq!(code, Some(3), "growth remains a failure: {report}");
-    assert_eq!(report["write"], true);
-    assert_eq!(
-        report["findings"].as_array().expect("findings").len(),
-        paths.len(),
-        "no other findings obscure the growth: {report}"
-    );
-
-    let growth: Vec<&serde_json::Value> = report["findings"]
+    assert_eq!(report["operation"], "write");
+    let growth: Vec<&serde_json::Value> = report["targets"]
         .as_array()
-        .expect("findings")
+        .expect("targets")
         .iter()
-        .filter(|finding| {
-            finding["code"] == "burn_list_growth" && finding["family"] == "section-sign references"
-        })
+        .flat_map(|target| target["growth"].as_array().into_iter().flatten())
         .collect();
     assert_eq!(
         growth.len(),
@@ -4409,9 +4545,9 @@ fn the_burn_write_lowers_nothing_from_an_empty_declaration_and_keeps_growth() {
         "one finding per holding file: {report}"
     );
     for (finding, path) in growth.iter().zip(paths) {
-        assert_eq!(finding["path"], path);
-        assert_eq!(finding["registered"], 0);
-        assert_eq!(finding["found"], 1);
+        assert_eq!(finding["identity"]["path"], path);
+        assert_eq!(finding["previous"], 0);
+        assert_eq!(finding["observed"], 1);
     }
     assert_eq!(fs::read(&lists_path).expect("declared lists"), before_lists);
     assert_eq!(
@@ -4420,18 +4556,7 @@ fn the_burn_write_lowers_nothing_from_an_empty_declaration_and_keeps_growth() {
         "the whole tree keeps its bytes"
     );
 
-    assert_eq!(report["lowered"], false, "report: {report}");
-    for finding in growth {
-        assert!(
-            finding["message"]
-                .as_str()
-                .expect("growth message")
-                .ends_with(
-                    "a burn list may only shrink here; growth the tree already holds is recorded through the append mode"
-                ),
-            "growth names the recording mode: {finding}"
-        );
-    }
+    assert_eq!(report["before_lists_sha256"], report["after_lists_sha256"]);
 }
 
 /// The burn command reports its wall time in the result object, matching the
@@ -5223,10 +5348,7 @@ fn a_dependent_policy_without_label_prerequisites_refuses_loudly() {
         ("project", &["project"][..]),
         ("fix-test", &["fix", "--profile", "test"][..]),
         ("fix-todo", &["fix", "--profile", "todo"][..]),
-        (
-            "burn-audit",
-            &["burn", "--audit", "--output", "response.json"][..],
-        ),
+        ("burn-audit", &["burn", "--audit"][..]),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
             .env("RUST_LOG", "error")
@@ -5599,10 +5721,7 @@ fn characterizes_no_surface_bytes() {
         ("no-surface-coverage", &["coverage"][..]),
         ("no-surface-shape", &["shape"][..]),
         ("no-surface-burn", &["burn"][..]),
-        (
-            "no-surface-control",
-            &["burn", "--audit", "--output", "response.json"][..],
-        ),
+        ("no-surface-control", &["burn", "--audit"][..]),
         ("no-surface-project", &["project"][..]),
         ("no-surface-assemble", &["assemble"][..]),
         ("no-surface-fix-test", &["fix", "--profile", "test"][..]),
@@ -5904,34 +6023,23 @@ fn characterizes_burn_bytes() {
 
 /// The control response file and stdout are one frozen byte sequence.
 ///
-/// ´claim:harness:control-response-and-stdout-are-one-byte-sequence´
+/// ´claim:harness:control-audit-is-repeatable-and-read-only´
 /// ´test:integration:characterizes-control-bytes´
 #[test]
 fn characterizes_control_bytes() {
     let root = characterization_census_fixture();
-    let request = r#"{"schema":1,"operation":"audit","targets":[{"owner":"PROJECTA","policy":"legacy.section-references-repository","syntax":"path-count","rows":[],"authority":{"authorized_by":"the owner","ruling":"bite 1 characterization","reason":"freeze the control bytes"}}]}"#;
-
-    let output = observable_with_input(
-        root.path(),
-        &["burn", "--audit", "--output", "response.json"],
-        request.as_bytes(),
+    let before = fs::read(root.path().join(".linter/lists.toml")).expect("list bytes");
+    let output = observable(root.path(), &["burn", "--audit"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("audit JSON");
+    assert_eq!(report["operation"], "audit");
+    assert_eq!(report["before_lists_sha256"], report["after_lists_sha256"]);
+    assert_eq!(
+        fs::read(root.path().join(".linter/lists.toml")).expect("list bytes"),
+        before
     );
-    frozen_observable(
-        "control",
-        &output,
-        false,
-        0,
-        615,
-        "c8235967e283a87ae3d84576194026b061c0a0c4d400002d35b608f022839f64",
-    );
-    let response = fs::read(root.path().join("response.json")).expect("control response");
-    assert_eq!(output.stdout, response);
-    frozen_bytes(
-        "control.response",
-        &response,
-        615,
-        "c8235967e283a87ae3d84576194026b061c0a0c4d400002d35b608f022839f64",
-    );
+    let repeated = observable(root.path(), &["burn", "--audit"]);
+    assert_eq!(repeated.stdout, output.stdout);
 }
 
 /// Projection fixes the report and every file the writer owns.
@@ -6348,9 +6456,37 @@ fn deferred_list_rewrite_preserves_bytes_and_order() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let maintenance: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("maintenance report");
+    assert_eq!(maintenance["failures"], 0);
+    assert!(
+        maintenance["targets"]
+            .as_array()
+            .expect("targets")
+            .iter()
+            .any(|target| target["coverage"] == "unavailable"
+                && target["reasons"]
+                    .as_array()
+                    .is_some_and(|reasons| reasons.iter().any(|reason| reason
+                        .as_str()
+                        .is_some_and(|text| text.contains("deferred"))))),
+        "{maintenance}"
+    );
     let rewritten = fs::read_to_string(&path).expect("rewritten lists");
-    assert_eq!(rewritten, lists.replace("allowances=[]", "allowances = []"));
+    assert_eq!(rewritten, lists);
     assert!(rewritten.contains(&deferred));
+    let empty = programme_command(
+        root.path(),
+        &[
+            "burn",
+            "--audit",
+            "--owner",
+            "PROJECTB",
+            "--policy",
+            LOCAL_POLICY,
+        ],
+    );
+    assert_eq!(empty.status.code(), Some(2));
     let inline = lists
         .replace(
             "[PROJECTA.\"labels.mints-well-formed\"]\nallowances=[]",
@@ -6370,7 +6506,7 @@ fn deferred_list_rewrite_preserves_bytes_and_order() {
     );
     assert_eq!(
         fs::read_to_string(&path).expect("rewritten inline lists"),
-        inline.replace("allowances=[]", "allowances = []")
+        inline
     );
     assert_deactivated_lists_are_removed(root.path(), &policies, &lists, &inline);
 }
@@ -6472,7 +6608,7 @@ fn deferred_family_replacements_are_disjoint() {
         let output = programme_command(root.path(), &["burn", "--write"]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let rewritten = fs::read_to_string(&path).expect("family output");
-        assert_eq!(rewritten, expected_list_rewrite(name), "{name}");
+        assert_eq!(rewritten, source, "{name}");
         let output = programme_command(root.path(), &["burn", "--write"]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         assert_eq!(fs::read_to_string(&path).expect("repeat"), rewritten);
@@ -6559,8 +6695,7 @@ fn invalid_rendered_lists_are_refused_unchanged() {
     );
     assert_eq!(fs::read_to_string(&path).expect("unchanged"), source);
     let output = programme_command(root.path(), &["burn", "--write"]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("refusing invalid rendered lists"));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(fs::read_to_string(&path).expect("CLI unchanged"), source);
     fs::remove_file(&path).expect("remove lists");
     assert_eq!(
@@ -6588,9 +6723,10 @@ fn nondeferred_inline_owner_rewrite_is_valid() {
     let output = programme_command(root.path(), &["burn", "--write"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let rewritten = fs::read_to_string(&path).expect("nondeferred output");
-    assert_eq!(rewritten, expected_list_rewrite("nondeferred"));
+    assert!(rewritten.contains("PROJECTA = { \"labels.mints-well-formed\" = { allowances=[] } }"));
     let plan =
         ExecutionPlan::compile(root.path(), configuration(root.path())).expect("rewritten plan");
+    assert!(superloop_lint::lower_lists(&plan).expect("canonicalize nondeferred"));
     assert!(!superloop_lint::lower_lists(&plan).expect("repeat nondeferred"));
     fs::write(&path, "namespace = [\n").expect("malformed source");
     assert!(superloop_lint::lower_lists(&plan).is_err());

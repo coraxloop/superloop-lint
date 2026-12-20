@@ -99,8 +99,6 @@ fn every_admitted_selector_emits_one_root() {
             vec![
                 "burn",
                 "--audit",
-                "--output",
-                out.to_str().expect("path"),
                 "--root",
                 root.path().to_str().expect("root"),
             ],
@@ -137,7 +135,14 @@ fn check_record(output: &std::process::Output, operation: &str, selector: &str, 
     assert_eq!(payload["operation"], operation, "{selector}");
     assert_eq!(
         payload["coverage"]["profile"],
-        format!("{selector}-spans-v1")
+        format!(
+            "{selector}-spans-v{}",
+            if matches!(selector, "burn-maintenance" | "burn-write") {
+                2
+            } else {
+                1
+            }
+        )
     );
     assert_eq!(payload["output"], "direct", "{selector}");
     assert_eq!(payload["stages"][0]["name"], operation);

@@ -523,9 +523,22 @@ pub fn analyze_claims(
             }
             Standing::Defective(defect) => {
                 analysis.defective += 1;
+                let mut labels: Vec<Label> = asset
+                    .test()
+                    .doc()
+                    .map(|doc| {
+                        claim_occurrences(doc)
+                            .into_iter()
+                            .map(|(_, label, _)| label)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                labels.sort();
+                labels.dedup();
                 findings.push(Finding::DefectiveClaimLine {
                     owner: asset.test().package().to_owned(),
                     asset: asset.test().function().to_owned(),
+                    labels,
                     defect,
                     location: asset.test().location().clone(),
                 });

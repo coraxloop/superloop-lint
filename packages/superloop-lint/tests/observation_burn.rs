@@ -19,6 +19,7 @@ fn verification_has_completed_work_without_lowering() {
     let root = fixtures::build_mode_fixture("# One\n");
     let verify = fixtures::observable(root.path(), &["burn"]);
     let record = observation::final_observation(&verify);
+    assert_eq!(record["coverage"]["profile"], "burn-verify-spans-v1");
     assert_eq!(record["operation"], "burn");
     assert_eq!(record["schema"], 2);
     assert!(verify.status.success());
@@ -34,7 +35,7 @@ fn verification_has_completed_work_without_lowering() {
     assert_eq!(census["outcomes"]["completed"], census["invocations"]);
 }
 
-/// Burn writes and maintenance refusals retain their effects.
+/// Burn maintenance writes and selector refusals retain their effects.
 ///
 /// # Panics
 /// Panics if the controlled fixture changes its result or record.
@@ -45,22 +46,24 @@ fn write_and_refused_maintenance_preserve_effects() {
     let write = fixtures::observable(root.path(), &["burn", "--write"]);
     assert!(write.status.success());
     let record = observation::final_observation(&write);
+    assert_eq!(record["coverage"]["profile"], "burn-write-spans-v2");
     assert!(
-        observation::stage_by_path(&record, &["burn", "burn.lower"])["invocations"]
+        observation::stage_by_path(&record, &["burn", "burn.maintenance.write"])["invocations"]
             .as_u64()
             .unwrap_or(0)
             > 0
     );
 
-    let response = root.path().join("response.json");
-    std::fs::write(&response, b"existing response").expect("seed response");
-    let refused = fixtures::observable_with_input(
-        root.path(),
-        &["burn", "--audit", "--output", "response.json"],
-        b"{}",
-    );
+    let refused = fixtures::observable(root.path(), &["burn", "--audit", "--owner", "UNKNOWN"]);
     let refusal = observation::final_observation(&refused);
+    assert_eq!(refusal["coverage"]["profile"], "burn-maintenance-spans-v2");
+    assert!(refusal["stages"].as_array().is_some_and(|stages| {
+        stages
+            .iter()
+            .all(|stage| stage["name"] != "burn.maintenance.request")
+    }));
     assert!(!refused.status.success());
+    assert_eq!(refused.status.code(), Some(2));
     assert_eq!(refusal["stages"][0]["outcomes"]["refused"], 1);
     assert_eq!(refusal["stages"][0]["failures"]["usage"], 1);
     assert!(
@@ -73,48 +76,48 @@ fn write_and_refused_maintenance_preserve_effects() {
         observation::stage_by_path(&refusal, &["burn", "burn.maintenance.audit"])["failures"]["usage"],
         1
     );
-    assert_eq!(
-        std::fs::read(response).expect("response"),
-        b"existing response"
-    );
     assert_eq!(refused.stdout, Vec::<u8>::new());
 }
 
-/// A failed receipt can follow a committed list write.
+/// A lost stdout result says that the list may already have moved.
+///
+/// ´test:integration:failed-maintenance-publication-discloses-possible-write´
+#[cfg(target_os = "linux")]
+#[test]
+fn failed_maintenance_publication_discloses_possible_write() {
+    let root = fixtures::build_mode_fixture("# One\n");
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .expect("full device");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        .env("RUST_LOG", "error")
+        .current_dir(root.path())
+        .args(["burn", "--write", "--root", "."])
+        .stdout(full)
+        .output()
+        .expect("maintenance output");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("list file may already have changed"));
+}
+
+/// A malformed participating source leaves its allowance list untouched.
 ///
 /// # Panics
 /// Panics if the controlled partial failure changes its result or record.
-/// ´test:integration:append-receipt-failure-reports-the-partial-list-write´
+/// ´test:integration:append-reports-incomplete-observation-without-changing-lists´
 #[test]
-fn append_receipt_failure_reports_the_partial_list_write() {
+fn append_reports_incomplete_observation_without_changing_lists() {
     let root = fixtures::build_mode_fixture("A paragraph carries one unpaired ` delimiter.\n");
-    let audit = br#"{"schema":1,"operation":"audit","targets":[{"owner":"PROJECTA","policy":"labels.mints-well-formed","syntax":"fingerprint","rows":[],"authority":{"authorized_by":"the owner","ruling":"a ruling","reason":"a reason"}}]}"#;
-    let audited = fixtures::observable_with_input(
-        root.path(),
-        &["burn", "--audit", "--output", "audit.json"],
-        audit,
-    );
-    let answer: serde_json::Value =
-        serde_json::from_slice(&audited.stdout).expect("audit response");
-    let fingerprint = answer["targets"][0]["growth"][0]["identity"]["fingerprint"]
-        .as_str()
-        .expect("growth fingerprint");
-    let request = format!(
-        "{{\"schema\":1,\"operation\":\"append\",\"targets\":[{{\"owner\":\"PROJECTA\",\"policy\":\"labels.mints-well-formed\",\"syntax\":\"fingerprint\",\"rows\":[{{\"fingerprint\":\"{fingerprint}\",\"maximum\":1}}],\"authority\":{{\"authorized_by\":\"the owner\",\"ruling\":\"a ruling\",\"reason\":\"a reason\"}}}}]}}"
-    );
     let lists = root.path().join(".linter/lists.toml");
     let before = std::fs::read(&lists).expect("lists before append");
-    std::fs::create_dir(root.path().join("response.json")).expect("blocked response path");
-    let output = fixtures::observable_with_input(
-        root.path(),
-        &["burn", "--append", "--output", "response.json"],
-        request.as_bytes(),
-    );
+    let output = fixtures::observable(root.path(), &["burn", "--append"]);
     assert!(!output.status.success());
-    assert_eq!(output.stdout, Vec::<u8>::new());
-    assert_ne!(std::fs::read(lists).expect("lists after append"), before);
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).expect("append report");
+    assert_eq!(answer["targets"][0]["coverage"], "evaluation_failed");
+    assert_eq!(std::fs::read(lists).expect("lists after append"), before);
     let record = observation::final_observation(&output);
+    assert_eq!(record["coverage"]["profile"], "burn-maintenance-spans-v2");
     let append = observation::stage_by_path(&record, &["burn", "burn.maintenance.append"]);
-    assert_eq!(append["outcomes"]["refused"], 1);
-    assert_eq!(append["failures"]["mutation"], 1);
+    assert_eq!(append["outcomes"]["completed"], 1);
 }

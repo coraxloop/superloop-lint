@@ -630,7 +630,11 @@ fn destination_stages(profile: &Profile) -> &'static [StageDescriptor] {
 }
 
 fn profile_token(profile: &Profile) -> String {
-    format!("{}-spans-v1", profile.selector)
+    let version = match profile.selector {
+        "burn-maintenance" | "burn-write" => 2,
+        _ => 1,
+    };
+    format!("{}-spans-v{version}", profile.selector)
 }
 
 fn initial(

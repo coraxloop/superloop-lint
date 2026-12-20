@@ -11,7 +11,8 @@
 //! | [`missing_cited_pairs_name_the_declared_root`] | report | Missing prerequisites retain the declared root and citing owner names. |
 //! | [`a_finding_in_a_file_named_with_a_percent_is_attributed_to_its_pair`] | report | A near miss in a file whose name contains a literal percent is counted against its pair and prints the percent in the reversible display. |
 //! | [`a_surface_reach_counts_the_paths_under_a_partial_opening`] | report | A declared surface opening inside a component counts every participating path under its containing directory, including a different file name, because reach locates the census rather than filtering it by admission. |
-//! | [`fingerprint_allowances_apply_per_pair_in_report_order`] | report | An allowance admits the first occurrences of its fingerprint up to its ceiling for one owner-policy pair; absent and excess occurrences block. A row at one pair admits nothing at another, and a row for a policy whose fingerprints maintenance does not observe admits nothing. |
+//! | [`typed_allowances_count_subjects_per_pair`] | report | Typed rows admit subject occurrences per pair across files; legacy rows and maintenance findings admit none. |
+//! | [`unused_capacity_location_selects_exact_row`] | report | Capacity points at the exact owner and subject row even when hand spacing differs. |
 
 mod assemble;
 mod burn;
@@ -764,15 +765,19 @@ impl<'a> EmittingPolicy<'a> {
 /// joins the two in that order, and a tally over one of them would report a
 /// pair as quiet about defects the run is going to print. The returned
 /// positions index that joined order, which `CheckReport::new` repeats.
+#[expect(
+    clippy::too_many_lines,
+    reason = "attribution and capacity share one final finding order"
+)]
 fn attribute_findings(
     plan: &ExecutionPlan,
     analysis: &Analysis,
-    raised: &[Finding],
+    raised: &mut Vec<Finding>,
     producers: &[Option<&'static str>],
     mut counts: Option<&mut ConfigurationCounts>,
 ) -> BTreeSet<usize> {
     let mut tolerated = BTreeSet::new();
-    let mut seen = BTreeMap::<(Pair, String), u64>::new();
+    let mut seen = BTreeMap::<(Pair, crate::finding::AllowanceSubject), u64>::new();
 
     let partition = plan.topology().partition();
     let mut join = EmittingPolicy::new(plan.root());
@@ -789,7 +794,7 @@ fn attribute_findings(
                 .find(|pair| pair.family.is_none() && pair.policy == policy && pair.owner == owner)
         });
         let admitted = pair.is_some_and(|pair| {
-            fingerprint_is_tolerated(pair, finding, plan.snapshot().lists(), &mut seen)
+            subject_is_tolerated(pair, finding, plan.snapshot().lists(), &mut seen)
         });
         if admitted {
             tolerated.insert(index);
@@ -816,39 +821,148 @@ fn attribute_findings(
         }
     }
 
+    let lists_path = format!(
+        "{}/{}",
+        crate::snapshot::DIRECTORY,
+        crate::snapshot::LISTS_FILE
+    );
+    let lists_text = fs::read_to_string(plan.root().join(&lists_path)).unwrap_or_default();
+    let mut unused = Vec::new();
+    for (pair, rows) in plan.snapshot().lists() {
+        let Rows::Allowances(rows) = rows else {
+            continue;
+        };
+        let Some(route) = plan.control_write().observation(pair) else {
+            continue;
+        };
+        if !crate::control::allowance_route_complete(
+            &route,
+            raised.iter().chain(analysis.findings()),
+        ) {
+            continue;
+        }
+        for row in rows {
+            let observed = row
+                .subject
+                .as_ref()
+                .and_then(|subject| seen.get(&(pair.clone(), subject.clone())).copied())
+                .unwrap_or_default();
+            if row.maximum <= observed {
+                continue;
+            }
+            let offset = allowance_row_offset(&lists_text, pair, row);
+            unused.push(Finding::UnusedAllowanceCapacity {
+                root: plan.root().display().to_string(),
+                owner: pair.owner.clone(),
+                policy: pair.policy.clone(),
+                subject: row.subject.clone(),
+                fingerprint: row.subject.is_none().then(|| row.fingerprint.clone()),
+                maximum: row.maximum,
+                observed,
+                location: Location::new(&lists_path, &lists_text, offset),
+            });
+            if let Some(counts) = counts.as_mut()
+                && let Some(entry) = counts.activations.iter_mut().find(|entry| {
+                    entry.family == pair.family
+                        && entry.policy == pair.policy
+                        && entry.owner == pair.owner
+                })
+            {
+                entry.findings += 1;
+            }
+        }
+    }
+    let carrier_len = raised.len();
+    let unused_len = unused.len();
+    raised.extend(unused);
     tolerated
+        .into_iter()
+        .map(|index| {
+            if index >= carrier_len {
+                index + unused_len
+            } else {
+                index
+            }
+        })
+        .collect()
 }
 
-/// Apply one pair's fingerprint ceiling only when maintenance observes its policy.
-fn fingerprint_is_tolerated(
+fn allowance_row_offset(text: &str, pair: &Pair, row: &crate::snapshot::Allowance) -> usize {
+    let header = format!("[{}.\"{}\"]", pair.owner, pair.policy);
+    let literal_header = format!("[{}.'{}']", pair.owner, pair.policy);
+    let owner_header = format!("[{}]", pair.owner);
+    let mut in_pair = false;
+    let mut fallback = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && !trimmed.starts_with("[[") {
+            let compact = trimmed.split_whitespace().collect::<String>();
+            in_pair = compact == header || compact == literal_header;
+            if in_pair || compact == owner_header {
+                fallback = Some(offset);
+            }
+        } else if trimmed.strip_prefix(&pair.owner).is_some_and(|tail| {
+            tail.trim_start().starts_with('=')
+                || (tail.starts_with('.') && tail.contains(&pair.policy))
+        }) {
+            fallback = Some(offset);
+        } else if in_pair {
+            for (start, _) in line.match_indices('{') {
+                let Some(end) = line[start..].find('}') else {
+                    continue;
+                };
+                let candidate = format!("row = {}", &line[start..=start + end]);
+                let Ok(table) = toml::from_str::<toml::Table>(&candidate) else {
+                    continue;
+                };
+                let Some(fields) = table.get("row").and_then(toml::Value::as_table) else {
+                    continue;
+                };
+                let matches = row.subject.as_ref().map_or_else(
+                    || {
+                        fields.get("fingerprint").and_then(toml::Value::as_str)
+                            == Some(row.fingerprint.as_str())
+                    },
+                    |subject| {
+                        fields.get("finding").and_then(toml::Value::as_str)
+                            == Some(subject.finding.as_str())
+                            && subject.fields.iter().all(|(name, value)| {
+                                toml::Value::try_from(value).ok().as_ref() == fields.get(name)
+                            })
+                    },
+                );
+                if matches {
+                    return offset + start;
+                }
+            }
+        }
+        offset += line.len();
+    }
+    fallback.unwrap_or_default()
+}
+
+/// Apply one pair's typed subject ceiling to a raw occurrence.
+fn subject_is_tolerated(
     pair: &Pair,
     finding: &Finding,
     lists: &BTreeMap<Pair, Rows>,
-    seen: &mut BTreeMap<(Pair, String), u64>,
+    seen: &mut BTreeMap<(Pair, crate::finding::AllowanceSubject), u64>,
 ) -> bool {
     if !crate::control::recognizes_fingerprints(&pair.policy) {
         return false;
     }
+    let Some(subject) = finding.allowance_subject() else {
+        return false;
+    };
+    let occurrence = seen.entry((pair.clone(), subject.clone())).or_default();
+    *occurrence += 1;
     let Some(Rows::Allowances(rows)) = lists.get(pair) else {
         return false;
     };
-    if rows.is_empty() {
-        return false;
-    }
-    let Some(fingerprint) = crate::control::finding_fingerprint(finding) else {
-        return false;
-    };
-    let Some(maximum) = rows
-        .iter()
-        .find(|row| row.fingerprint == fingerprint)
-        .map(|row| row.maximum)
-    else {
-        return false;
-    };
-
-    let occurrence = seen.entry((pair.clone(), fingerprint)).or_default();
-    *occurrence += 1;
-    crate::control::excess_over_ceiling(maximum, *occurrence) == 0
+    rows.iter()
+        .find(|row| row.subject.as_ref() == Some(&subject))
+        .is_some_and(|row| *occurrence <= row.maximum)
 }
 
 /// The owner whose share a finding stands in.
@@ -1137,11 +1251,50 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
 
-    use super::{check, fingerprint_is_tolerated};
+    use super::{allowance_row_offset, check, subject_is_tolerated};
     use crate::declaration::AbnfPattern;
-    use crate::finding::{Finding, Location};
+    use crate::finding::{AllowanceSubject, Finding, Location, SubjectField};
     use crate::snapshot::{Allowance, OwnerRow, Pair, Rows};
     use crate::test_support::{declare_surface, initialise_and_track};
+
+    /// Capacity locations select the exact owner and subject despite spacing.
+    ///
+    /// ´test:unit:unused-capacity-location-selects-exact-row´
+    #[test]
+    fn unused_capacity_location_selects_exact_row() {
+        let text = "[ALPHA.\"labels.mints-well-formed\"]\nallowances = [\n { finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 },\n]\n[BETA.\"labels.mints-well-formed\"]\nallowances = [\n { finding    = \"duplicate_mint\", label = \"rule:transport:other\", maximum = 2 },\n]\n";
+        let row = Allowance {
+            fingerprint: String::new(),
+            subject: Some(AllowanceSubject {
+                finding: "duplicate_mint".into(),
+                fields: BTreeMap::from([(
+                    "label".into(),
+                    SubjectField::Scalar("rule:transport:other".into()),
+                )]),
+            }),
+            maximum: 2,
+        };
+        let offset = allowance_row_offset(
+            text,
+            &Pair::singleton("BETA", "labels.mints-well-formed"),
+            &row,
+        );
+        assert_eq!(offset, text.rfind("{ finding").expect("second row"));
+
+        for text in [
+            "# preface\nBETA = { 'labels.mints-well-formed' = { allowances = [] } }\n",
+            "# preface\nBETA.'labels.mints-well-formed'.allowances = []\n",
+        ] {
+            assert_eq!(
+                allowance_row_offset(
+                    text,
+                    &Pair::singleton("BETA", "labels.mints-well-formed"),
+                    &row
+                ),
+                text.find("BETA").expect("owner location")
+            );
+        }
+    }
 
     fn declared_package_fixture(extra: &[Pair], root_unique: bool) -> tempfile::TempDir {
         let root = tempfile::tempdir().expect("temporary directory");
@@ -1448,100 +1601,58 @@ mod tests {
         assert_eq!(activations[0]["surface_paths"], 3);
     }
 
-    /// An allowance admits the first occurrences of its fingerprint up to its
-    /// ceiling for one owner-policy pair; absent and excess occurrences block.
-    /// A row at one pair admits nothing at another, and a row for a policy
-    /// whose fingerprints maintenance does not observe admits nothing.
+    /// Typed rows admit subject occurrences per pair across files.
     ///
-    /// # Panics
-    ///
-    /// Panics only if a fixed finding cannot be serialized, which this test
-    /// cannot arrange.
-    ///
-    /// ´claim:report:fingerprint-allowances-apply-per-pair-in-report-order´
-    /// ´test:unit:fingerprint-allowances-apply-per-pair-in-report-order´
+    /// ´test:unit:typed-allowances-count-subjects-per-pair´
     #[test]
-    fn fingerprint_allowances_apply_per_pair_in_report_order() {
-        let finding = Finding::UnpairedBacktick {
-            location: Location::new("one.md", "An unpaired ` mark.\n", 0),
+    fn typed_allowances_count_subjects_per_pair() {
+        let finding = Finding::UnresolvedCitation {
+            label: crate::Label::parse("rule:transport:framing").expect("label"),
+            location: Location::new("one.md", "A citation.\n", 0),
+            imported: None,
+            inactive_prose: false,
         };
-        let fingerprint = crate::control::finding_fingerprint(&finding).expect("fingerprint");
-        let pair = Pair::singleton("PROJECTA", "labels.mints-well-formed");
-        let other = Pair::singleton("PROJECTB", "labels.mints-well-formed");
-        let other_policy = Pair::singleton("PROJECTA", "labels.mints-unique");
+        let subject = finding.allowance_subject().expect("subject");
+        let pair = Pair::singleton("PROJECTA", "labels.citations-local-resolve");
+        let other = Pair::singleton("PROJECTB", "labels.citations-local-resolve");
         let rows = Rows::Allowances(vec![Allowance {
-            fingerprint,
+            fingerprint: String::new(),
+            subject: Some(subject.clone()),
             maximum: 2,
         }]);
-        let lists = BTreeMap::from([(pair.clone(), rows.clone())]);
+        let lists = BTreeMap::from([(pair.clone(), rows.clone()), (other.clone(), rows)]);
         let mut seen = BTreeMap::new();
-
-        assert!(!fingerprint_is_tolerated(
-            &pair,
-            &finding,
-            &BTreeMap::new(),
-            &mut seen
-        ));
-        let dispositions: Vec<_> = (0..4)
-            .map(|_| fingerprint_is_tolerated(&pair, &finding, &lists, &mut seen))
+        let dispositions: Vec<_> = (0..3)
+            .map(|_| subject_is_tolerated(&pair, &finding, &lists, &mut seen))
             .collect();
-        assert_eq!(dispositions, [true, true, false, false]);
-        assert!(!fingerprint_is_tolerated(
-            &other, &finding, &lists, &mut seen
-        ));
-        assert!(!fingerprint_is_tolerated(
-            &other_policy,
-            &finding,
-            &lists,
-            &mut seen
-        ));
-
-        let each_pair_has_row = BTreeMap::from([
-            (pair.clone(), rows.clone()),
-            (other.clone(), rows.clone()),
-            (other_policy.clone(), rows),
-        ]);
-        assert!(fingerprint_is_tolerated(
-            &other,
-            &finding,
-            &each_pair_has_row,
-            &mut seen
-        ));
-        assert!(fingerprint_is_tolerated(
-            &other_policy,
-            &finding,
-            &each_pair_has_row,
-            &mut seen
-        ));
-
-        let stale_index = Finding::StaleTestIndex {
-            path: "ci/test_build.py".to_owned(),
-            cause: crate::finding::StaleTestIndexCause::RowCount,
-            expected: Some(1),
-            found: Some(0),
-            location: Location::new("ci/test_build.py", "def test_build_ok():\n", 0),
+        assert_eq!(dispositions, [true, true, false]);
+        assert!(subject_is_tolerated(&other, &finding, &lists, &mut seen));
+        let moved = Finding::UnresolvedCitation {
+            label: crate::Label::parse("rule:transport:framing").expect("label"),
+            location: Location::new("other.md", "A citation.\n", 0),
+            imported: None,
+            inactive_prose: false,
         };
-        let unsupported_pair = Pair::singleton("PROJECTA", "projection.test-indexes-current");
-        let unsupported_lists = BTreeMap::from([(
-            unsupported_pair.clone(),
+        assert_eq!(moved.allowance_subject(), Some(subject.clone()));
+        let legacy = BTreeMap::from([(
+            pair.clone(),
             Rows::Allowances(vec![Allowance {
-                fingerprint: crate::control::finding_fingerprint(&stale_index)
-                    .expect("fingerprint"),
-                maximum: 1,
+                fingerprint: format!("sha256:{}", "a".repeat(64)),
+                subject: None,
+                maximum: 2,
             }]),
         )]);
-        assert!(!fingerprint_is_tolerated(
-            &unsupported_pair,
-            &stale_index,
-            &unsupported_lists,
-            &mut seen
-        ));
-
-        let unmatched = Finding::UnpairedBacktick {
-            location: Location::new("other.md", "An unpaired ` mark.\n", 0),
+        assert!(!subject_is_tolerated(&pair, &moved, &legacy, &mut seen));
+        let capacity = Finding::UnusedAllowanceCapacity {
+            root: ".".into(),
+            owner: pair.owner.clone(),
+            policy: pair.policy.clone(),
+            subject: Some(subject),
+            fingerprint: None,
+            maximum: 2,
+            observed: 1,
+            location: Location::new(".linter/lists.toml", "allowances = []\n", 0),
         };
-        assert!(!fingerprint_is_tolerated(
-            &pair, &unmatched, &lists, &mut seen
-        ));
+        assert!(!subject_is_tolerated(&pair, &capacity, &lists, &mut seen));
     }
 }

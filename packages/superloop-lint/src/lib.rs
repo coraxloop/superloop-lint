@@ -192,9 +192,8 @@ pub use constant::{
     scan_constants, take_planned_constant_census as take_constant_census, write_pins,
 };
 pub use control::{
-    Anomaly, AppendChange, AppendRefusal, AppendResponse, AppendTarget, AuditResponse, AuditTarget,
-    Authority, Comparison, Control, Identity, Operation, Row as ListRow, lower, lower_lists,
-    lower_lists_with_plan, maintain, maintain_with_configuration, maintain_with_plan, render_lists,
+    Anomaly, Control, Identity, MaintenanceMode, Row as ListRow, lower, lower_lists,
+    lower_lists_with_plan, maintain_generated_with_plan, render_lists,
 };
 pub use coverage::{
     ClaimCoverage, ClaimSite, CoverageCounts, CoverageSummary, DEFAULT_UNCITED, IntentSite,

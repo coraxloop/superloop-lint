@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "superloop-lint"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "clap",
  "nix",
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "superloop-publication-profile"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "serde",
  "superloop-publication-selection",

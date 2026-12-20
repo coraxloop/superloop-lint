@@ -72,6 +72,9 @@
 |(`test:integration:the-burn-command-emits-json-and-writes-nothing-by-default`)|cli|The burn command reports and writes nothing unless asked: every adopted family is registered at its census, none is rewritten, and the trees excluded from each census are named in the report rather than left to be remembered.|
 |(`test:integration:kept-and-owed-counts-sum-across-families`)|cli|A family with kept and unkept rows retains their full registered count while reporting the two parts, and the check report sums each part across two families.|
 |(`test:integration:the-burn-write-lowers-nothing-from-an-empty-declaration-and-keeps-growth`)|cli|A lowering write over empty declared lists has no ceiling to lower: growth in two files remains a finding for each file, and only append may record it. The declaration and the rest of the tree retain their bytes.|
+|(`test:integration:generated-allowance-cli-converges-after-repair`)|cli|Append admits current typed findings; repair exposes unused capacity; write removes it and a repeated write preserves bytes.|
+|(`test:integration:burn-selector-refusals-exit-usage`)|cli|Selectors without a maintenance mode and unknown selected owners exit with usage status.|
+|(`test:integration:append-admits-spdx-path-without-remaining-failure`)|cli|An unrestricted append admits a newly found SPDX path and exits without a remaining failure.|
 |(`test:integration:the-burn-command-reports-elapsed-micros`)|cli|The burn command reports its wall time in the result object, matching the judging commands that decide a corpus verdict.|
 |(`test:integration:the-external-document-in-public-pack-mode-is-honored-and-its-path-reported`)|burn|Public-pack mode reads the outside-tree document when the declared local document is absent, reports the supplied path and external source kind, and uses its modes to find public occurrences with their file and line while preserving the policy-local exclusion.|
 |(`test:integration:two-runs-over-the-same-tree-produce-payload-identical-reports`)|report|Two superloop-pack checks over the same immutable tree and verifier input emit identical JSON payloads after eliding the wall-time field, so neither filesystem order nor value matching introduces report drift.|
@@ -103,7 +106,8 @@
 |(`test:integration:reader-probe-reaches-selected-python`)|observation|Python readiness enters the probe stage.|
 |(`test:integration:verification-has-completed-work-without-lowering`)|observation|Burn verification does not lower lists.|
 |(`test:integration:write-and-refused-maintenance-preserve-effects`)|observation|Burn write and refusal retain effects.|
-|(`test:integration:append-receipt-failure-reports-the-partial-list-write`)|observation|Receipt failure records a preceding list write.|
+|(`test:integration:failed-maintenance-publication-discloses-possible-write`)|observation|A failed JSON publication warns that its list write may have succeeded.|
+|(`test:integration:append-reports-incomplete-observation-without-changing-lists`)|observation|Incomplete append reports evaluation failure and preserves list bytes.|
 |(`test:integration:verify-and-write-keep-the-same-publication`)|observation|Assembly verify and write retain bytes.|
 |(`test:integration:one-failed-write-keeps-the-other-publication`)|observation|One assembly write failure preserves the other.|
 |(`test:integration:a-clean-build-check-publishes-stable-report-bytes`)|cli|A clean build check publishes stable report bytes and an empty, refreshed stamp.|

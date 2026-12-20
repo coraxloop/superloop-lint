@@ -144,7 +144,7 @@ fn round_trips_a_swept_notice_past_the_notice_reader() {
     }
 }
 
-/// A fingerprint allowance changes check admission, not the writer's repair
+/// A typed allowance changes check admission, not the writer's repair
 /// selection. After repair, check no longer reports the admitted finding.
 ///
 /// ´claim:fix:a-tolerated-test-remains-repairable´
@@ -159,23 +159,20 @@ fn a_tolerated_test_remains_repairable() {
         .iter()
         .find(|reported| matches!(reported.finding, Finding::MissingInventoryLabel { .. }))
         .expect("missing test label");
-    let fingerprint = crate::control::finding_fingerprint(&finding.finding).expect("fingerprint");
-    let lists_path = root.path().join(crate::DIRECTORY).join(crate::LISTS_FILE);
-    let lists = std::fs::read_to_string(&lists_path).expect("lists");
-    let admitted = lists.replacen(
-        "[PROJECTA.\"profile.tests-conform\"]\nallowances = []",
-        &format!(
-            "[PROJECTA.\"profile.tests-conform\"]\nallowances = [{{ fingerprint = \"{fingerprint}\", maximum = 1 }}]"
-        ),
-        1,
+    let subject = finding.finding.allowance_subject().expect("subject");
+    let plan =
+        crate::ExecutionPlan::compile(root.path(), crate::snapshot::configuration(root.path()))
+            .expect("plan");
+    let generated = crate::control::maintain_generated_with_plan(
+        plan.control_write(),
+        crate::control::MaintenanceMode::Append,
+        &["PROJECTA".into()],
+        &["profile.tests-conform".into()],
     );
-    assert_ne!(admitted, lists);
-    std::fs::write(&lists_path, admitted).expect("allowance");
+    assert!(matches!(generated, crate::Control::Completed { .. }));
     let covered = crate::check(root.path());
     assert!(covered.findings.iter().any(|reported| {
-        reported.tolerated
-            && crate::control::finding_fingerprint(&reported.finding).as_deref()
-                == Some(fingerprint.as_str())
+        reported.tolerated && reported.finding.allowance_subject() == Some(subject.clone())
     }));
 
     let plan =
@@ -184,8 +181,23 @@ fn a_tolerated_test_remains_repairable() {
     let fixed = crate::application::fix_with_plan(&plan, false);
     assert!(fixed.outcome.inserted > 0, "{fixed:?}");
     let repaired = crate::check(root.path());
-    assert!(!repaired.findings.iter().any(|reported| {
-        crate::control::finding_fingerprint(&reported.finding).as_deref()
-            == Some(fingerprint.as_str())
-    }));
+    assert!(
+        !repaired
+            .findings
+            .iter()
+            .any(|reported| { reported.finding.allowance_subject() == Some(subject.clone()) })
+    );
+    assert!(repaired.findings.iter().any(|reported| matches!(
+        reported.finding,
+        Finding::UnusedAllowanceCapacity { observed: 0, .. }
+    )));
+    let plan =
+        crate::ExecutionPlan::compile(root.path(), crate::snapshot::configuration(root.path()))
+            .expect("repair plan");
+    let (_, guard_findings) = crate::report::verify_write_guard(plan.control_write().guard());
+    assert!(
+        !guard_findings
+            .iter()
+            .any(|finding| matches!(finding, Finding::UnusedAllowanceCapacity { .. }))
+    );
 }

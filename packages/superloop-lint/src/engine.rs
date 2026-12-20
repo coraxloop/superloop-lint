@@ -151,6 +151,7 @@ pub struct CitationEdge {
 pub struct ImportSite {
     citing: Owner,
     prefix: Prefix,
+    label: Label,
     syntax: Syntax,
     location: Location,
 }
@@ -166,6 +167,12 @@ impl ImportSite {
     #[must_use]
     pub const fn prefix(&self) -> &Prefix {
         &self.prefix
+    }
+
+    /// The parsed label named by this import.
+    #[must_use]
+    pub const fn label(&self) -> &Label {
+        &self.label
     }
 
     /// The concrete syntax the import was written in.
@@ -827,6 +834,7 @@ impl<'a> Engine<'a> {
                     self.imports.push(ImportSite {
                         citing: held.owner.clone(),
                         prefix: prefix.clone(),
+                        label: held.occurrence.label().clone(),
                         syntax: held.occurrence.syntax(),
                         location: held.occurrence.location().clone(),
                     });

@@ -14,9 +14,18 @@ const STAGES: &[StageDescriptor] = &[
     StageDescriptor::new("burn.lower", StageMode::Publish),
 ];
 const MAINTENANCE_STAGES: &[StageDescriptor] = &[
-    StageDescriptor::new("burn.maintenance.request", StageMode::Read),
+    StageDescriptor::new("burn.census", StageMode::Read),
+    StageDescriptor::new("burn.verify", StageMode::Verify)
+        .with_counters(&[WorkCounter::ChecksRun, WorkCounter::ItemsInspected]),
     StageDescriptor::new("burn.maintenance.audit", StageMode::Verify),
     StageDescriptor::new("burn.maintenance.append", StageMode::Publish),
+    StageDescriptor::new("burn.maintenance.write", StageMode::Publish),
+];
+const WRITE_STAGES: &[StageDescriptor] = &[
+    StageDescriptor::new("burn.census", StageMode::Read),
+    StageDescriptor::new("burn.verify", StageMode::Verify)
+        .with_counters(&[WorkCounter::ChecksRun, WorkCounter::ItemsInspected]),
+    StageDescriptor::new("burn.maintenance.write", StageMode::Publish),
 ];
 
 pub const VERIFY_OBSERVATION_PROFILE: crate::observation::Profile = crate::observation::Profile {
@@ -25,7 +34,7 @@ pub const VERIFY_OBSERVATION_PROFILE: crate::observation::Profile = crate::obser
 };
 pub const WRITE_OBSERVATION_PROFILE: crate::observation::Profile = crate::observation::Profile {
     selector: "burn-write",
-    stages: STAGES,
+    stages: WRITE_STAGES,
 };
 pub const MAINTENANCE_OBSERVATION_PROFILE: crate::observation::Profile =
     crate::observation::Profile {

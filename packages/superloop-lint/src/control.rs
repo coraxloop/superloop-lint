@@ -9,43 +9,17 @@
 //! lists declare (´rule:lintcontracts:maintenance´). Bare verification is the
 //! fourth reading and the default.
 //!
-//! *Audit* is read-only and formally selective: it takes a request naming the
-//! pairs and identities to compare and answers with each one classified exactly
-//! once — equal, grown, shrunk, or stale — beside the structurally parseable
-//! defects a declaration can carry. It repairs none of them. Audit is where a
-//! caller finds out what the lists say before deciding what to do about it,
-//! which is why it reads the list file permissively: a defect the ordinary
-//! loader refuses is a defect audit must be able to report.
-//!
-//! *Append* is the one growth door (´rule:lintcontracts:burn-families´).
-//! It re-reads the tree, and accepts a row only when that row names growth the
-//! tree currently holds and its ceiling equals exactly that current observation,
-//! so an append records a debt the tree already carries and cannot pre-authorize
-//! a violation not yet written. The batch is atomic: one refused row refuses all
-//! of them, so a request is accepted as the ruling it claims to be rather than
-//! partially applied into a state nobody ruled on.
-//!
-//! *Write* is the lowering writer and takes no request at all, because lowering
-//! needs no authority: it records what the corpus has already earned. It lowers
-//! a ceiling to what the census now finds and removes a row whose occurrences
-//! are gone, and it never raises one.
-//!
-//! Request bytes are caller data rather than a delegated path: the command-line
-//! entrypoint reads them from standard input, and the library surface accepts the
-//! bytes directly (´rule:lintcontracts:maintenance´).
-//!
-//! The response file and the stdout object are the same bytes, made durable as a
-//! file and then copied to stdout (´rule:lintcontracts:maintenance´).
-//! The durable file is a direct child of the corpus root, selected through a
-//! lexical guard that never probes the response path
-//! (´rule:lintcontracts:maintenance´). The pair is the whole provenance the
-//! corpus gets, since a direct hand edit leaves none.
+//! Audit compares selected pairs without writing. Append raises or adds rows to
+//! the complete current observation, and write lowers or removes rows after a
+//! complete observation (´rule:lintcontracts:maintenance´). Each mode returns
+//! one JSON result with comparisons, changes, and coverage explanations.
 //!
 //! # Test index
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
 //! | [`a_zero_allowance_ceiling_drops_its_row`] | control | A zero allowance ceiling is not a row the loader can read. The permissive reader drops it and names its fingerprint in the encoding anomaly. |
+//! | [`missing_maintenance_route_is_incomplete`] | control | An absent maintenance route explains its unavailability without treating it as observed zero. |
 //! | [`a_negative_allowance_ceiling_drops_its_row`] | control | A negative allowance ceiling is dropped with an encoding anomaly that names its fingerprint. |
 //! | [`unsupported_fingerprint_rows_keep_their_repair_diagnostics`] | control | An unsupported allowance remains readable while its diagnostic gives the authored repair or explains the absent roster producer. |
 //! | [`fingerprint_observation_is_limited_to_admissible_policies`] | control | Recognition names every admitting fingerprint policy and excludes freshness and roster policies despite their shared list codec. |
@@ -55,14 +29,13 @@
 //! | [`an_empty_kept_reason_drops_its_row`] | control | An empty kept reason cannot settle a ratchet row. The reader names the encoding defect and drops the row before it can enter the register. |
 //! | [`a_whitespace_only_kept_reason_drops_its_row`] | control | A reason containing only whitespace cannot settle a ratchet row. It raises the same encoding defect as an empty reason and drops the row. |
 //! | [`a_family_less_pair_renders_as_it_always_did`] | control | A pair the corpus declares once renders exactly as it always did: two key components and no third. The family component is what an instanced pair gains, not a spelling every pair now carries, so a declaration holding no instanced pair crosses a rewrite byte for byte. |
-//! | [`path_set_requests_carry_a_path_and_no_ceiling`] | control | The path-set request syntax uses the existing path selector for both modes. An audit selector and an append row therefore each carry a path and no maximum, because a file-level identity has no ceiling to choose. |
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::burn::{census, index_burn_lists};
@@ -73,66 +46,19 @@ use crate::plan::{
     ControlObservationPlan, ControlWritePlan, CorpusPlan, ExecutionPlan, PartitionPlan,
 };
 use crate::reference::Lexicon;
-use crate::report::{CheckReport, ReportedFinding, verify_write_guard};
+use crate::report::{CheckReport, verify_write_guard};
 use crate::snapshot::{
-    Allowance, Configuration, CoreConfiguration, DIRECTORY, DeclarationCore, LISTS_FILE, OwnerRow,
-    Pair, PathCount, Rows, Snapshot, core_configuration,
+    Allowance, DIRECTORY, DeclarationCore, LISTS_FILE, OwnerRow, Pair, PathCount, Rows, Snapshot,
 };
 use crate::spdx::violating_paths;
 use crate::surface::SurfaceAst;
-
-/// The request schema this binary reads.
-const REQUEST_SCHEMA: u32 = 1;
-
-/// Which maintenance mode is running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Operation {
-    /// The read-only, formally selective comparison.
-    Audit,
-    /// The atomic growth door.
-    Append,
-}
-
-impl Operation {
-    /// The mode's identifier, as a request and a response spell it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Audit => "audit",
-            Self::Append => "append",
-        }
-    }
-}
-
-/// The evidence an append travels with.
-///
-/// The linter validates that all three strings are nonempty and preserves them
-/// byte for byte in the response. It neither decides that the named person may
-/// rule nor resolves the ruling reference, and no reader should read the receipt
-/// as authentication (´rule:lintcontracts:burn-families´).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Authority {
-    /// Who ruled.
-    pub authorized_by: String,
-    /// Which ruling.
-    pub ruling: String,
-    /// Why.
-    pub reason: String,
-}
-
-impl Authority {
-    /// Whether all three strings carry something.
-    const fn is_complete(&self) -> bool {
-        !self.authorized_by.is_empty() && !self.ruling.is_empty() && !self.reason.is_empty()
-    }
-}
 
 /// One tolerated violation's identity, in whichever codec its policy selects.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(untagged)]
 pub enum Identity {
+    /// A finding kind and its exact natural subject.
+    Typed(crate::finding::AllowanceSubject),
     /// The legacy codec's identity: the file holding the occurrences.
     Path {
         /// The file.
@@ -145,7 +71,7 @@ pub enum Identity {
     },
 }
 
-/// One row of a list, as a request and a response carry it.
+/// One row of a list, as a maintenance response carries it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Row {
     /// What the row tolerates.
@@ -170,17 +96,6 @@ impl Row {
     }
 }
 
-/// One identity compared: what the list declares against what the tree holds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Comparison {
-    /// The identity compared.
-    pub identity: Identity,
-    /// What the list declares.
-    pub registered: u64,
-    /// What the tree holds.
-    pub observed: u64,
-}
-
 /// One structurally parseable defect a declaration carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Anomaly {
@@ -191,132 +106,6 @@ pub struct Anomaly {
     /// The identity it attaches to, where it attaches to one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<Identity>,
-}
-
-/// One target of an audit, with every selected identity classified exactly once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AuditTarget {
-    /// The owner whose list was compared.
-    pub owner: String,
-    /// The policy whose list was compared.
-    pub policy: String,
-    /// The codec the list is written in.
-    pub syntax: &'static str,
-    /// The authority the request carried, preserved byte for byte.
-    pub authority: Authority,
-    /// The identities the request selected.
-    pub requested: Vec<Identity>,
-    /// The list as it stands.
-    pub state: Vec<Row>,
-    /// Registered equals observed, and both are positive.
-    pub equal: Vec<Comparison>,
-    /// Observed exceeds registered.
-    pub growth: Vec<Comparison>,
-    /// Registered exceeds observed, and observed remains positive.
-    pub shrink: Vec<Comparison>,
-    /// Registered is positive and the tree now holds nothing.
-    pub stale: Vec<Comparison>,
-    /// Why paths in the owner's share are absent from one half's observation.
-    pub explanations: Vec<String>,
-    /// The defects the declaration carries and the audit repairs none of.
-    pub anomalies: Vec<Anomaly>,
-}
-
-/// The audit's response object, which is also its receipt.
-#[derive(Debug, Clone, Serialize)]
-pub struct AuditResponse {
-    /// The mode that ran.
-    pub operation: &'static str,
-    /// The repository root the comparison was taken over.
-    pub root: String,
-    /// The request source.
-    pub input: String,
-    /// The response file.
-    pub output: String,
-    /// The digest of the request bytes.
-    pub request_sha256: String,
-    /// The digest of the list file as it stands.
-    pub lists_sha256: String,
-    /// Whether the audit found neither anomaly nor configuration finding.
-    pub clean: bool,
-    /// One record per requested target.
-    pub targets: Vec<AuditTarget>,
-    /// How many findings of failing severity the run reports.
-    pub failures: usize,
-    /// The configuration findings the run raised.
-    pub findings: Vec<ReportedFinding>,
-}
-
-/// One appended row, with the ceiling before it, the observation, and the ceiling after.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AppendChange {
-    /// The row as the request proposed it.
-    pub row: Row,
-    /// The ceiling the list declared before.
-    pub before: u64,
-    /// What the tree holds now, which is the only ceiling append accepts.
-    pub observed: u64,
-    /// The ceiling the list declares after.
-    pub after: u64,
-}
-
-/// One refused row, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AppendRefusal {
-    /// The row as the request proposed it.
-    pub row: Row,
-    /// Which refusal it is.
-    pub code: &'static str,
-    /// What the refusal is, in words.
-    pub message: String,
-}
-
-/// One target of an append.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AppendTarget {
-    /// The owner whose list the request names.
-    pub owner: String,
-    /// The policy whose list the request names.
-    pub policy: String,
-    /// The codec the list is written in.
-    pub syntax: &'static str,
-    /// The authority the request carried, preserved byte for byte.
-    pub authority: Authority,
-    /// The rows the request proposed.
-    pub requested: Vec<Row>,
-    /// The rows the batch applied, empty when any row was refused.
-    pub appended: Vec<AppendChange>,
-    /// The rows the batch refused.
-    pub refused: Vec<AppendRefusal>,
-    /// The list as it stands after the batch.
-    pub new_state: Vec<Row>,
-}
-
-/// The append's response object, which is also its receipt.
-#[derive(Debug, Clone, Serialize)]
-pub struct AppendResponse {
-    /// The mode that ran.
-    pub operation: &'static str,
-    /// The repository root the observation was taken over.
-    pub root: String,
-    /// The request source.
-    pub input: String,
-    /// The response file.
-    pub output: String,
-    /// The digest of the request bytes.
-    pub request_sha256: String,
-    /// The digest of the list file before the batch.
-    pub before_lists_sha256: String,
-    /// The digest of the list file after the batch, equal to the first when nothing applied.
-    pub after_lists_sha256: String,
-    /// Whether the whole batch applied.
-    pub applied: bool,
-    /// One record per requested target.
-    pub targets: Vec<AppendTarget>,
-    /// How many findings of failing severity the run reports.
-    pub failures: usize,
-    /// The configuration findings the run raised.
-    pub findings: Vec<ReportedFinding>,
 }
 
 /// What a maintenance run came to.
@@ -331,40 +120,11 @@ pub enum Control {
     },
     /// The run completed and made its response durable.
     Completed {
-        /// The exact bytes of the response file, which are also the stdout object.
+        /// The exact bytes of the response written to stdout.
         bytes: Vec<u8>,
         /// How many failures the response reports, which decides the exit class.
         failures: usize,
     },
-}
-
-/// The request's shape, held to its closed schema.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawRequest {
-    schema: u32,
-    operation: Operation,
-    targets: Vec<RawTarget>,
-}
-
-/// One raw target.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawTarget {
-    owner: String,
-    policy: String,
-    syntax: String,
-    rows: Vec<RawRow>,
-    authority: Authority,
-}
-
-/// One raw row, which is a selector for an audit and a complete row for an append.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawRow {
-    path: Option<String>,
-    fingerprint: Option<String>,
-    maximum: Option<i64>,
 }
 
 /// The hexadecimal digest of some bytes, in the form a declaration writes.
@@ -396,6 +156,11 @@ fn digest(bytes: &[u8]) -> String {
 /// components would collapse every deployment of one program onto one key and
 /// hand back a file no loader could read, so the family is not a decoration on
 /// the header but the part of it that keeps the deployments apart.
+///
+/// # Panics
+///
+/// Panics only if a subject's scalar or label list cannot serialize as TOML,
+/// which the subject representation cannot arrange.
 #[must_use]
 pub fn render_lists(pairs: &[Pair], lists: &BTreeMap<Pair, Rows>) -> String {
     let mut text = String::new();
@@ -423,13 +188,24 @@ pub fn render_lists(pairs: &[Pair], lists: &BTreeMap<Pair, Rows>) -> String {
 
                 for Allowance {
                     fingerprint,
+                    subject,
                     maximum,
                 } in rows
                 {
-                    let _ignored = writeln!(
-                        text,
-                        "  {{ fingerprint = \"{fingerprint}\", maximum = {maximum} }},"
-                    );
+                    if let Some(subject) = subject {
+                        let _ignored = write!(text, "  {{ finding = {:?}", subject.finding);
+                        for (field, value) in &subject.fields {
+                            let encoded =
+                                toml::Value::try_from(value).expect("subject serializes as TOML");
+                            let _ignored = write!(text, ", {field} = {encoded}");
+                        }
+                        let _ignored = writeln!(text, ", maximum = {maximum} }},");
+                    } else {
+                        let _ignored = writeln!(
+                            text,
+                            "  {{ fingerprint = \"{fingerprint}\", maximum = {maximum} }},"
+                        );
+                    }
                 }
 
                 text.push_str("]\n");
@@ -506,6 +282,8 @@ struct Observation {
     rows: BTreeMap<Identity, u64>,
     /// Human reasons that paths in the share are not governed by one half.
     explanations: Vec<String>,
+    complete: bool,
+    failed: bool,
 }
 
 /// Observe one pair through its policy's own recognizer.
@@ -522,11 +300,30 @@ fn observe(
     let mut observation = Observation {
         rows: BTreeMap::new(),
         explanations: Vec::new(),
+        complete: false,
+        failed: false,
     };
     let Some(route) = route else {
+        observation
+            .explanations
+            .push("no observation route exists".into());
         return observation;
     };
+    if route
+        .snapshot()
+        .deferred_policies()
+        .iter()
+        .any(|deferred| deferred.owner == route.owner() && deferred.policy == route.policy())
+    {
+        observation
+            .explanations
+            .push("this owner-policy pair is deferred".into());
+        return observation;
+    }
     let Some(observer) = route.observer() else {
+        observation
+            .explanations
+            .push("this policy has no supported observer".into());
         return observation;
     };
     match observer {
@@ -537,16 +334,183 @@ fn observe(
         Observer::FilePathCitations => observe_file_path_citations(root, &route, &mut observation),
         observer if observes_fingerprints(observer) => {
             let Some(execution) = route.execution() else {
+                observation
+                    .explanations
+                    .push("this pair has no execution plan".into());
                 return observation;
             };
             let report =
                 report.get_or_insert_with(|| crate::application::check_with_plan(execution));
+            for reported in &report.findings {
+                let finding = &reported.finding;
+                if evaluation_failure(finding) {
+                    let owner = crate::application::governing_owner(route.partition(), finding);
+                    if owner.is_none() || owner == Some(route.owner()) {
+                        observation.failed = true;
+                        observation
+                            .explanations
+                            .push(format!("{finding} prevents complete observation"));
+                    }
+                }
+            }
+            observation.complete = allowance_route_complete(
+                &route,
+                report.findings.iter().map(|reported| &reported.finding),
+            );
             observe_fingerprints(root, &route, report, &mut observation);
         }
-        _ => {}
+        _ => observation
+            .explanations
+            .push("this policy has no supported observer".into()),
+    }
+
+    if matches!(
+        observer,
+        Observer::BurnFamily(_)
+            | Observer::SpdxHeaders
+            | Observer::InterchangeEnvelopes
+            | Observer::TextNames
+            | Observer::FilePathCitations
+    ) {
+        observation.complete = !observation.failed;
     }
 
     observation
+}
+
+/// Whether one allowance route has enough evidence to compare all its rows.
+pub fn allowance_route_complete<'a>(
+    route: &ControlObservationPlan<'_>,
+    findings: impl Iterator<Item = &'a Finding>,
+) -> bool {
+    route.observer().is_some_and(observes_fingerprints)
+        && route.execution().is_some()
+        && !route
+            .snapshot()
+            .deferred_policies()
+            .iter()
+            .any(|deferred| deferred.owner == route.owner() && deferred.policy == route.policy())
+        && !findings.into_iter().any(|finding| {
+            evaluation_failure(finding)
+                && crate::application::governing_owner(route.partition(), finding)
+                    .is_none_or(|owner| owner == route.owner())
+        })
+}
+
+/// Evaluation failures that prevent a pair from claiming a complete observation.
+/// Every finding variant is classified here so adding one requires a decision.
+#[expect(
+    clippy::too_many_lines,
+    reason = "every finding variant is classified explicitly"
+)]
+const fn evaluation_failure(finding: &Finding) -> bool {
+    match finding {
+        Finding::TraversalFailure { .. }
+        | Finding::SourceParseFailure { .. }
+        | Finding::UnpairedBacktick { .. }
+        | Finding::UnclosedCommentaryFence { .. }
+        | Finding::DataCitationEmptySelection { .. }
+        | Finding::DataCitationAbsentFile { .. }
+        | Finding::DataCitationIgnoredFile { .. }
+        | Finding::DataCitationOwnerMismatch { .. } => true,
+        Finding::DataCitationBadValue { .. }
+        | Finding::DataCitationMissingKey { .. }
+        | Finding::PublicSet { .. }
+        | Finding::UnreachedImport { .. }
+        | Finding::PolicyImport { .. }
+        | Finding::ReachDeclarationDivergence { .. }
+        | Finding::ReachDeclarationOmission { .. }
+        | Finding::DuplicateMint { .. }
+        | Finding::UnwarrantedReservedKind { .. }
+        | Finding::DeadUnpublishedLabel { .. }
+        | Finding::UnresolvedCitation { .. }
+        | Finding::UnresolvedCitationWantingImport { .. }
+        | Finding::UnresolvedCitationBlockedImport { .. }
+        | Finding::UnregisteredPrefix { .. }
+        | Finding::SelfQualifiedImport { .. }
+        | Finding::NonParenthesizedImport { .. }
+        | Finding::MissingInventoryLabel { .. }
+        | Finding::WrongInventoryLabel { .. }
+        | Finding::CollidingDerivation { .. }
+        | Finding::MisplacedInventoryLabel { .. }
+        | Finding::UnfixableStandardPlace { .. }
+        | Finding::OrphanTodoLabel { .. }
+        | Finding::OrphanLegacyLabel { .. }
+        | Finding::UnderivableAssetName { .. }
+        | Finding::MintlessHead { .. }
+        | Finding::HeadlessMint { .. }
+        | Finding::UncataloguedHead { .. }
+        | Finding::MisclassifiedHead { .. }
+        | Finding::UnfulfilledOutlineEntry { .. }
+        | Finding::UnclaimedHead { .. }
+        | Finding::DoublyClaimedHead { .. }
+        | Finding::UnknownOutlineEntry { .. }
+        | Finding::UntrackableDocument { .. }
+        | Finding::MalformedTrackingRow { .. }
+        | Finding::ParticipatingTrackingCell { .. }
+        | Finding::MissingAssemblyManifest { .. }
+        | Finding::MalformedManifestRow { .. }
+        | Finding::AbsentPart { .. }
+        | Finding::UnassembledPart { .. }
+        | Finding::StaleAssembly { .. }
+        | Finding::DraftAssemblyWrite { .. }
+        | Finding::LegacySectionReference { .. }
+        | Finding::LegacyTagReference { .. }
+        | Finding::LegacyRecordReference { .. }
+        | Finding::LegacyUnprefixedRecordReference { .. }
+        | Finding::BurnListGrowth { .. }
+        | Finding::UndeclaredBurnSurface { .. }
+        | Finding::StaleBurnEntry { .. }
+        | Finding::UnusedAllowanceCapacity { .. }
+        | Finding::MissingClaimLabel { .. }
+        | Finding::DefectiveClaimLine { .. }
+        | Finding::DuplicateClaimMint { .. }
+        | Finding::UnresolvedClaimCitation { .. }
+        | Finding::StaleTestIndex { .. }
+        | Finding::StaleFolderMatrix { .. }
+        | Finding::RepeatedFolderMatrix { .. }
+        | Finding::WrongMatrixLevel { .. }
+        | Finding::NearMiss { .. }
+        | Finding::UnwarrantedCommentaryMint { .. }
+        | Finding::MalformedCommentaryCitation { .. }
+        | Finding::DanglingGeneratedCitation { .. }
+        | Finding::BareGeneratedOccurrence { .. }
+        | Finding::MalformedConstantIdentity { .. }
+        | Finding::UncataloguedPinningProgram { .. }
+        | Finding::RefusedConstantValue { .. }
+        | Finding::MissingConstantPin { .. }
+        | Finding::WrongConstantPin { .. }
+        | Finding::UnwarrantedConstantPin { .. }
+        | Finding::MissingConstantWarrant { .. }
+        | Finding::NothingGoverned { .. }
+        | Finding::InactiveProseOwner { .. }
+        | Finding::UngovernedActivation { .. }
+        | Finding::VacuousSurface { .. }
+        | Finding::UntrackedPath { .. }
+        | Finding::MissingTrackedPath { .. }
+        | Finding::UnaccountedPath { .. }
+        | Finding::MultiplyAccountedPath { .. }
+        | Finding::MissingPolicyDependency { .. }
+        | Finding::SpdxMultiplyIncluded { .. }
+        | Finding::SpdxUngovernedPath { .. }
+        | Finding::SpdxUncataloguedType { .. }
+        | Finding::SpdxLinkedPath { .. }
+        | Finding::SpdxIdleRow { .. }
+        | Finding::SpdxMissingHeader { .. }
+        | Finding::SpdxWrongIdentifier { .. }
+        | Finding::SpdxRepeatedIdentifier { .. }
+        | Finding::InterchangeMultiplyIncluded { .. }
+        | Finding::InterchangeGlossUncovered { .. }
+        | Finding::InterchangeLinkedPath { .. }
+        | Finding::InterchangeIdleRow { .. }
+        | Finding::FilePathCitation { .. }
+        | Finding::FilePathGlossUncovered { .. }
+        | Finding::FilePathGlossMultiplyIncluded { .. }
+        | Finding::FilePathIdleGlossRow { .. }
+        | Finding::FilePathCarrier { .. }
+        | Finding::NonTextName { .. }
+        | Finding::InterchangeEnvelope { .. } => false,
+    }
 }
 
 fn observe_fingerprints(
@@ -595,19 +559,14 @@ fn observe_fingerprints(
             }
             continue;
         }
-        let Some(fingerprint) = finding_fingerprint(finding) else {
+        let Some(subject) = finding.allowance_subject() else {
             continue;
         };
-
-        let count = observation
-            .rows
-            .entry(Identity::Fingerprint {
-                fingerprint: fingerprint.clone(),
-            })
-            .or_default();
+        let identity = Identity::Typed(subject.clone());
+        let count = observation.rows.entry(identity).or_default();
         *count += 1;
         details.insert(
-            fingerprint,
+            format!("{} {:?}", subject.finding, subject.fields),
             (format!("{} at {location}", finding.code()), *count),
         );
     }
@@ -618,16 +577,17 @@ fn observe_fingerprints(
         }));
 }
 
-/// Derive one finding's fingerprint from the structured fields emitted by `check`.
+/// Whether maintenance observes fingerprint findings for this policy.
+pub fn recognizes_fingerprints(policy: &str) -> bool {
+    catalogued(policy).is_some_and(|row| observes_fingerprints(row.observer))
+}
+
+/// Historical digest used by tests that verify legacy rows cannot tolerate findings.
+#[cfg(test)]
 pub fn finding_fingerprint(finding: &Finding) -> Option<String> {
     serde_json::to_vec(finding)
         .ok()
         .map(|structured| digest(&structured))
-}
-
-/// Whether maintenance observes fingerprint findings for this policy.
-pub fn recognizes_fingerprints(policy: &str) -> bool {
-    catalogued(policy).is_some_and(|row| observes_fingerprints(row.observer))
 }
 
 const fn observes_fingerprints(observer: Observer) -> bool {
@@ -929,7 +889,7 @@ fn held_prefix(text: &str) -> Result<&str, String> {
 trait ListContext {
     fn surface(&self) -> &SurfaceAst;
     fn deferred_policies(&self) -> &[crate::snapshot::DeferredPolicy];
-    fn policies(&self) -> &[Pair];
+    fn list_keys(&self) -> Vec<Pair>;
     fn partitions(&self) -> &[OwnerRow];
     fn program(&self, pair: &Pair) -> Option<&str>;
 }
@@ -943,8 +903,8 @@ impl ListContext for Snapshot {
         self.surface()
     }
 
-    fn policies(&self) -> &[Pair] {
-        self.policies()
+    fn list_keys(&self) -> Vec<Pair> {
+        self.list_keys()
     }
 
     fn partitions(&self) -> &[OwnerRow] {
@@ -965,8 +925,8 @@ impl ListContext for DeclarationCore {
         self.surface()
     }
 
-    fn policies(&self) -> &[Pair] {
-        self.policies()
+    fn list_keys(&self) -> Vec<Pair> {
+        self.policies().to_vec()
     }
 
     fn partitions(&self) -> &[OwnerRow] {
@@ -1007,7 +967,7 @@ fn read_list_syntax(
 
 #[allow(clippy::too_many_lines)]
 fn read_lists(root: &Path, context: &impl ListContext) -> Result<Declared, String> {
-    let activated = context.policies();
+    let activated = context.list_keys();
     let partitions = context.partitions();
     let (bytes, raw) = read_list_syntax(root, context)?;
 
@@ -1114,7 +1074,7 @@ fn read_lists(root: &Path, context: &impl ListContext) -> Result<Declared, Strin
     }
 
     for pair in activated {
-        if !lists.contains_key(pair) {
+        if !lists.contains_key(&pair) {
             anomalies.entry(pair.clone()).or_default().push(Anomaly {
                 code: "pair_mismatch",
                 message: format!("{pair}: the activated pair carries no list"),
@@ -1145,11 +1105,14 @@ fn allowances(
     let mut seen = BTreeSet::new();
 
     for row in rows {
-        let identity = Identity::Fingerprint {
-            fingerprint: row.fingerprint.clone(),
-        };
+        let identity = row.subject.as_ref().map_or_else(
+            || Identity::Fingerprint {
+                fingerprint: row.fingerprint.clone(),
+            },
+            |subject| Identity::Typed(subject.clone()),
+        );
 
-        if !is_fingerprint(&row.fingerprint) {
+        if row.subject.is_none() && !is_fingerprint(&row.fingerprint) {
             anomalies.push(Anomaly {
                 code: "noncanonical_encoding",
                 message: format!("{pair}: {} is not a canonical fingerprint", row.fingerprint),
@@ -1161,14 +1124,14 @@ fn allowances(
             continue;
         }
 
-        if !seen.insert(row.fingerprint.clone()) {
+        if !seen.insert(identity.clone()) {
             anomalies.push(Anomaly {
                 code: "duplicate_identity",
-                message: format!("{pair}: {} stands twice", row.fingerprint),
-                identity: Some(identity),
+                message: format!("{pair}: {identity:?} stands twice"),
+                identity: Some(identity.clone()),
             });
 
-            dropped.push(format!("{pair}: {}", row.fingerprint));
+            dropped.push(format!("{pair}: {identity:?}"));
 
             continue;
         }
@@ -1202,6 +1165,7 @@ fn allowances(
 
         parsed.push(Allowance {
             fingerprint: row.fingerprint.clone(),
+            subject: row.subject.clone(),
             maximum,
         });
     }
@@ -1421,9 +1385,12 @@ fn rows_of(rows: &Rows) -> Vec<Row> {
         Rows::Allowances(rows) => rows
             .iter()
             .map(|row| Row {
-                identity: Identity::Fingerprint {
-                    fingerprint: row.fingerprint.clone(),
-                },
+                identity: row.subject.as_ref().map_or_else(
+                    || Identity::Fingerprint {
+                        fingerprint: row.fingerprint.clone(),
+                    },
+                    |subject| Identity::Typed(subject.clone()),
+                ),
                 maximum: Some(row.maximum),
             })
             .collect(),
@@ -1459,521 +1426,6 @@ fn registered_of(rows: Option<&Rows>) -> BTreeMap<Identity, u64> {
             (row.identity, maximum)
         })
         .collect()
-}
-
-/// One target of a request, after its meaning has been validated.
-struct Target {
-    pair: Pair,
-    codec: Codec,
-    authority: Authority,
-    selectors: Vec<Identity>,
-    rows: Vec<Row>,
-}
-
-/// Read and validate a request against its schema, this binary's catalog and the declaration.
-///
-/// The JSON schema validates shape; the catalog and repository predicates
-/// validate meaning, and both classes of defect refuse the run — a request the
-/// command cannot make sense of is one it has no standing to answer.
-fn read_request(
-    bytes: &[u8],
-    operation: Operation,
-    activated: &[Pair],
-) -> Result<(Vec<Target>, Vec<u8>), String> {
-    let raw: RawRequest =
-        serde_json::from_slice(bytes).map_err(|error| format!("standard input: {error}"))?;
-
-    if raw.schema != REQUEST_SCHEMA {
-        return Err(format!(
-            "the request declares schema {} and this binary reads {REQUEST_SCHEMA}",
-            raw.schema
-        ));
-    }
-
-    if raw.operation != operation {
-        return Err(format!(
-            "the request declares the {} operation and the command is running {}",
-            raw.operation.as_str(),
-            operation.as_str()
-        ));
-    }
-
-    if raw.targets.is_empty() {
-        return Err(String::from("the request names no target"));
-    }
-
-    let declared: BTreeSet<&Pair> = activated.iter().collect();
-    let mut targets = Vec::with_capacity(raw.targets.len());
-    let mut seen = BTreeSet::new();
-
-    for target in &raw.targets {
-        let pair = Pair::singleton(target.owner.clone(), target.policy.clone());
-
-        if !seen.insert(pair.clone()) {
-            return Err(format!("{pair}: the request names this pair twice"));
-        }
-
-        if !target.authority.is_complete() {
-            return Err(format!("{pair}: the authority is not complete"));
-        }
-
-        let Some(catalogued) = catalogued(&target.policy) else {
-            return Err(format!("{pair}: this binary catalogues no such policy"));
-        };
-
-        if !declared.contains(&pair) {
-            return Err(format!("{pair}: the declaration activates no such pair"));
-        }
-
-        if target.syntax != catalogued.codec.as_str() {
-            return Err(format!(
-                "{pair}: the request declares `{}` and the policy selects `{}`",
-                target.syntax,
-                catalogued.codec.as_str()
-            ));
-        }
-
-        let (selectors, rows) = read_rows(&pair, operation, catalogued.codec, &target.rows)?;
-
-        targets.push(Target {
-            pair,
-            codec: catalogued.codec,
-            authority: target.authority.clone(),
-            selectors,
-            rows,
-        });
-    }
-
-    Ok((targets, bytes.to_vec()))
-}
-
-/// Read one target's rows as selectors or as complete rows, per the operation.
-fn read_rows(
-    pair: &Pair,
-    operation: Operation,
-    codec: Codec,
-    rows: &[RawRow],
-) -> Result<(Vec<Identity>, Vec<Row>), String> {
-    let mut selectors = Vec::with_capacity(rows.len());
-    let mut complete = Vec::with_capacity(rows.len());
-    let mut seen = BTreeSet::new();
-
-    if operation == Operation::Append && rows.is_empty() {
-        return Err(format!(
-            "{pair}: an append names no row, and a growth door cannot be opened onto nothing"
-        ));
-    }
-
-    for row in rows {
-        let identity = match (codec, &row.path, &row.fingerprint) {
-            (Codec::PathCount | Codec::PathSet, Some(path), None) => Identity::Path {
-                path: BytePath::decode(path)
-                    .map_err(|defect| format!("{pair}: {path}: {defect}"))?,
-            },
-            (Codec::Fingerprint, None, Some(fingerprint)) => {
-                if !is_fingerprint(fingerprint) {
-                    return Err(format!(
-                        "{pair}: {fingerprint}: not a canonical fingerprint"
-                    ));
-                }
-
-                Identity::Fingerprint {
-                    fingerprint: fingerprint.clone(),
-                }
-            }
-            _ => {
-                return Err(format!(
-                    "{pair}: a row names no identity in this policy's codec"
-                ));
-            }
-        };
-
-        if !seen.insert(identity.clone()) {
-            return Err(format!("{pair}: the request names one identity twice"));
-        }
-
-        match (operation, codec, row.maximum) {
-            (Operation::Audit, _, None) => selectors.push(identity),
-            (Operation::Audit, _, Some(_)) => {
-                return Err(format!("{pair}: an audit selector carries no ceiling"));
-            }
-            (Operation::Append, Codec::PathSet, None) => complete.push(Row {
-                identity,
-                maximum: None,
-            }),
-            (Operation::Append, Codec::PathSet, Some(_)) => {
-                return Err(format!("{pair}: a path-set append row carries no ceiling"));
-            }
-            (Operation::Append, _, Some(maximum)) => {
-                let maximum = u64::try_from(maximum)
-                    .map_err(|_error| format!("{pair}: a ceiling is a positive integer"))?;
-
-                if maximum == 0 {
-                    return Err(format!("{pair}: a ceiling is a positive integer"));
-                }
-
-                complete.push(Row {
-                    identity,
-                    maximum: Some(maximum),
-                });
-            }
-            (Operation::Append, _, None) => {
-                return Err(format!(
-                    "{pair}: an append row carries its complete ceiling"
-                ));
-            }
-        }
-    }
-
-    Ok((selectors, complete))
-}
-
-/// How many observations stand beyond one admitted ceiling.
-pub const fn excess_over_ceiling(maximum: u64, observed: u64) -> u64 {
-    observed.saturating_sub(maximum)
-}
-
-/// Classify one identity against what the list declares and the tree holds.
-fn classify(target: &mut AuditTarget, identity: Identity, registered: u64, observed: u64) {
-    let comparison = Comparison {
-        identity,
-        registered,
-        observed,
-    };
-
-    if excess_over_ceiling(registered, observed) > 0 {
-        target.growth.push(comparison);
-    } else if observed == 0 {
-        target.stale.push(comparison);
-    } else if registered > observed {
-        target.shrink.push(comparison);
-    } else {
-        target.equal.push(comparison);
-    }
-}
-
-/// Run the read-only comparison over every requested target.
-fn audit(
-    plan: ControlWritePlan<'_>,
-    declared: &Declared,
-    targets: Vec<Target>,
-) -> Result<Vec<AuditTarget>, String> {
-    let mut audited = Vec::with_capacity(targets.len());
-    let mut report = None;
-
-    for target in targets {
-        let rows = declared.lists.get(&target.pair);
-        let registered = registered_of(rows);
-        let observation = observe(plan.root(), plan.observation(&target.pair), &mut report);
-        let observed = &observation.rows;
-
-        let selected: Vec<Identity> = if target.selectors.is_empty() {
-            registered
-                .keys()
-                .chain(observed.keys())
-                .cloned()
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect()
-        } else {
-            for identity in &target.selectors {
-                if !registered.contains_key(identity) && !observed.contains_key(identity) {
-                    return Err(format!(
-                        "{}: the request selects an identity the list does not declare and the tree does not hold",
-                        target.pair
-                    ));
-                }
-            }
-
-            target.selectors.clone()
-        };
-
-        let anomalies = declared
-            .anomalies
-            .get(&target.pair)
-            .cloned()
-            .unwrap_or_default();
-
-        let mut record = AuditTarget {
-            owner: target.pair.owner.clone(),
-            policy: target.pair.policy.clone(),
-            syntax: target.codec.as_str(),
-            authority: target.authority,
-            requested: selected.clone(),
-            state: rows.map(rows_of).unwrap_or_default(),
-            equal: Vec::new(),
-            growth: Vec::new(),
-            shrink: Vec::new(),
-            stale: Vec::new(),
-            explanations: observation.explanations,
-            anomalies,
-        };
-
-        for identity in selected {
-            let held = observed.get(&identity).copied().unwrap_or_default();
-            let ceiling = registered.get(&identity).copied().unwrap_or_default();
-
-            classify(&mut record, identity, ceiling, held);
-        }
-
-        if target.codec == Codec::Fingerprint
-            && !record.stale.is_empty()
-            && !record.growth.is_empty()
-        {
-            record.explanations.push("Finding locations may have moved: append each observed growth fingerprint at its observed maximum; remove a confirmed stale row by hand because burn --write keeps fingerprint rows.".to_owned());
-        }
-
-        audited.push(record);
-    }
-
-    Ok(audited)
-}
-
-/// The refusals a target earns because a write would truncate the declaration.
-///
-/// An append rewrites the whole file from what the permissive read carried, so a
-/// row that read did not carry is a row the rewrite would delete. The question is
-/// therefore asked of the declaration entire and not of the target's own table:
-/// a defect anywhere in the file puts every row in the file at risk, and the pair
-/// being appended to is no safer for being clean itself. What the caller is owed
-/// is the list of rows a write would have dropped, so the refusal names them
-/// (´rule:lintcontracts:burn-families´).
-fn truncation_refusals(declared: &Declared, target: &Target) -> Vec<AppendRefusal> {
-    if declared.dropped.is_empty() {
-        return Vec::new();
-    }
-
-    target
-        .rows
-        .iter()
-        .map(|row| AppendRefusal {
-            row: row.clone(),
-            code: "lossy_declaration",
-            message: format!(
-                "{}: the declaration carries {} row(s) this reading could not carry, and a rewrite would delete them: {}",
-                target.pair,
-                declared.dropped.len(),
-                declared.dropped.join(", ")
-            ),
-        })
-        .collect()
-}
-
-fn row_identity(identity: &Identity) -> String {
-    match identity {
-        Identity::Path { path } => path.to_string(),
-        Identity::Fingerprint { fingerprint } => fingerprint.clone(),
-    }
-}
-
-fn unregistered_fingerprint_summary(
-    observation: &Observation,
-    registered: &BTreeMap<Identity, u64>,
-) -> String {
-    let mut count = 0;
-    let mut examples = Vec::new();
-    for identity in observation.rows.keys() {
-        let Identity::Fingerprint { fingerprint } = identity else {
-            continue;
-        };
-        if registered.contains_key(identity) {
-            continue;
-        }
-        count += 1;
-        if examples.len() < 3 {
-            let prefix = format!("{fingerprint}:");
-            if let Some(detail) = observation
-                .explanations
-                .iter()
-                .find(|explanation| explanation.starts_with(&prefix))
-            {
-                examples.push(detail.as_str());
-            }
-        }
-    }
-    let preview = if examples.is_empty() {
-        String::new()
-    } else {
-        format!(": {}", examples.join("; "))
-    };
-    format!(
-        "; {count} observed fingerprint(s) have no row{preview}; run superloop-lint burn --audit to see all findings, append an observed fingerprint at its observed maximum, and remove a confirmed stale row by hand because burn --write keeps fingerprint rows"
-    )
-}
-
-fn fingerprint_refusal_suffix(identity: &Identity, observation: &Observation) -> String {
-    let Identity::Fingerprint { fingerprint } = identity else {
-        return String::new();
-    };
-    let prefix = format!("{fingerprint}:");
-    let detail = observation
-        .explanations
-        .iter()
-        .find(|explanation| explanation.starts_with(&prefix));
-    let context = detail.map_or_else(String::new, |detail| format!("; current finding: {detail}"));
-    format!(
-        "; run superloop-lint burn --audit to compare findings; append an observed fingerprint at its observed maximum; remove a confirmed stale row by hand because burn --write keeps fingerprint rows{context}"
-    )
-}
-
-/// Apply an append batch, atomically or not at all.
-///
-/// A row is accepted only when it names growth the tree currently holds and its
-/// ceiling equals exactly that current observation. Raising an existing ceiling
-/// and inserting an absent identity are both appends; a row already equal, lower
-/// than the observation, greater than it, or absent from the tree is refused,
-/// and one refusal refuses the batch.
-#[expect(
-    clippy::too_many_lines,
-    reason = "each refusal is decided in request order"
-)]
-fn append(
-    plan: ControlWritePlan<'_>,
-    declared: &Declared,
-    targets: &[Target],
-) -> (Vec<AppendTarget>, BTreeMap<Pair, Rows>, bool) {
-    let mut appended = Vec::with_capacity(targets.len());
-    let mut staged = declared.lists.clone();
-    let mut applied = true;
-    let mut report = None;
-
-    for target in targets {
-        let registered = registered_of(declared.lists.get(&target.pair));
-        let observation = observe(plan.root(), plan.observation(&target.pair), &mut report);
-        let observed = &observation.rows;
-        let unregistered = (target.codec == Codec::Fingerprint
-            && recognizes_fingerprints(&target.pair.policy))
-        .then(|| unregistered_fingerprint_summary(&observation, &registered));
-
-        let mut changes = Vec::new();
-        let mut refused = Vec::new();
-
-        for row in &target.rows {
-            let held = observed.get(&row.identity).copied().unwrap_or_default();
-            let before = registered.get(&row.identity).copied().unwrap_or_default();
-            let proposed = row.ceiling();
-
-            if held == 0 {
-                let suffix = unregistered.as_deref().unwrap_or("");
-                refused.push(AppendRefusal {
-                    row: row.clone(),
-                    code: "not_observed",
-                    message: format!(
-                        "{}: {}: the tree holds no such occurrence; {}{suffix}",
-                        target.pair,
-                        row_identity(&row.identity),
-                        if matches!(&row.identity, Identity::Fingerprint { .. })
-                            && !recognizes_fingerprints(&target.pair.policy)
-                        {
-                            unsupported_fingerprint_reason(&target.pair.policy)
-                        } else if matches!(&row.identity, Identity::Fingerprint { .. }) {
-                            "the requested fingerprint is not observed"
-                        } else {
-                            "inspect the current census"
-                        },
-                    ),
-                });
-
-                continue;
-            }
-
-            if excess_over_ceiling(before, held) == 0 {
-                let suffix = if matches!(&row.identity, Identity::Fingerprint { .. }) {
-                    "; this row already covers what the tree holds"
-                } else {
-                    ""
-                };
-                refused.push(AppendRefusal {
-                    row: row.clone(),
-                    code: "not_growth",
-                    message: format!(
-                        "{}: the list already declares {before} and the tree holds {held}{suffix}",
-                        target.pair,
-                    ),
-                });
-
-                continue;
-            }
-
-            if proposed != held {
-                let suffix = fingerprint_refusal_suffix(&row.identity, &observation);
-                refused.push(AppendRefusal {
-                    row: row.clone(),
-                    code: "maximum_not_observed",
-                    message: format!(
-                        "{}: the tree holds {held} and the row proposes {proposed}{suffix}",
-                        target.pair,
-                    ),
-                });
-
-                continue;
-            }
-
-            changes.push(AppendChange {
-                row: row.clone(),
-                before,
-                observed: held,
-                after: proposed,
-            });
-        }
-
-        if declared.anomalies.contains_key(&target.pair) {
-            refused.extend(target.rows.iter().map(|row| AppendRefusal {
-                row: row.clone(),
-                code: "list_anomaly",
-                message: format!(
-                    "{}: the declaration carries a defect an append may not write over",
-                    target.pair
-                ),
-            }));
-        }
-
-        refused.extend(truncation_refusals(declared, target));
-
-        if !refused.is_empty() {
-            applied = false;
-        }
-
-        appended.push(AppendTarget {
-            owner: target.pair.owner.clone(),
-            policy: target.pair.policy.clone(),
-            syntax: target.codec.as_str(),
-            authority: target.authority.clone(),
-            requested: target.rows.clone(),
-            appended: changes,
-            refused,
-            new_state: Vec::new(),
-        });
-    }
-
-    if applied {
-        for (target, record) in targets.iter().zip(appended.iter_mut()) {
-            let rows = staged
-                .entry(target.pair.clone())
-                .or_insert_with(|| match target.codec {
-                    Codec::Fingerprint => Rows::Allowances(Vec::new()),
-                    Codec::PathCount => Rows::PathCounts(Vec::new()),
-                    Codec::PathSet => Rows::Paths(Vec::new()),
-                });
-
-            for change in &record.appended {
-                raise(rows, &change.row);
-            }
-
-            record.new_state = rows_of(rows);
-        }
-    } else {
-        for (target, record) in targets.iter().zip(appended.iter_mut()) {
-            record.appended.clear();
-            record.new_state = declared
-                .lists
-                .get(&target.pair)
-                .map(rows_of)
-                .unwrap_or_default();
-        }
-    }
-
-    (appended, staged, applied)
 }
 
 /// Raise or insert one row in a staged list.
@@ -2016,14 +1468,31 @@ fn raise(rows: &mut Rows, row: &Row) {
                 Some(held) => held.maximum = maximum,
                 None => rows.push(Allowance {
                     fingerprint: fingerprint.clone(),
+                    subject: None,
                     maximum,
                 }),
             }
 
             rows.sort();
         }
-        // The codec was validated against the catalog before the batch was read,
-        // so a row in the other codec cannot reach here.
+        (Rows::Allowances(rows), Identity::Typed(subject)) => {
+            let Some(maximum) = row.maximum else {
+                return;
+            };
+            match rows
+                .iter_mut()
+                .find(|held| held.subject.as_ref() == Some(subject))
+            {
+                Some(held) => held.maximum = maximum,
+                None => rows.push(Allowance {
+                    fingerprint: String::new(),
+                    subject: Some(subject.clone()),
+                    maximum,
+                }),
+            }
+            rows.sort();
+        }
+        // The observer and declared list codec agree for every admitted pair.
         _ => {}
     }
 }
@@ -2033,6 +1502,7 @@ fn raise(rows: &mut Rows, row: &Row) {
 /// A ceiling above the observation comes down to it, a row whose occurrences are
 /// gone is removed, and a ceiling below the observation is left exactly where it
 /// stands — that is growth, and growth passes the other door or none.
+/// Incomplete observation reasons are emitted as structured warning diagnostics.
 #[must_use]
 pub fn lower(
     root: &Path,
@@ -2045,9 +1515,14 @@ pub fn lower(
 
     for (pair, rows) in &mut lowered {
         let route = ControlObservationPlan::compatibility(snapshot, pair, corpus, partition);
-        let observed = observe(root, Some(route), &mut report).rows;
-
-        lower_rows(rows, &observed);
+        let observation = observe(root, Some(route), &mut report);
+        for reason in &observation.explanations {
+            tracing::warn!(owner = %pair.owner, policy = %pair.policy, reason = %reason, "list lowering observation");
+        }
+        if !observation.complete {
+            continue;
+        }
+        lower_rows(rows, &observation.rows);
     }
 
     lowered
@@ -2059,12 +1534,14 @@ fn lower_planned(plan: ControlWritePlan<'_>) -> BTreeMap<Pair, Rows> {
     let mut report = None;
 
     for (pair, rows) in &mut lowered {
-        if matches!(rows, Rows::Allowances(_)) {
+        let observation = observe(plan.root(), plan.observation(pair), &mut report);
+        for reason in &observation.explanations {
+            tracing::warn!(owner = %pair.owner, policy = %pair.policy, reason = %reason, "list lowering observation");
+        }
+        if !observation.complete {
             continue;
         }
-        let observed = observe(plan.root(), plan.observation(pair), &mut report).rows;
-
-        lower_rows(rows, &observed);
+        lower_rows(rows, &observation.rows);
     }
 
     lowered
@@ -2090,59 +1567,18 @@ fn lower_rows(rows: &mut Rows, observed: &BTreeMap<Identity, u64>) {
             let identity = Identity::Path { path: path.clone() };
             observed.contains_key(&identity)
         }),
-        // Fingerprint allowances are preserved by lowering, including for policies
-        // maintenance observes. Audit reports shrink and staleness; this branch
-        // does not lower ceilings or remove rows. Compatibility routes may lack
-        // an execution plan, so an empty observation is not evidence of repair.
-        Rows::Allowances(_) => {}
+        Rows::Allowances(rows) => rows.retain_mut(|row| {
+            let identity = row.subject.as_ref().map_or_else(
+                || Identity::Fingerprint {
+                    fingerprint: row.fingerprint.clone(),
+                },
+                |subject| Identity::Typed(subject.clone()),
+            );
+            let held = observed.get(&identity).copied().unwrap_or_default();
+            row.maximum = row.maximum.min(held);
+            row.maximum > 0
+        }),
     }
-}
-
-/// Whether an output path is one a maintenance run may not overwrite.
-///
-/// A maintenance run may not overwrite the thing it is reporting on, so the
-/// response may name neither a declared configuration file nor a generated
-/// register (´rule:lintcontracts:maintenance´).
-fn is_protected(root: &Path, output: &Path) -> bool {
-    let output = normalize_lexically(output);
-
-    // The declared surface is a directory rather than a filename list, so what is
-    // protected is lexical membership of it. A parameter document that arrived
-    // without this function being told about it is exactly the file a maintenance
-    // run must not land on (´rule:lintcontracts:snapshot´). Resolving the two
-    // paths lexically keeps an arbitrary response path from becoming a metadata
-    // probe while still collapsing the relative components that could disguise a
-    // declaration as an unrelated destination.
-    let directory = normalize_lexically(&root.join(DIRECTORY));
-    output == directory || output.parent().is_some_and(|parent| parent == directory)
-}
-
-/// Resolve current- and parent-directory components without consulting the filesystem.
-fn normalize_lexically(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir
-                if normalized
-                    .components()
-                    .next_back()
-                    .is_some_and(|tail| matches!(tail, Component::Normal(_))) =>
-            {
-                normalized.pop();
-            }
-            Component::ParentDir if normalized.has_root() => {}
-            Component::ParentDir
-            | Component::Normal(_)
-            | Component::RootDir
-            | Component::Prefix(_) => {
-                normalized.push(component.as_os_str());
-            }
-        }
-    }
-
-    normalized
 }
 
 /// Write bytes to a path by writing beside it and renaming, so no reader sees a half file.
@@ -2153,357 +1589,6 @@ fn replace_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&staging, path)
 }
 
-/// Run one maintenance mode, making its response durable before returning it.
-///
-/// The response file and the stdout object are the same bytes: the file is made
-/// durable first and the caller copies it to stdout, so the receipt that travels
-/// with a change and the object the caller in the loop reads cannot tell
-/// different stories.
-///
-/// An append makes the list durable before the response, so a crash between the
-/// two loses the external receipt while the batch stands committed entire. It
-/// cannot partially apply the batch, and the digests the response carries expose
-/// the window to the next audit.
-#[must_use]
-pub fn maintain(root: &Path, operation: Operation, request: &[u8], output: &Path) -> Control {
-    if let Some(refusal) = maintenance_path_refusal(root, output) {
-        return refusal;
-    }
-
-    let core = match core_configuration(root) {
-        CoreConfiguration::Absent => {
-            return Control::Refused {
-                message: String::from("no declared configuration stands at this root"),
-                class: crate::observation::FailureClass::Configuration,
-            };
-        }
-        CoreConfiguration::Refused(refusals) => {
-            return Control::Refused {
-                message: refusals
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<String>>()
-                    .join("; "),
-                class: crate::observation::FailureClass::Configuration,
-            };
-        }
-        CoreConfiguration::Present(core) => core,
-    };
-
-    let declared = match read_lists(root, core.as_ref()) {
-        Ok(declared) => declared,
-        Err(message) => {
-            return Control::Refused {
-                message,
-                class: crate::observation::FailureClass::Reader,
-            };
-        }
-    };
-
-    let context = Configuration::Present(Box::new((*core).with_lists(declared.lists.clone())));
-    let plan = match ExecutionPlan::compile(root, context) {
-        Ok(plan) => plan,
-        Err(error) => {
-            return Control::Refused {
-                message: format!("the execution topology could not be compiled: {error:?}"),
-                class: crate::observation::FailureClass::Plan,
-            };
-        }
-    };
-
-    maintain_loaded(
-        plan.control_write(),
-        operation,
-        request,
-        output,
-        Some(declared),
-    )
-}
-
-/// Run one maintenance mode against a configuration the caller already loaded.
-///
-/// The command-line entrypoint performs the strict configuration preflight for
-/// every command. Passing that snapshot here lets maintenance project its
-/// permissive view from the same syntax tree instead of opening and parsing the
-/// declaration surface again.
-#[must_use]
-pub fn maintain_with_configuration(
-    root: &Path,
-    operation: Operation,
-    request: &[u8],
-    output: &Path,
-    context: &Configuration,
-) -> Control {
-    if let Some(refusal) = maintenance_path_refusal(root, output) {
-        return refusal;
-    }
-    if let Configuration::Refused(refusals) = context {
-        return Control::Refused {
-            message: refusals
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<String>>()
-                .join("; "),
-            class: crate::observation::FailureClass::Configuration,
-        };
-    }
-
-    let plan = match ExecutionPlan::compile(root, context.clone()) {
-        Ok(plan) => plan,
-        Err(error) => {
-            return Control::Refused {
-                message: format!("the execution topology could not be compiled: {error:?}"),
-                class: crate::observation::FailureClass::Plan,
-            };
-        }
-    };
-
-    maintain_loaded(plan.control_write(), operation, request, output, None)
-}
-
-/// Run one maintenance mode through the control subplan of an execution plan.
-///
-/// The caller has already loaded configuration and compiled topology, so audit
-/// and append neither reopen declarations nor reconstruct observer dispatch.
-#[must_use]
-pub fn maintain_with_plan(
-    plan: ControlWritePlan<'_>,
-    operation: Operation,
-    request: &[u8],
-    output: &Path,
-) -> Control {
-    if let Some(refusal) = maintenance_path_refusal(plan.root(), output) {
-        return refusal;
-    }
-
-    maintain_loaded(plan, operation, request, output, None)
-}
-
-fn maintenance_path_refusal(root: &Path, output: &Path) -> Option<Control> {
-    let refused = |message: String| Control::Refused {
-        message,
-        class: crate::observation::FailureClass::Admission,
-    };
-
-    if is_protected(root, output) {
-        return Some(refused(String::from(
-            "the response may name neither a declared configuration file nor a generated register",
-        )));
-    }
-
-    if !is_sanctioned_response(root, output) {
-        return Some(refused(String::from(
-            "the response must be a direct child of the repository root",
-        )));
-    }
-
-    None
-}
-
-/// Whether a response stays in the output location sanctioned by the control contract.
-fn is_sanctioned_response(root: &Path, output: &Path) -> bool {
-    let root = normalize_lexically(root);
-    let output = normalize_lexically(output);
-
-    output.file_name().is_some() && output.parent().is_some_and(|parent| parent == root)
-}
-
-#[allow(
-    clippy::too_many_lines,
-    reason = "one ordered read-verify-serialize-write transaction preserves mutation and receipt ordering"
-)]
-fn maintain_loaded(
-    plan: ControlWritePlan<'_>,
-    operation: Operation,
-    request: &[u8],
-    output: &Path,
-    declared: Option<Declared>,
-) -> Control {
-    let refused = |message: String, class| Control::Refused { message, class };
-    let root = plan.root();
-
-    let snapshot = plan.snapshot();
-
-    let declared = match declared {
-        Some(declared) => declared,
-        None => match read_lists(root, snapshot) {
-            Ok(declared) => declared,
-            Err(message) => return refused(message, crate::observation::FailureClass::Reader),
-        },
-    };
-
-    let (targets, request) = match read_request(request, operation, snapshot.policies()) {
-        Ok(read) => read,
-        Err(message) => return refused(message, crate::observation::FailureClass::Usage),
-    };
-
-    // The partition, dependency closure and parameter sections are asked of the
-    // declarations the list file is checked against, never of the list file, so
-    // an audit can answer them over exactly the configuration it reads
-    // permissively. An audit reports them; an append refuses, because every
-    // writing mode refuses to mutate under a snapshot that disagrees with the
-    // tree (´rule:lintcontracts:verdicts´). Header failures are
-    // the observation these modes compare and record, not configuration
-    // disagreement, so they reach the target comparison instead of also making
-    // the audit incoherent or blocking the append growth door.
-    //
-    // An envelope defect is the same kind of thing at the second path-set
-    // policy, and is exempted on the same ground: it is what a row of that
-    // policy's list tolerates, so a door that refused to open under it could
-    // never record the debt it exists to record. The section findings beside it
-    // are not exempted and go on blocking, because a share that is not divided
-    // is a configuration that disagrees with the tree rather than an observation
-    // of one.
-    //
-    // A file-path citation is the third of the same kind and is exempted on the
-    // same ground, which bites hardest here: the permissive reading carries no
-    // strict list at all, so every citation the corpus holds reads as untolerated
-    // here however exactly the tables declare it. Left in, it would report a
-    // whole census as configuration disagreement and would refuse the append door
-    // under precisely the debt that door exists to record. The section findings
-    // beside it go on blocking for the reason they do at the other two policies.
-    //
-    // A non-text name is the fourth of the same kind and is exempted on the
-    // same ground: it is what a row of the path-name policy's list tolerates, so
-    // an append door that refused under it would refuse the one row that records
-    // it. That policy raises no section finding, so nothing beside it is left
-    // to block.
-    let (_counts, mut coherence) = verify_write_guard(plan.guard());
-
-    coherence.retain(|finding| {
-        !matches!(
-            finding,
-            Finding::SpdxMissingHeader { .. }
-                | Finding::SpdxWrongIdentifier { .. }
-                | Finding::SpdxRepeatedIdentifier { .. }
-                | Finding::InterchangeEnvelope { .. }
-                | Finding::NonTextName { .. }
-                | Finding::FilePathCitation { .. }
-        )
-    });
-
-    if operation == Operation::Append && !coherence.is_empty() {
-        return refused(
-            coherence
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<String>>()
-                .join("; "),
-            crate::observation::FailureClass::Configuration,
-        );
-    }
-
-    let findings: Vec<ReportedFinding> = coherence.into_iter().map(ReportedFinding::from).collect();
-    let incoherent = findings.len();
-
-    let request_sha256 = digest(&request);
-    let before = digest(&declared.bytes);
-
-    let response = match operation {
-        Operation::Audit => {
-            let audited = match audit(plan, &declared, targets) {
-                Ok(audited) => audited,
-                Err(message) => {
-                    return refused(message, crate::observation::FailureClass::Verification);
-                }
-            };
-
-            let anomalies: usize = audited.iter().map(|target| target.anomalies.len()).sum();
-            let failures = anomalies + incoherent;
-
-            crate::output_policy::publication_json(&AuditResponse {
-                operation: operation.as_str(),
-                root: root.display().to_string(),
-                input: String::from("stdin"),
-                output: output.display().to_string(),
-                request_sha256,
-                lists_sha256: before,
-                clean: failures == 0,
-                targets: audited,
-                failures,
-                findings,
-            })
-        }
-        Operation::Append => {
-            let (targets, staged, applied) = append(plan, &declared, &targets);
-            let rendered = match rewrite_lists(
-                snapshot,
-                &declared.bytes,
-                &snapshot.ordered(&staged),
-                &staged,
-            ) {
-                Ok(text) => text,
-                Err(error) => {
-                    return refused(error, crate::observation::FailureClass::Verification);
-                }
-            };
-
-            let after = if applied {
-                let path = root.join(DIRECTORY).join(LISTS_FILE);
-
-                if let Err(error) = replace_atomically(&path, rendered.as_bytes()) {
-                    return refused(
-                        format!("{}: {error}", path.display()),
-                        crate::observation::FailureClass::Mutation,
-                    );
-                }
-
-                digest(rendered.as_bytes())
-            } else {
-                before.clone()
-            };
-
-            let failures: usize = targets.iter().map(|target| target.refused.len()).sum();
-
-            crate::output_policy::publication_json(&AppendResponse {
-                operation: operation.as_str(),
-                root: root.display().to_string(),
-                input: String::from("stdin"),
-                output: output.display().to_string(),
-                request_sha256,
-                before_lists_sha256: before,
-                after_lists_sha256: after,
-                applied,
-                targets,
-                failures,
-                findings,
-            })
-        }
-    };
-
-    let mut bytes = match response {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return refused(
-                error.to_string(),
-                crate::observation::FailureClass::Publication,
-            );
-        }
-    };
-
-    bytes.push(b'\n');
-
-    let failures = failures_of(&bytes);
-
-    if let Err(error) = replace_atomically(output, &bytes) {
-        return refused(
-            format!("{}: {error}", output.display()),
-            crate::observation::FailureClass::Mutation,
-        );
-    }
-
-    Control::Completed { bytes, failures }
-}
-
-/// The failure count a rendered response reports.
-fn failures_of(bytes: &[u8]) -> usize {
-    serde_json::from_slice::<serde_json::Value>(bytes)
-        .ok()
-        .and_then(|value| value.get("failures").and_then(serde_json::Value::as_u64))
-        .and_then(|failures| usize::try_from(failures).ok())
-        .unwrap_or_default()
-}
-
 /// Lower the declared lists in place, answering whether the file moved.
 ///
 /// This is the declared half of the lowering write. The Markdown registers keep
@@ -2512,6 +1597,7 @@ fn failures_of(bytes: &[u8]) -> usize {
 /// which has earned a lower ceiling records it in the declaration as well.
 ///
 /// A tree with no declaration has nothing to lower and is not a failure.
+/// Incomplete observation reasons are emitted as structured warning diagnostics.
 ///
 /// # Errors
 ///
@@ -2553,6 +1639,338 @@ pub fn lower_lists_with_plan(plan: ControlWritePlan<'_>) -> std::io::Result<bool
     replace_atomically(&path, rendered.as_bytes())?;
 
     Ok(true)
+}
+
+/// Direction selected by a generated maintenance invocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaintenanceMode {
+    Audit,
+    Append,
+    Write,
+}
+
+impl MaintenanceMode {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Audit => "audit",
+            Self::Append => "append",
+            Self::Write => "write",
+        }
+    }
+}
+
+/// Compare and, when requested, move selected lists in one direction.
+#[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one ordered directional comparison and publication"
+)]
+pub fn maintain_generated_with_plan(
+    plan: ControlWritePlan<'_>,
+    mode: MaintenanceMode,
+    owners: &[String],
+    policies: &[String],
+) -> Control {
+    let refused = |message: String, class| Control::Refused { message, class };
+    let root = plan.root();
+    let snapshot = plan.snapshot();
+    let declared = match read_lists(root, snapshot) {
+        Ok(declared) => declared,
+        Err(message) => return refused(message, crate::observation::FailureClass::Reader),
+    };
+    if mode != MaintenanceMode::Audit && !declared.dropped.is_empty() {
+        return refused(
+            format!(
+                "list rewrite would drop malformed rows: {}",
+                declared.dropped.join(", ")
+            ),
+            crate::observation::FailureClass::Verification,
+        );
+    }
+    let mut keys = snapshot.list_keys();
+    for deferred in snapshot.deferred_policies() {
+        let pair = Pair::singleton(deferred.owner.clone(), deferred.policy.clone());
+        if !keys.contains(&pair) {
+            keys.push(pair);
+        }
+    }
+    for owner in owners {
+        if !keys.iter().any(|pair| &pair.owner == owner) {
+            return refused(
+                format!("unknown owner selector {owner}"),
+                crate::observation::FailureClass::Usage,
+            );
+        }
+    }
+    for policy in policies {
+        if !keys.iter().any(|pair| &pair.policy == policy) {
+            return refused(
+                format!("unknown policy selector {policy}"),
+                crate::observation::FailureClass::Usage,
+            );
+        }
+    }
+    let selected: Vec<Pair> = keys
+        .into_iter()
+        .filter(|pair| {
+            (owners.is_empty() || owners.contains(&pair.owner))
+                && (policies.is_empty() || policies.contains(&pair.policy))
+        })
+        .collect();
+    if selected.is_empty() {
+        return refused(
+            "owner and policy selectors admit no pair".into(),
+            crate::observation::FailureClass::Usage,
+        );
+    }
+    let (_counts, mut coherence) = verify_write_guard(plan.guard());
+    coherence.retain(|finding| {
+        !matches!(
+            finding,
+            Finding::SpdxMissingHeader { .. }
+                | Finding::SpdxWrongIdentifier { .. }
+                | Finding::SpdxRepeatedIdentifier { .. }
+                | Finding::InterchangeEnvelope { .. }
+                | Finding::NonTextName { .. }
+                | Finding::FilePathCitation { .. }
+        )
+    });
+    if mode != MaintenanceMode::Audit && !coherence.is_empty() {
+        return refused(
+            coherence
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; "),
+            crate::observation::FailureClass::Configuration,
+        );
+    }
+    let mut staged = declared.lists.clone();
+    let mut check_report = None;
+    let mut targets = Vec::new();
+    let mut skipped_pairs = Vec::new();
+    let mut directions = BTreeSet::<String>::new();
+    let mut unchanged_total = 0;
+    let mut failures = coherence.len();
+    for pair in &selected {
+        let mut observation = observe(root, plan.observation(pair), &mut check_report);
+        let anomalies = declared.anomalies.get(pair).cloned().unwrap_or_default();
+        if anomalies
+            .iter()
+            .any(|anomaly| anomaly.code == "unrecognized_fingerprint")
+        {
+            observation
+                .explanations
+                .push("unsupported allowance rows require reviewed removal by hand".into());
+            directions.insert("review and remove unsupported allowance rows by hand".into());
+        }
+        let registered = registered_of(declared.lists.get(pair));
+        let mut added = Vec::new();
+        let mut raised = Vec::new();
+        let mut lowered = Vec::new();
+        let mut removed = Vec::new();
+        let mut equal = Vec::new();
+        let mut growth = Vec::new();
+        let mut shrink = Vec::new();
+        let mut stale = Vec::new();
+        if observation.complete {
+            let identities: BTreeSet<_> = registered
+                .keys()
+                .chain(observation.rows.keys())
+                .cloned()
+                .collect();
+            for identity in identities {
+                let before = registered.get(&identity).copied().unwrap_or_default();
+                let observed = observation.rows.get(&identity).copied().unwrap_or_default();
+                let comparison = serde_json::json!({"identity": identity, "previous": before, "observed": observed});
+                if observed > before {
+                    growth.push(comparison.clone());
+                    if mode != MaintenanceMode::Append {
+                        directions.insert("run burn --append to review remaining growth".into());
+                        failures += 1;
+                    }
+                    if mode != MaintenanceMode::Write {
+                        if before == 0 {
+                            added.push(comparison);
+                        } else {
+                            raised.push(comparison);
+                        }
+                    }
+                    if mode == MaintenanceMode::Append {
+                        let row = Row {
+                            identity: identity.clone(),
+                            maximum: (!matches!(identity, Identity::Path { .. })
+                                || !matches!(declared.lists.get(pair), Some(Rows::Paths(_))))
+                            .then_some(observed),
+                        };
+                        let rows = staged.entry(pair.clone()).or_insert_with(|| {
+                            match declared.lists.get(pair) {
+                                Some(Rows::Paths(_)) => Rows::Paths(Vec::new()),
+                                Some(Rows::PathCounts(_)) => Rows::PathCounts(Vec::new()),
+                                _ => Rows::Allowances(Vec::new()),
+                            }
+                        });
+                        raise(rows, &row);
+                    }
+                } else if before > 0 && observed == 0 {
+                    stale.push(comparison.clone());
+                    if mode != MaintenanceMode::Write {
+                        directions.insert("run burn --write to remove unused capacity".into());
+                        failures += 1;
+                    }
+                    if mode != MaintenanceMode::Append {
+                        removed.push(comparison);
+                    }
+                } else if before > observed {
+                    shrink.push(comparison.clone());
+                    if mode != MaintenanceMode::Write {
+                        directions.insert("run burn --write to lower unused capacity".into());
+                        failures += 1;
+                    }
+                    if mode != MaintenanceMode::Append {
+                        lowered.push(comparison);
+                    }
+                } else {
+                    equal.push(comparison);
+                }
+            }
+            if mode == MaintenanceMode::Write
+                && let Some(rows) = staged.get_mut(pair)
+            {
+                lower_rows(rows, &observation.rows);
+            }
+            unchanged_total += equal.len();
+        } else {
+            skipped_pairs.push(serde_json::json!({
+                "owner": pair.owner, "policy": pair.policy, "family": pair.family,
+                "coverage": if observation.failed { "evaluation_failed" } else { "unavailable" },
+                "reasons": observation.explanations,
+            }));
+            if observation.failed {
+                failures += 1;
+            }
+        }
+        failures += anomalies
+            .iter()
+            .filter(|anomaly| anomaly.code != "unrecognized_fingerprint")
+            .count();
+        targets.push(serde_json::json!({
+            "owner": pair.owner, "policy": pair.policy, "family": pair.family,
+            "coverage": if observation.complete { "complete" } else if observation.failed { "evaluation_failed" } else { "unavailable" },
+            "reasons": observation.explanations,
+            "state": declared.lists.get(pair).map(rows_of).unwrap_or_default(),
+            "anomalies": anomalies,
+            "unchanged_total": equal.len(),
+            "equal": equal, "growth": growth, "shrink": shrink, "stale": stale,
+            "added": added, "raised": raised, "lowered": lowered, "removed": removed,
+        }));
+    }
+    let mut emitting = crate::application::EmittingPolicy::new(root);
+    let untolerable: Vec<_> = check_report
+        .as_ref()
+        .map(|report: &CheckReport| {
+            report
+                .findings
+                .iter()
+                .filter(|reported| {
+                    let handled_path = emitting
+                        .of_with_producer(&reported.finding, reported.producer)
+                        .and_then(|name| catalogued(name).map(|policy| (name, policy)))
+                        .is_some_and(|(name, policy)| {
+                            matches!(policy.codec, Codec::PathCount | Codec::PathSet)
+                                && crate::application::governing_owner(
+                                    plan.topology().partition(),
+                                    &reported.finding,
+                                )
+                                .is_some_and(|owner| {
+                                    selected
+                                        .iter()
+                                        .any(|pair| pair.owner == owner && pair.policy == name)
+                                })
+                        });
+                    reported.finding.is_failure()
+                        && reported.finding.allowance_subject().is_none()
+                        && !handled_path
+                        && !matches!(
+                            reported.finding,
+                            Finding::UnusedAllowanceCapacity { .. }
+                                | Finding::BurnListGrowth { .. }
+                                | Finding::StaleBurnEntry { .. }
+                        )
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    failures += untolerable.len();
+    if !untolerable.is_empty() {
+        directions.insert("repair remaining untolerable defects".into());
+    }
+    let before = digest(&declared.bytes);
+    let after = if mode != MaintenanceMode::Audit && staged != declared.lists {
+        let rendered = match rewrite_lists(
+            snapshot,
+            &declared.bytes,
+            &snapshot.ordered(&staged),
+            &staged,
+        ) {
+            Ok(rendered) => rendered,
+            Err(message) => {
+                return refused(message, crate::observation::FailureClass::Verification);
+            }
+        };
+        if let Err(error) = toml::from_str::<toml::Table>(&rendered) {
+            return refused(
+                format!("refusing invalid rendered lists: {error}"),
+                crate::observation::FailureClass::Verification,
+            );
+        }
+        let path = root.join(DIRECTORY).join(LISTS_FILE);
+        if let Err(error) = replace_atomically(&path, rendered.as_bytes()) {
+            return refused(
+                format!("{}: {error}", path.display()),
+                crate::observation::FailureClass::Mutation,
+            );
+        }
+        digest(rendered.as_bytes())
+    } else {
+        before.clone()
+    };
+    let converged = failures == 0 && skipped_pairs.is_empty();
+    let refreshed = match ExecutionPlan::compile(root, crate::snapshot::configuration(root)) {
+        Ok(refreshed) => refreshed,
+        Err(error) => {
+            return refused(
+                format!(
+                    "cannot refresh the post-write family census: {error:?}; the list file may already have changed"
+                ),
+                crate::observation::FailureClass::Publication,
+            );
+        }
+    };
+    let families = crate::application::burn_with_plan(&refreshed, false).families;
+    let response = serde_json::json!({
+        "operation": mode.as_str(), "root": root.display().to_string(),
+        "families": families,
+        "selected_pairs": selected, "targets": targets, "skipped_pairs": skipped_pairs,
+        "unchanged_total": unchanged_total,
+        "before_lists_sha256": before, "after_lists_sha256": after,
+        "failures": failures, "converged": converged,
+        "directions": directions,
+        "applied": mode != MaintenanceMode::Audit,
+        "findings": untolerable,
+    });
+    let mut bytes = match serde_json::to_vec(&response) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return refused(
+                format!("{error}; the list file may already have changed"),
+                crate::observation::FailureClass::Publication,
+            );
+        }
+    };
+    bytes.push(b'\n');
+    Control::Completed { bytes, failures }
 }
 
 fn rewrite_lists(
@@ -2770,12 +2188,25 @@ fn removed_inline_entry(
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{
-        Identity, Operation, Pair, PathCount, RawRow, Rows, allowances, path_counts, read_rows,
-        render_lists,
-    };
-    use crate::catalogue::Codec;
+    use super::{Identity, Pair, PathCount, Rows, allowances, path_counts, render_lists};
     use crate::pattern::BytePath;
+
+    /// An absent route is unavailable, explained, and does not fabricate zero.
+    ///
+    /// ´test:unit:missing-maintenance-route-is-incomplete´
+    #[test]
+    fn missing_maintenance_route_is_incomplete() {
+        let mut report = None;
+        let observation = super::observe(std::path::Path::new("."), None, &mut report);
+        assert!(!observation.complete);
+        assert!(!observation.failed);
+        assert!(
+            observation
+                .explanations
+                .iter()
+                .any(|reason| reason.contains("no observation route"))
+        );
+    }
 
     /// The pair every fixture declares: project B's section-reference debt.
     fn pair() -> Pair {
@@ -2833,6 +2264,7 @@ mod tests {
             let pair = Pair::singleton("PROJECTA", policy);
             let row = crate::surface::AllowanceRow {
                 fingerprint: fingerprint.clone(),
+                subject: None,
                 maximum: 1,
             };
             let mut anomalies = Vec::new();
@@ -2896,6 +2328,7 @@ mod tests {
         let fingerprint = format!("sha256:{}", "a".repeat(64));
         let row = crate::surface::AllowanceRow {
             fingerprint: fingerprint.clone(),
+            subject: None,
             maximum: 0,
         };
         let mut anomalies = Vec::new();
@@ -2921,6 +2354,7 @@ mod tests {
         let fingerprint = format!("sha256:{}", "a".repeat(64));
         let row = crate::surface::AllowanceRow {
             fingerprint: fingerprint.clone(),
+            subject: None,
             maximum,
         };
         let mut anomalies = Vec::new();
@@ -3066,56 +2500,5 @@ mod tests {
             "[PROJECTB.\"legacy.section-references\"]\npath_counts = [\n  \
              { path = \"packages/project-b/docs/note.md\", maximum = 1 },\n]\n"
         );
-    }
-
-    /// The path-set request syntax uses the existing path selector for both
-    /// modes. An audit selector and an append row therefore each carry a path
-    /// and no maximum, because a file-level identity has no ceiling to choose.
-    ///
-    /// ´claim:control:path-set-requests-carry-a-path-and-no-ceiling´
-    /// ´test:unit:path-set-requests-carry-a-path-and-no-ceiling´
-    #[test]
-    fn path_set_requests_carry_a_path_and_no_ceiling() {
-        let pair = Pair::singleton("PROJECTA", "spdx.headers-conform");
-        let path = RawRow {
-            path: Some(String::from("src/one.rs")),
-            fingerprint: None,
-            maximum: None,
-        };
-
-        let (selectors, rows) = read_rows(
-            &pair,
-            Operation::Audit,
-            Codec::PathSet,
-            std::slice::from_ref(&path),
-        )
-        .expect("a path-set selector");
-
-        assert_eq!(selectors.len(), 1);
-        assert_eq!(rows, Vec::<super::Row>::new());
-
-        let (selectors, rows) = read_rows(
-            &pair,
-            Operation::Append,
-            Codec::PathSet,
-            std::slice::from_ref(&path),
-        )
-        .expect("a path-set append row");
-
-        assert_eq!(selectors, Vec::<super::Identity>::new());
-        assert_eq!(
-            serde_json::to_value(&rows[0]).expect("a row"),
-            serde_json::json!({ "path": "src/one.rs" })
-        );
-        assert_eq!(Codec::PathSet.as_str(), "path-set");
-
-        let counted = RawRow {
-            maximum: Some(1),
-            ..path
-        };
-        let defect = read_rows(&pair, Operation::Append, Codec::PathSet, &[counted])
-            .expect_err("a ceiling is not in the codec");
-
-        assert!(defect.contains("carries no ceiling"), "{defect}");
     }
 }

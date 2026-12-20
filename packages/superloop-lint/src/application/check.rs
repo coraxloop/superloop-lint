@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Torrust project contributors
 
+use std::fmt::Write as _;
+
 use super::{
     Attribution, CheckReport, Configuration, DEFAULT_UNCITED, ExecutionPlan, Passes, Path,
     Verdicts, analyze_claims, analyze_constants, analyze_legacy, analyze_profile, analyze_selected,
@@ -338,7 +340,13 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
             // verified, because the verification runs before the passes it shares a
             // report with: what a pair produced is only known once every finding is in.
             debug_assert_eq!(before.len(), producers.len());
-            attribute_findings(plan, &analysis, &before, &producers, configuration.as_mut())
+            attribute_findings(
+                plan,
+                &analysis,
+                &mut before,
+                &producers,
+                configuration.as_mut(),
+            )
         }
     };
 
@@ -370,6 +378,31 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
                 CheckReport::new(root, &analysis, passes, verdicts, before, &tolerated);
             for (reported, producer) in report.findings.iter_mut().zip(producers) {
                 reported.producer = producer;
+            }
+            let mut emitting = super::EmittingPolicy::new(root);
+            for reported in &mut report.findings {
+                if reported.tolerated || reported.finding.allowance_subject().is_none() {
+                    continue;
+                }
+                let policy = emitting.of_with_producer(&reported.finding, reported.producer);
+                let owner = super::governing_owner(plan.topology().partition(), &reported.finding);
+                if let Some(pair) = plan.snapshot().policies().iter().find(|pair| {
+                    pair.family.is_none()
+                        && Some(pair.policy.as_str()) == policy
+                        && Some(pair.owner.as_str()) == owner
+                        && matches!(
+                            plan.snapshot().lists().get(*pair),
+                            Some(crate::snapshot::Rows::Allowances(_))
+                        )
+                }) {
+                    let _ignored = write!(
+                        reported.message,
+                        "; review growth with superloop-lint burn --append --root {} --owner {} --policy {}",
+                        root.display(),
+                        pair.owner,
+                        pair.policy
+                    );
+                }
             }
             report.public_set = public_set;
             report.with_deferred(declared.deferred_policies())

@@ -267,6 +267,15 @@ impl<'de> Deserialize<'de> for ListEntry {
             for (name, family) in table {
                 let decoded = decode_list_table(family.clone())
                     .map_err(|error| D::Error::custom(format!("family {name}: {error}")))?;
+                if decoded
+                    .allowances
+                    .as_ref()
+                    .is_some_and(|rows| !rows.is_empty())
+                {
+                    return Err(D::Error::custom(format!(
+                        "family {name}: non-empty allowance rows require an owner-policy key without a family"
+                    )));
+                }
                 families.insert(name.clone(), decoded);
             }
             Ok(Self::Instanced(families))
@@ -283,7 +292,7 @@ fn decode_list_table(value: toml::Value) -> Result<ListTable, String> {
             let decoded: Result<AllowanceRow, toml::de::Error> = row.clone().try_into();
             if let Err(error) = decoded {
                 return Err(format!(
-                    "allowances row {index}: allowances entries require {{ fingerprint = \"sha256:<64 lowercase hex digits>\", maximum = <positive integer> }}; unknown fields are not accepted: {error}"
+                    "allowances row {index}: typed allowances require finding, its exact subject fields, and a positive maximum; legacy fingerprint rows are decode-only: {error}"
                 ));
             }
         }
@@ -300,12 +309,161 @@ pub struct ListTable {
     pub(crate) paths: Option<Vec<String>>,
 }
 
-/// One undecoded fingerprint allowance.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// One decoded typed allowance or a decode-only legacy fingerprint row.
+#[derive(Debug)]
 pub struct AllowanceRow {
     pub(crate) fingerprint: String,
+    pub(crate) subject: Option<crate::finding::AllowanceSubject>,
     pub(crate) maximum: i64,
+}
+
+impl<'de> Deserialize<'de> for AllowanceRow {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = toml::Value::deserialize(deserializer)?;
+        let Some(mut table) = value.as_table().cloned() else {
+            return Err(D::Error::custom("allowance row must be an inline table"));
+        };
+        let maximum = table
+            .remove("maximum")
+            .and_then(|v| v.as_integer())
+            .ok_or_else(|| D::Error::custom("maximum must be a positive integer"))?;
+        if let Some(fingerprint) = table.remove("fingerprint") {
+            let Some(fingerprint) = fingerprint.as_str() else {
+                return Err(D::Error::custom("fingerprint must be a string"));
+            };
+            if !table.is_empty() {
+                return Err(D::Error::custom(
+                    "legacy fingerprint row expects only fingerprint and maximum",
+                ));
+            }
+            return Ok(Self {
+                fingerprint: fingerprint.to_owned(),
+                subject: None,
+                maximum,
+            });
+        }
+        let Some(finding) = table
+            .remove("finding")
+            .and_then(|v| v.as_str().map(str::to_owned))
+        else {
+            return Err(D::Error::custom(
+                "finding is required for a typed allowance",
+            ));
+        };
+        let Some(expected) = allowance_fields(&finding, table.contains_key("target_owner")) else {
+            return Err(D::Error::custom(format!("unknown finding {finding:?}")));
+        };
+        let mut fields = std::collections::BTreeMap::new();
+        for field in expected {
+            let Some(value) = table.remove(*field) else {
+                return Err(D::Error::custom(format!(
+                    "finding {finding}: missing {field}; expected {}",
+                    expected.join(", ")
+                )));
+            };
+            let decoded = if *field == "labels" {
+                let Some(values) = value.as_array() else {
+                    return Err(D::Error::custom(format!(
+                        "finding {finding}: labels must be an array of parsed labels"
+                    )));
+                };
+                let mut labels = Vec::new();
+                for value in values {
+                    let Some(label) = value.as_str() else {
+                        return Err(D::Error::custom(format!(
+                            "finding {finding}: labels must contain strings"
+                        )));
+                    };
+                    if crate::label::Label::parse(label).is_none() {
+                        return Err(D::Error::custom(format!(
+                            "finding {finding}: labels contains invalid label {label:?}"
+                        )));
+                    }
+                    labels.push(label.to_owned());
+                }
+                if labels.windows(2).any(|pair| pair[0] >= pair[1]) {
+                    return Err(D::Error::custom(format!(
+                        "finding {finding}: labels must be sorted and unique"
+                    )));
+                }
+                crate::finding::SubjectField::Labels(labels)
+            } else {
+                let Some(text) = value.as_str() else {
+                    return Err(D::Error::custom(format!(
+                        "finding {finding}: {field} must be a string"
+                    )));
+                };
+                if text.is_empty()
+                    || (*field == "label" || *field == "found_label")
+                        && crate::label::Label::parse(text).is_none()
+                {
+                    return Err(D::Error::custom(format!(
+                        "finding {finding}: {field} must be a nonempty valid subject"
+                    )));
+                }
+                crate::finding::SubjectField::Scalar(text.to_owned())
+            };
+            fields.insert((*field).to_owned(), decoded);
+        }
+        if let Some(field) = table.keys().next() {
+            return Err(D::Error::custom(format!(
+                "finding {finding}: unexpected {field}; expected {}",
+                expected.join(", ")
+            )));
+        }
+        Ok(Self {
+            fingerprint: String::new(),
+            subject: Some(crate::finding::AllowanceSubject { finding, fields }),
+            maximum,
+        })
+    }
+}
+
+fn allowance_fields(finding: &str, qualified: bool) -> Option<&'static [&'static str]> {
+    Some(match finding {
+        "duplicate_mint"
+        | "unwarranted_reserved_kind"
+        | "dead_unpublished_label"
+        | "headless_mint"
+        | "uncatalogued_head"
+        | "misclassified_head"
+        | "dangling_generated_citation"
+        | "bare_generated_occurrence"
+        | "missing_inventory_label"
+        | "misplaced_inventory_label"
+        | "orphan_todo_label"
+        | "orphan_legacy_label"
+        | "duplicate_claim_mint"
+        | "unresolved_claim_citation"
+        | "uncatalogued_pinning_program"
+        | "refused_constant_value"
+        | "missing_constant_warrant"
+        | "unfulfilled_outline_entry"
+        | "unclaimed_head"
+        | "doubly_claimed_head"
+        | "untrackable_document"
+        | "unknown_outline_entry"
+        | "participating_tracking_cell" => &["label"],
+        "unresolved_citation" if !qualified => &["label"],
+        "unresolved_citation"
+        | "unresolved_citation_wanting_import"
+        | "unresolved_citation_blocked_import"
+        | "unreached_import"
+        | "policy_import" => &["label", "target_owner"],
+        "self_qualified_import" | "non_parenthesized_import" | "unregistered_prefix" => {
+            &["label", "prefix"]
+        }
+        "wrong_inventory_label" => &["label", "found_label"],
+        "colliding_derivation" | "defective_claim_line" => &["asset", "labels"],
+        "unfixable_standard_place" | "underivable_asset_name" | "missing_claim_label" => &["asset"],
+        "reach_declaration_divergence" | "reach_declaration_omission" => &["corpus"],
+        "mintless_head" => &["head"],
+        "data_citation_bad_value" | "data_citation_missing_key" => &["entry", "key_path"],
+        _ => return None,
+    })
 }
 
 /// One undecoded path-count row.
@@ -335,11 +493,36 @@ mod list_diagnostic_tests {
         assert!(message.contains("DOCS"), "{message}");
         assert!(message.contains("labels.mints-well-formed"), "{message}");
         assert!(message.contains("row 0"), "{message}");
-        assert!(message.contains("invalid type"), "{message}");
         assert!(
-            message.contains("unknown fields are not accepted"),
+            message.contains("maximum must be a positive integer"),
             "{message}"
         );
+        assert!(
+            message.contains("legacy fingerprint rows are decode-only"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn typed_allowance_requires_exact_subject_fields() {
+        let valid = "[DOCS.\"labels.citations-local-resolve\"]\nallowances = [{ finding = \"unresolved_citation_blocked_import\", label = \"rule:transport:framing\", target_owner = \"TRANSPORT\", maximum = 3 }]\n";
+        let document: ListDocument = toml::from_str(valid).expect("typed allowance");
+        let super::ListEntry::Singleton(table) =
+            &document.tables["DOCS"]["labels.citations-local-resolve"]
+        else {
+            panic!("singleton")
+        };
+        assert_eq!(
+            table.allowances.as_ref().expect("rows")[0]
+                .subject
+                .as_ref()
+                .expect("subject")
+                .finding,
+            "unresolved_citation_blocked_import"
+        );
+        let surplus = valid.replace("maximum = 3", "path = \"docs/a.md\", maximum = 3");
+        let error = toml::from_str::<ListDocument>(&surplus).expect_err("surplus field");
+        assert!(error.to_string().contains("unexpected path"), "{error}");
     }
 
     #[test]
@@ -355,5 +538,20 @@ mod list_diagnostic_tests {
             families.tables["DOCS"]["legacy.todos"],
             super::ListEntry::Instanced(_)
         ));
+        let empty_allowance: ListDocument =
+            toml::from_str("[DOCS.\"labels.mints-well-formed\".sample]\nallowances = []\n")
+                .expect("empty family allowance");
+        assert!(matches!(
+            empty_allowance.tables["DOCS"]["labels.mints-well-formed"],
+            super::ListEntry::Instanced(_)
+        ));
+        let nonempty = "[DOCS.\"labels.mints-well-formed\".sample]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }]\n";
+        let error =
+            toml::from_str::<ListDocument>(nonempty).expect_err("nonempty family allowance");
+        let message = error.to_string();
+        assert!(message.contains("DOCS"), "{message}");
+        assert!(message.contains("labels.mints-well-formed"), "{message}");
+        assert!(message.contains("family sample"), "{message}");
+        assert!(message.contains("non-empty allowance rows"), "{message}");
     }
 }

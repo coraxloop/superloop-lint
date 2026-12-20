@@ -422,6 +422,7 @@ pub fn verify_layers(
         {
             counts.violations += 1;
             findings.push(Finding::PolicyImport {
+                label: import.label().clone(),
                 prefix: import.prefix().clone(),
                 cited_owner: cited.as_str().to_owned(),
                 crateless: !reach.is_crate_bearing(&cited),
@@ -445,6 +446,7 @@ pub fn verify_layers(
 
         counts.violations += 1;
         findings.push(Finding::UnreachedImport {
+            label: import.label().clone(),
             citing_owner: import.citing().as_str().to_owned(),
             prefix: import.prefix().clone(),
             cited_owner: cited.as_str().to_owned(),
