@@ -294,6 +294,7 @@ struct Observation {
 /// audit reports rather than silently calling stale.
 fn observe(
     root: &Path,
+    pair: &Pair,
     route: Option<ControlObservationPlan<'_>>,
     report: &mut Option<CheckReport>,
 ) -> Observation {
@@ -309,6 +310,17 @@ fn observe(
             .push("no observation route exists".into());
         return observation;
     };
+    if pair.family.is_some()
+        && matches!(
+            route.snapshot().lists().get(pair),
+            Some(Rows::Allowances(_))
+        )
+    {
+        observation.explanations.push(
+            "family-keyed allowance pairs are unavailable; only an owner-policy pair without a family can carry allowance rows".into(),
+        );
+        return observation;
+    }
     if route
         .snapshot()
         .deferred_policies()
@@ -1515,7 +1527,7 @@ pub fn lower(
 
     for (pair, rows) in &mut lowered {
         let route = ControlObservationPlan::compatibility(snapshot, pair, corpus, partition);
-        let observation = observe(root, Some(route), &mut report);
+        let observation = observe(root, pair, Some(route), &mut report);
         for reason in &observation.explanations {
             tracing::warn!(owner = %pair.owner, policy = %pair.policy, reason = %reason, "list lowering observation");
         }
@@ -1534,7 +1546,7 @@ fn lower_planned(plan: ControlWritePlan<'_>) -> BTreeMap<Pair, Rows> {
     let mut report = None;
 
     for (pair, rows) in &mut lowered {
-        let observation = observe(plan.root(), plan.observation(pair), &mut report);
+        let observation = observe(plan.root(), pair, plan.observation(pair), &mut report);
         for reason in &observation.explanations {
             tracing::warn!(owner = %pair.owner, policy = %pair.policy, reason = %reason, "list lowering observation");
         }
@@ -1745,6 +1757,7 @@ pub fn maintain_generated_with_plan(
             crate::observation::FailureClass::Configuration,
         );
     }
+    let before_families = crate::application::burn_with_plan(plan.execution(), false).families;
     let mut staged = declared.lists.clone();
     let mut check_report = None;
     let mut targets = Vec::new();
@@ -1753,7 +1766,7 @@ pub fn maintain_generated_with_plan(
     let mut unchanged_total = 0;
     let mut failures = coherence.len();
     for pair in &selected {
-        let mut observation = observe(root, plan.observation(pair), &mut check_report);
+        let mut observation = observe(root, pair, plan.observation(pair), &mut check_report);
         let anomalies = declared.anomalies.get(pair).cloned().unwrap_or_default();
         if anomalies
             .iter()
@@ -1907,7 +1920,8 @@ pub fn maintain_generated_with_plan(
         directions.insert("repair remaining untolerable defects".into());
     }
     let before = digest(&declared.bytes);
-    let after = if mode != MaintenanceMode::Audit && staged != declared.lists {
+    let wrote = mode != MaintenanceMode::Audit && staged != declared.lists;
+    let after = if wrote {
         let rendered = match rewrite_lists(
             snapshot,
             &declared.bytes,
@@ -1937,18 +1951,22 @@ pub fn maintain_generated_with_plan(
         before.clone()
     };
     let converged = failures == 0 && skipped_pairs.is_empty();
-    let refreshed = match ExecutionPlan::compile(root, crate::snapshot::configuration(root)) {
-        Ok(refreshed) => refreshed,
-        Err(error) => {
-            return refused(
-                format!(
-                    "cannot refresh the post-write family census: {error:?}; the list file may already have changed"
-                ),
-                crate::observation::FailureClass::Publication,
-            );
-        }
+    let families = if wrote {
+        let refreshed = match ExecutionPlan::compile(root, crate::snapshot::configuration(root)) {
+            Ok(refreshed) => refreshed,
+            Err(error) => {
+                return refused(
+                    format!(
+                        "cannot refresh the post-write family census: {error:?}; the list file may already have changed"
+                    ),
+                    crate::observation::FailureClass::Publication,
+                );
+            }
+        };
+        crate::application::burn_with_plan(&refreshed, false).families
+    } else {
+        before_families
     };
-    let families = crate::application::burn_with_plan(&refreshed, false).families;
     let response = serde_json::json!({
         "operation": mode.as_str(), "root": root.display().to_string(),
         "families": families,
@@ -2197,7 +2215,12 @@ mod tests {
     #[test]
     fn missing_maintenance_route_is_incomplete() {
         let mut report = None;
-        let observation = super::observe(std::path::Path::new("."), None, &mut report);
+        let observation = super::observe(
+            std::path::Path::new("."),
+            &Pair::singleton("OWNER", "policy"),
+            None,
+            &mut report,
+        );
         assert!(!observation.complete);
         assert!(!observation.failed);
         assert!(

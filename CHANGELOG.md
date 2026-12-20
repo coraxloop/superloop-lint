@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.1
+
+- Family-keyed allowance pairs are unavailable to maintenance with an explanation, so append cannot write rows into a family table that cannot decode them. Empty family tables remain valid and grant no permission.
+- Audit and maintenance runs that write no list bytes reuse their first burn census instead of compiling and censusing the tree again.
+
 ## 0.27.0 — breaking allowance maintenance
 
 - Allowance rows now name a finding kind and its exact, readable subject fields with a positive `maximum`. Crossing subjects include the far owner and label; file paths and positions do not subdivide a subject. Check counts emitted findings across the owner's partition. Excess permission fails as `unused_allowance_capacity` and names `burn --write`; this failure cannot tolerate itself and does not block the write guard.

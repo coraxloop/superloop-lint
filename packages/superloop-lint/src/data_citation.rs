@@ -1502,6 +1502,57 @@ mod tests {
     }
 
     #[test]
+    fn family_deployed_data_citation_allowance_stays_unavailable() {
+        let root = fixture(
+            "edges = [{ endpoint = 'ordinary words' }]\n",
+            "docs/edges.toml",
+            "[{ key = 'edges' }, { each = true }, { key = 'endpoint' }]",
+        );
+        let path = root.path().join(".linter/lists.toml");
+        let lists = fs::read_to_string(&path).expect("lists");
+        fs::write(
+            &path,
+            format!(
+                "{lists}\n[PROJECTA.\"policy.labels.data-citations\".endpoints]\nallowances = []\n"
+            ),
+        )
+        .expect("family allowance table");
+        track_all(root.path());
+        let before = fs::read(&path).expect("before");
+        let plan = plan(&root);
+        let pair = Pair {
+            owner: "PROJECTA".into(),
+            policy: "policy.labels.data-citations".into(),
+            family: Some("endpoints".into()),
+        };
+        assert_eq!(
+            plan.snapshot().program(&pair),
+            Some("labels.data-citations")
+        );
+        let result = crate::control::maintain_generated_with_plan(
+            plan.control_write(),
+            crate::control::MaintenanceMode::Append,
+            &["PROJECTA".into()],
+            &["policy.labels.data-citations".into()],
+        );
+        let crate::Control::Completed { bytes, .. } = result else {
+            panic!("append refused: {result:?}");
+        };
+        let response: serde_json::Value = serde_json::from_slice(&bytes).expect("response");
+        assert!(
+            response["skipped_pairs"]
+                .as_array()
+                .is_some_and(|pairs| !pairs.is_empty())
+        );
+        assert!(
+            response
+                .to_string()
+                .contains("family-keyed allowance pairs are unavailable")
+        );
+        assert_eq!(fs::read(&path).expect("after"), before);
+    }
+
+    #[test]
     fn stale_endpoint_allowance_keeps_the_resolution_finding_visible() {
         let root = cross_owner_fixture();
         fs::write(

@@ -461,6 +461,11 @@ pub struct ControlWritePlan<'a> {
 }
 
 impl<'a> ControlWritePlan<'a> {
+    /// The compiled plan already available for a maintenance census.
+    pub(crate) const fn execution(self) -> &'a ExecutionPlan {
+        self.execution
+    }
+
     /// The root whose list file is maintained.
     #[must_use]
     pub const fn root(self) -> &'a Path {
