@@ -810,19 +810,21 @@ mod tests {
 
     #[test]
     fn unknown_owner_and_missing_label_keep_resolution_findings() {
-        let root = fixture(
-            "edges = [{ endpoint = 'UNKNOWN::req:site:one' }]\n",
-            "docs/edges.toml",
-            "[{ key = 'edges' }, { each = true }, { key = 'endpoint' }]",
-        );
-        let report = crate::application::check_with_plan(&plan(&root));
-        assert!(
-            report
-                .findings
-                .iter()
-                .any(|reported| matches!(&reported.finding, Finding::UnregisteredPrefix { location, .. }
-                    if location.is_data() && location.path() == std::path::Path::new("docs/edges.toml")))
-        );
+        for owner in ["UNKNOWN", "UNKNOWN-DESIGN"] {
+            let root = fixture(
+                &format!("edges = [{{ endpoint = '{owner}::req:site:one' }}]\n"),
+                "docs/edges.toml",
+                "[{ key = 'edges' }, { each = true }, { key = 'endpoint' }]",
+            );
+            let report = crate::application::check_with_plan(&plan(&root));
+            assert!(
+                report
+                    .findings
+                    .iter()
+                    .any(|reported| matches!(&reported.finding, Finding::UnregisteredPrefix { location, .. }
+                        if location.is_data() && location.path() == std::path::Path::new("docs/edges.toml")))
+            );
+        }
         let root = cross_owner_fixture();
         fs::write(
             root.path().join("docs/labels.md"),

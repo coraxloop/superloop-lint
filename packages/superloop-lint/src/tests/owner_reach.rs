@@ -27,6 +27,10 @@
 //! | [`refuses_a_sideways_import_across_no_edge`] | layers | A package importing a head of a package neither manifest names is refused, naming the citing location, the cited prefix, and the manifest edge whose absence refuses it. |
 //! | [`refuses_a_package_import_in_the_root_corpus_prose`] | layers | Repo-wide policy imports no package: the root corpus's prose carrying an import of a package prefix is refused even where the root's manifest reaches that package, because the rule is about the prose rather than about the crate. |
 //! | [`admits_an_imported_owner_in_the_root_corpus_prose_along_a_declared_row`] | layers | The root corpus's prose may cite an imported owner's published label when an explicit may-cite row takes on that owner; the registry resolves the citation and reach admits it. |
+//! | [`empty_imported_owner_remains_external_in_root_prose`] | layers | A version-two roster owner with no labels remains external to root prose and a missing label receives the ordinary unresolved result. |
+//! | [`imported_owner_override_and_rename_are_registered_effective_names`] | layers | An explicit rename wins over the import prefix, and the remaining local owner takes the override. |
+//! | [`new_form_version_one_import_keeps_its_complete_owner`] | layers | A new-form import of version one retains its complete published owner when no override is given. |
+//! | [`import_override_refuses_unknown_keys_and_unregistered_aliases`] | layers | Unknown rename keys and effective owners absent from registration refuse the snapshot. |
 //! | [`refuses_an_unreached_imported_owner_in_the_root_corpus_prose`] | layers | Without a declared row, the same resolved root-prose citation of an imported owner raises an unreached-import finding, not a policy import. The declared root identity is PROJECTA; the undeclared index identity does not replace the declaration in the finding. |
 //! | [`admits_a_reached_package_import_in_the_root_corpus_code`] | layers | The narrow converse is narrow: the root crate's own commentary may import a package it declares a dependency on, because what the rule closes is policy resting on a private premise, not the crate's code resting on its dependencies. |
 //! | [`refuses_an_import_of_a_registered_but_absent_owner`] | layers | A prefix registered against no workspace member requires a declared `may_cite` edge; without the row its import is refused as unreached. |
@@ -341,7 +345,7 @@ fn judge_imported_root(root: &Path) -> (Vec<Finding>, crate::LayerAnalysis, Vec<
     assert_eq!(packages.len(), 1, "the declared root is crate-bearing");
     let adoption = index_adoption(&packages, None, &[])
         .with_declared_owners(snapshot.owners(), Some("PROJECTA"))
-        .with_imported(snapshot.imports());
+        .with_imported(snapshot.normalized_imports());
     let (sources, _carrier) = index_carrier(root, &corpus(root)).read();
     let analysis = analyze(&adoption, &sources, &CodeSurface::default());
     assert!(
@@ -1422,6 +1426,137 @@ fn admits_an_imported_owner_in_the_root_corpus_prose_along_a_declared_row() {
     );
     assert_eq!(counts.downward_imports, 1);
     assert_eq!(counts.violations, 0);
+}
+
+/// A version-two roster makes even an owner with no mints external to root prose.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be written or loaded, or the
+/// empty imported owner is omitted from resolution membership.
+///
+/// ´test:crate:empty-imported-owner-remains-external-in-root-prose´
+#[test]
+fn empty_imported_owner_remains_external_in_root_prose() {
+    let root = imported_root_fixture(true);
+    write(
+        root.path(),
+        ".linter/owners.toml",
+        &"namespace = 'example.linter.owners'\nversion = [1, 0, 0]\nroot_owner = 'PROJECTA'\nowners = ['PROJECTA', 'POINT-CONCEPT', 'POINT-DESIGN']\nimports = [{ registry = '.linter/imports/generic.toml' }]\npartitions = [{ name = 'root', owner = 'PROJECTA', pattern = '*VCHAR' }]\nmay_cite = [{ owner = 'PROJECTA', target = 'POINT-DESIGN' }]\n".replace('\'', "\""),
+    );
+    write(
+        root.path(),
+        ".linter/imports/generic.toml",
+        &"namespace = 'class.linter.labels'\nversion = [2, 0, 0]\nlabels = [{ owner = 'CONCEPT', label = 'sec:generic:policy', head = 'Policy', kind = 'sec', file = 'docs/policy.md' }]\n[source]\nexport_prefix = 'POINT'\ncommit = 'unknown'\nowners = ['CONCEPT', 'DESIGN']\n[kinds]\nenvironments = [{ environment = 'Section', kind = 'sec' }]\nextensions = []\nreserved = []\nreserved_extensions = []\n".replace('\'', "\""),
+    );
+    write(
+        root.path(),
+        "adr/cites.md",
+        "# Root prose\n\nSee (`[POINT-DESIGN-sec:generic:missing]`).\n",
+    );
+    let loaded = crate::snapshot::configuration(root.path());
+    let snapshot = loaded
+        .snapshot()
+        .unwrap_or_else(|| panic!("version-two import snapshot: {:?}", loaded.refusals()));
+    assert!(snapshot.normalized_imports().contains_key("POINT-CONCEPT"));
+    assert_eq!(snapshot.normalized_imports()["POINT-DESIGN"].labels, []);
+    let (findings, counts, engine_codes) = judge_imported_root(root.path());
+    assert!(findings.is_empty(), "declared reach: {findings:?}");
+    assert!(
+        engine_codes.contains(&"unresolved_citation"),
+        "{engine_codes:?}"
+    );
+    assert_eq!(counts.downward_imports, 1);
+}
+
+/// Override and rename use the explicit source-owner roster, never a split alias.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be written or loaded, or an
+/// effective owner differs from the declared override and rename.
+///
+/// ´test:crate:imported-owner-override-and-rename-are-registered-effective-names´
+#[test]
+fn imported_owner_override_and_rename_are_registered_effective_names() {
+    let root = imported_root_fixture(true);
+    write(
+        root.path(),
+        ".linter/owners.toml",
+        &"namespace = 'example.linter.owners'\nversion = [1, 0, 0]\nroot_owner = 'PROJECTA'\nowners = ['PROJECTA', 'DOCS', 'OTHER-DESIGN']\nimports = [{ registry = '.linter/imports/generic.toml', prefix = 'OTHER', renames = { CONCEPT = 'DOCS' } }]\npartitions = [{ name = 'root', owner = 'PROJECTA', pattern = '*VCHAR' }]\nmay_cite = [{ owner = 'PROJECTA', target = 'DOCS' }]\n".replace('\'', "\""),
+    );
+    write(
+        root.path(),
+        ".linter/imports/generic.toml",
+        &"namespace = 'class.linter.labels'\nversion = [2, 0, 0]\nlabels = [{ owner = 'CONCEPT', label = 'sec:generic:policy', head = 'Policy', kind = 'sec', file = 'docs/policy.md' }]\n[source]\nexport_prefix = 'POINT'\ncommit = 'unknown'\nowners = ['CONCEPT', 'DESIGN']\n[kinds]\nenvironments = [{ environment = 'Section', kind = 'sec' }]\nextensions = []\nreserved = []\nreserved_extensions = []\n".replace('\'', "\""),
+    );
+    let loaded = crate::snapshot::configuration(root.path());
+    let snapshot = loaded.snapshot().expect("overridden import snapshot");
+    assert!(snapshot.normalized_imports().contains_key("DOCS"));
+    assert!(snapshot.normalized_imports().contains_key("OTHER-DESIGN"));
+    assert!(!snapshot.normalized_imports().contains_key("POINT-CONCEPT"));
+    assert!(!snapshot.normalized_imports().contains_key("POINT-DESIGN"));
+}
+
+/// A new-form version-one import retains its complete published owner by default.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be written or loaded, or the
+/// singleton owner is omitted from the normalized import map.
+///
+/// ´test:crate:new-form-version-one-import-keeps-its-complete-owner´
+#[test]
+fn new_form_version_one_import_keeps_its_complete_owner() {
+    let root = imported_root_fixture(true);
+    let owners = std::fs::read_to_string(root.path().join(".linter/owners.toml"))
+        .expect("owner declaration");
+    write(
+        root.path(),
+        ".linter/owners.toml",
+        &owners.replace("owner = \"GENERIC\", registry", "registry"),
+    );
+    let loaded = crate::snapshot::configuration(root.path());
+    let snapshot = loaded.snapshot().expect("new-form version-one import");
+    assert!(snapshot.normalized_imports().contains_key("GENERIC"));
+}
+
+/// Unknown rename keys and missing effective registrations refuse admission.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be written or a malformed
+/// import is admitted without a named refusal.
+///
+/// ´test:crate:import-override-refuses-unknown-keys-and-unregistered-aliases´
+#[test]
+fn import_override_refuses_unknown_keys_and_unregistered_aliases() {
+    let root = imported_root_fixture(true);
+    let owners = std::fs::read_to_string(root.path().join(".linter/owners.toml"))
+        .expect("owner declaration");
+    write(
+        root.path(),
+        ".linter/owners.toml",
+        &owners
+            .replace("owner = \"GENERIC\", registry =", "registry =")
+            .replace(
+                "registry = \".linter/imports/generic.toml\"",
+                "registry = \".linter/imports/generic.toml\", renames = { UNKNOWN = \"DOCS\" }",
+            ),
+    );
+    let loaded = crate::snapshot::configuration(root.path());
+    assert!(loaded.snapshot().is_none());
+    assert!(format!("{:?}", loaded.refusals()).contains("available local owners"));
+
+    write(
+        root.path(),
+        ".linter/owners.toml",
+        &owners
+            .replace("owner = \"GENERIC\", registry =", "registry =")
+            .replace(
+                "registry = \".linter/imports/generic.toml\"",
+                "registry = \".linter/imports/generic.toml\", prefix = \"POINT\"",
+            ),
+    );
+    let loaded = crate::snapshot::configuration(root.path());
+    assert!(loaded.snapshot().is_none());
+    assert!(format!("{:?}", loaded.refusals()).contains("POINT-GENERIC"));
 }
 
 /// Without a declared row, the same resolved root-prose citation of an

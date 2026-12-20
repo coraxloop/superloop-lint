@@ -10,7 +10,9 @@
 //! ```text
 //! label       ::=  kind ":" area ":" name
 //! kind, area  ::=  word                 name  ::=  word ("-" word)*
-//! word        ::=  [a-z0-9]+            PREFIX ::=  [A-Z][A-Z0-9]*
+//! word        ::=  [a-z0-9]+
+//! PREFIX      ::=  SEGMENT ("-" SEGMENT)*
+//! SEGMENT     ::=  [A-Z][A-Z0-9]*
 //! ```
 //!
 //! A value of [`Label`] exists only for text that matches this grammar exactly,
@@ -25,8 +27,8 @@
 //! | [`exposes_the_three_components`] | label | A parsed label gives its three components back separately, so a consumer asking which kind or area a label belongs to reads it off the value rather than splitting the text again. |
 //! | [`renders_back_to_its_source_text`] | label | A label renders as exactly the text it was parsed from, so a label read out of a source and written back into a report or a projection is the same string the author wrote. |
 //! | [`orders_labels_bytewise`] | label | Labels order lexicographically by kind, then area, then name, which is also the order of their rendered text because the separator sorts below every character a component admits. A sorted registry and a sorted list of label strings therefore agree. |
-//! | [`accepts_well_formed_prefixes`] | label | An owner prefix is an uppercase letter followed by any run of uppercase letters and digits, so a single letter and a lettered-and-numbered designation are both admissible names for an owner. |
-//! | [`rejects_ill_formed_prefixes`] | label | A prefix is rejected when it is empty, lowercase anywhere, begins with a digit, or carries punctuation, spaces or characters beyond ASCII, so the prefix space cannot be widened by writing a name carelessly. |
+//! | [`accepts_well_formed_prefixes`] | label | An owner token has one or more uppercase-letter-led segments separated by single hyphens. |
+//! | [`rejects_ill_formed_prefixes`] | label | Empty, lowercase, digit-led, malformed-hyphen, spaced, non-ASCII and other punctuated tokens are refused. |
 
 use std::fmt;
 
@@ -108,15 +110,11 @@ impl Prefix {
     /// Parse prefix text, returning `None` when it is not well-formed.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        let mut characters = text.chars();
-        let first = characters.next()?;
-
-        if !first.is_ascii_uppercase() {
-            return None;
-        }
-
-        if !characters.all(|character| character.is_ascii_uppercase() || character.is_ascii_digit())
-        {
+        if !text.split('-').all(|segment| {
+            let mut bytes = segment.bytes();
+            bytes.next().is_some_and(|byte| byte.is_ascii_uppercase())
+                && bytes.all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        }) {
             return None;
         }
 
@@ -288,29 +286,44 @@ mod tests {
         assert!(second < third);
     }
 
-    /// An owner prefix is an uppercase letter followed by any run of uppercase
-    /// letters and digits, so a single letter and a lettered-and-numbered
-    /// designation are both admissible names for an owner.
+    /// An owner token has uppercase-letter-led segments joined by single hyphens.
     ///
     /// ´claim:label:the-grammar-admits-every-well-formed-prefix´
     /// ´test:unit:accepts-well-formed-prefixes´
     #[test]
     fn accepts_well_formed_prefixes() {
-        for text in ["S", "SPEC", "GUIDE", "REC012", "X9"] {
+        for text in [
+            "S",
+            "SPEC",
+            "GUIDE",
+            "REC012",
+            "X9",
+            "POINT-DESIGN",
+            "A-B2-C",
+        ] {
             assert!(Prefix::parse(text).is_some(), "expected `{text}` to parse");
         }
     }
 
-    /// A prefix is rejected when it is empty, lowercase anywhere, begins with a
-    /// digit, or carries punctuation, spaces or characters beyond ASCII, so the
-    /// prefix space cannot be widened by writing a name carelessly.
+    /// Malformed segments, hyphens and other punctuation do not form owner tokens.
     ///
     /// ´claim:label:the-grammar-rejects-every-ill-formed-prefix´
     /// ´test:unit:rejects-ill-formed-prefixes´
     #[test]
     fn rejects_ill_formed_prefixes() {
         for text in [
-            "", "spec", "Spec", "9SPEC", "SPEC-", "SP EC", "SPEC_1", "SPÉC",
+            "",
+            "spec",
+            "Spec",
+            "9SPEC",
+            "SPEC-",
+            "-SPEC",
+            "SPEC--PART",
+            "SPEC-9PART",
+            "SPEC-Part",
+            "SP EC",
+            "SPEC_1",
+            "SPÉC",
         ] {
             assert!(
                 Prefix::parse(text).is_none(),

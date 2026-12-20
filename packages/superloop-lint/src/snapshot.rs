@@ -1093,7 +1093,8 @@ pub struct Snapshot {
     surface: Arc<SurfaceAst>,
     owners: Vec<String>,
     root_owner: String,
-    imports: BTreeMap<String, crate::export::RegistryDocument>,
+    normalized_imports: BTreeMap<String, NormalizedImport>,
+    export_prefix: Option<String>,
     unpublished: Option<(PathBuf, crate::export::UnpublishedLabels)>,
     partitions: Vec<OwnerRow>,
     non_participating: Vec<NonParticipatingOwner>,
@@ -1125,7 +1126,8 @@ pub struct DeclarationCore {
     surface: Arc<SurfaceAst>,
     owners: Vec<String>,
     root_owner: String,
-    imports: BTreeMap<String, crate::export::RegistryDocument>,
+    normalized_imports: BTreeMap<String, NormalizedImport>,
+    export_prefix: Option<String>,
     unpublished: Option<(PathBuf, crate::export::UnpublishedLabels)>,
     partitions: Vec<OwnerRow>,
     non_participating: Vec<NonParticipatingOwner>,
@@ -1192,7 +1194,8 @@ impl DeclarationCore {
             surface: self.surface,
             owners: self.owners,
             root_owner: self.root_owner,
-            imports: self.imports,
+            normalized_imports: self.normalized_imports,
+            export_prefix: self.export_prefix,
             unpublished: self.unpublished,
             partitions: self.partitions,
             non_participating: self.non_participating,
@@ -1262,10 +1265,16 @@ impl Snapshot {
         self.unpublished.as_ref()
     }
 
-    /// External registries declared by this repository.
+    /// Effective imported owners, including owners with no label rows.
     #[must_use]
-    pub const fn imports(&self) -> &BTreeMap<String, crate::export::RegistryDocument> {
-        &self.imports
+    pub const fn normalized_imports(&self) -> &BTreeMap<String, NormalizedImport> {
+        &self.normalized_imports
+    }
+
+    /// Optional prefix used to publish this repository's local owners.
+    #[must_use]
+    pub fn export_prefix(&self) -> Option<&str> {
+        self.export_prefix.as_deref()
     }
 
     /// The interchange policy's parameters, empty while the sixth file is unwritten.
@@ -1821,6 +1830,8 @@ struct RawOwners {
     #[serde(default, rename = "version")]
     _version: [u64; 3],
     owners: Vec<String>,
+    #[serde(default)]
+    export_prefix: Option<String>,
     /// Explicit repository carrier, validated against the registered owners.
     #[serde(default)]
     root_owner: Option<String>,
@@ -1852,10 +1863,26 @@ struct RawOwners {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawImportRow {
-    owner: String,
+    #[serde(default)]
+    owner: Option<String>,
     registry: String,
     #[serde(default)]
+    prefix: Option<String>,
+    #[serde(default)]
+    renames: BTreeMap<String, String>,
+    #[serde(default)]
     partition: Option<String>,
+}
+
+/// One exported local owner under its effective name in this repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedImport {
+    /// Owner as published in the source registry.
+    pub source_owner: String,
+    /// Registry path relative to the importing repository.
+    pub registry: String,
+    /// The source registry's rows for this owner.
+    pub labels: Vec<crate::export::LabelRow>,
 }
 
 /// The rows of the partition relation, under the one word that declares it.
@@ -2167,11 +2194,26 @@ fn load(
         &reserved_kinds,
         &reserved_extensions,
     );
-    let imports = imported_rows(
+    let export_prefix = raw_owners.export_prefix.filter(|prefix| {
+        if crate::label::Prefix::parse(prefix).is_some() {
+            true
+        } else {
+            refusals.push(Refusal::Malformed {
+                file: OWNERS_FILE,
+                message: format!("invalid export prefix: {prefix}"),
+            });
+            false
+        }
+    });
+    let normalized_imports = imported_rows(
         root,
         &raw_owners.imports,
         &registered,
+        raw_owners.root_owner.as_deref().unwrap_or_default(),
         &partitions,
+        &raw_owners.non_participating,
+        &raw_owners.nested,
+        &raw_policies.policies,
         &kinds,
         &mut refusals,
     );
@@ -2270,7 +2312,8 @@ fn load(
         surface,
         owners: raw_owners.owners,
         root_owner,
-        imports,
+        normalized_imports,
+        export_prefix,
         unpublished,
         partitions,
         non_participating,
@@ -3446,33 +3489,29 @@ fn registered_owners(owners: &[String], refusals: &mut Vec<Refusal>) -> BTreeSet
 }
 
 /// Read every external registry before the snapshot can be accepted.
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "imports validate the complete owner roster and its local roles together"
+)]
 fn imported_rows(
     root: &Path,
     rows: &[RawImportRow],
     registered: &BTreeSet<String>,
+    root_owner: &str,
     partitions: &[OwnerRow],
+    non_participating: &[NonParticipatingOwner],
+    nested: &[NestedCorpus],
+    policies: &[RawPair],
     kinds: &crate::export::KindRelation,
     refusals: &mut Vec<Refusal>,
-) -> BTreeMap<String, crate::export::RegistryDocument> {
-    let mut imports = BTreeMap::new();
+) -> BTreeMap<String, NormalizedImport> {
+    let mut normalized: BTreeMap<String, NormalizedImport> = BTreeMap::new();
     for row in rows {
-        if !registered.contains(&row.owner) {
-            refusals.push(Refusal::UnknownOwner {
-                file: OWNERS_FILE,
-                owner: row.owner.clone(),
-            });
-            continue;
-        }
-        if row.partition.is_some() || partitions.iter().any(|part| part.owner == row.owner) {
+        let context = row.owner.as_deref().unwrap_or(&row.registry);
+        if row.partition.is_some() {
             refusals.push(Refusal::ImportedPartition {
-                owner: row.owner.clone(),
-            });
-            continue;
-        }
-        if imports.contains_key(&row.owner) {
-            refusals.push(Refusal::DuplicateRow {
-                file: OWNERS_FILE,
-                row: format!("imports: {}", row.owner),
+                owner: context.to_owned(),
             });
             continue;
         }
@@ -3483,7 +3522,7 @@ fn imported_rows(
                 .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
             refusals.push(Refusal::ImportedRegistry {
-                owner: row.owner.clone(),
+                owner: context.to_owned(),
                 registry: row.registry.clone(),
                 problem: "registry path must stay under the repository root".to_owned(),
             });
@@ -3502,30 +3541,176 @@ fn imported_rows(
             }
             let text = std::fs::read_to_string(path)
                 .map_err(|error| format!("unreadable registry: {error}"))?;
-            let document = crate::export::RegistryDocument::parse(&text)?;
-            if document.source.owner != row.owner {
-                return Err(format!(
-                    "registry owner mismatch: expected {}, found {}",
-                    row.owner, document.source.owner
-                ));
-            }
-            if document.kinds != *kinds {
+            let document = crate::export::VersionedRegistryDocument::parse(&text)?;
+            let relation = match &document {
+                crate::export::VersionedRegistryDocument::V1(value) => &value.kinds,
+                crate::export::VersionedRegistryDocument::V2(value) => &value.kinds,
+            };
+            if relation != kinds {
                 return Err("imported kind relation differs from this corpus".to_owned());
             }
             Ok(document)
         })();
         match loaded {
             Ok(document) => {
-                imports.insert(row.owner.clone(), document);
+                let legacy = row.owner.is_some();
+                if legacy && (row.prefix.is_some() || !row.renames.is_empty()) {
+                    refusals.push(Refusal::ImportedRegistry {
+                        owner: context.to_owned(),
+                        registry: row.registry.clone(),
+                        problem: "legacy owner assertion cannot mix with prefix or renames"
+                            .to_owned(),
+                    });
+                    continue;
+                }
+                let (local_owners, source_prefix) = match &document {
+                    crate::export::VersionedRegistryDocument::V1(value) => {
+                        (vec![value.source.owner.clone()], None)
+                    }
+                    crate::export::VersionedRegistryDocument::V2(value) => (
+                        value.source.owners.clone(),
+                        Some(value.source.export_prefix.as_str()),
+                    ),
+                };
+                if legacy && !matches!(document, crate::export::VersionedRegistryDocument::V1(_)) {
+                    refusals.push(Refusal::ImportedRegistry {
+                        owner: context.to_owned(),
+                        registry: row.registry.clone(),
+                        problem: "legacy owner assertion requires a version-one registry"
+                            .to_owned(),
+                    });
+                    continue;
+                }
+                if let Some(asserted) = &row.owner
+                    && asserted != &local_owners[0]
+                {
+                    refusals.push(Refusal::ImportedRegistry {
+                        owner: asserted.clone(),
+                        registry: row.registry.clone(),
+                        problem: format!(
+                            "registry owner mismatch: expected {asserted}, found {}",
+                            local_owners[0]
+                        ),
+                    });
+                    continue;
+                }
+                let unknown_keys: Vec<_> = row
+                    .renames
+                    .keys()
+                    .filter(|name| !local_owners.contains(name))
+                    .collect();
+                if !unknown_keys.is_empty() {
+                    refusals.push(Refusal::ImportedRegistry {
+                        owner: context.to_owned(),
+                        registry: row.registry.clone(),
+                        problem: format!(
+                            "unknown rename keys {}; available local owners: {}",
+                            unknown_keys
+                                .iter()
+                                .map(|name| name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            local_owners.join(", ")
+                        ),
+                    });
+                    continue;
+                }
+                if row
+                    .prefix
+                    .as_deref()
+                    .is_some_and(|prefix| crate::label::Prefix::parse(prefix).is_none())
+                {
+                    refusals.push(Refusal::ImportedRegistry {
+                        owner: context.to_owned(),
+                        registry: row.registry.clone(),
+                        problem: format!(
+                            "invalid import prefix: {}",
+                            row.prefix.as_deref().unwrap_or_default()
+                        ),
+                    });
+                    continue;
+                }
+                let mut row_names = BTreeSet::new();
+                for source_owner in &local_owners {
+                    let effective = row.renames.get(source_owner).cloned().unwrap_or_else(|| {
+                        row.prefix.as_deref().or(source_prefix).map_or_else(
+                            || source_owner.clone(),
+                            |prefix| format!("{prefix}-{source_owner}"),
+                        )
+                    });
+                    if partitions.iter().any(|part| part.owner == effective) {
+                        refusals.push(Refusal::ImportedRegistry {
+                            owner: effective.clone(), registry: row.registry.clone(),
+                            problem: format!("source owner {source_owner}, effective owner {effective} claims a local partition row"),
+                        });
+                        continue;
+                    }
+                    let problem = if crate::label::Prefix::parse(&effective).is_none() {
+                        Some("invalid effective owner".to_owned())
+                    } else if !registered.contains(&effective) {
+                        Some("effective owner is not registered in owners".to_owned())
+                    } else if !row_names.insert(effective.clone()) {
+                        Some(format!(
+                            "effective owner collides with another source owner in registry {}",
+                            row.registry
+                        ))
+                    } else if let Some(previous) = normalized.get(&effective) {
+                        Some(format!(
+                            "effective owner collides with source owner {} in registry {}",
+                            previous.source_owner, previous.registry
+                        ))
+                    } else if effective == root_owner {
+                        Some("effective owner claims the local root_owner role".to_owned())
+                    } else if !legacy
+                        && non_participating.iter().any(|part| part.owner == effective)
+                    {
+                        Some("effective owner claims a local non_participating row".to_owned())
+                    } else if !legacy && nested.iter().any(|part| part.owner == effective) {
+                        Some("effective owner claims a local nested corpus row".to_owned())
+                    } else if !legacy && policies.iter().any(|part| part.owner == effective) {
+                        Some("effective owner claims a local policy activation row".to_owned())
+                    } else {
+                        None
+                    };
+                    if let Some(problem) = problem {
+                        refusals.push(Refusal::ImportedRegistry {
+                            owner: effective.clone(), registry: row.registry.clone(),
+                            problem: format!("source owner {source_owner}, effective owner {effective}: {problem}"),
+                        });
+                        continue;
+                    }
+                    let labels = match &document {
+                        crate::export::VersionedRegistryDocument::V1(value) => value.labels.clone(),
+                        crate::export::VersionedRegistryDocument::V2(value) => value
+                            .labels
+                            .iter()
+                            .filter(|label| label.owner == *source_owner)
+                            .map(|label| crate::export::LabelRow {
+                                label: label.label.clone(),
+                                head: label.head.clone(),
+                                kind: label.kind.clone(),
+                                file: label.file.clone(),
+                            })
+                            .collect(),
+                    };
+                    normalized.insert(
+                        effective,
+                        NormalizedImport {
+                            source_owner: source_owner.clone(),
+                            registry: row.registry.clone(),
+                            labels,
+                        },
+                    );
+                }
             }
             Err(problem) => refusals.push(Refusal::ImportedRegistry {
-                owner: row.owner.clone(),
+                owner: context.to_owned(),
                 registry: row.registry.clone(),
                 problem,
             }),
         }
     }
-    imports
+    normalized
 }
 
 /// Validate one named owner-and-pattern relation.

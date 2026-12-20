@@ -40,6 +40,10 @@
 //! | [`python_repair_table_respects_place_endings_and_owner_scope`] | fix | A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners. |
 //! | [`python_candidate_rejection_preserves_site_outcomes_and_continues`] | fix | Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode. |
 //! | [`an_export_round_trips_through_the_import_loader`] | cli | Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation. |
+//! | [`prefixed_export_publishes_all_and_selected_local_owners`] | cli | Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. |
+//! | [`prefixed_registry_import_resolves_renamed_and_overridden_citations`] | cli | A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. |
+//! | [`export_selection_and_import_alias_refusals_leave_no_partial_result`] | cli | Bare unprefixed export, imported or unknown selections, and an invalid rename refuse without an output or partial plan. |
+//! | [`import_attribution_guards_refuse_conflicting_rows`] | cli | Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning. |
 //! | [`an_exported_code_font_title_round_trips`] | cli | A code-formatted title exports its words and the published row is accepted by the same registry reader used by an importing corpus. |
 //! | [`export_refuses_a_head_with_no_words`] | cli | Export refuses a mint whose heading has no words and leaves its requested output absent, naming the label, file, and invalid field. |
 //! | [`two_exports_over_one_tree_are_byte_identical`] | cli | Two exports of one immutable tree have identical bytes, including the source header. |
@@ -140,9 +144,9 @@ use std::process::Command;
 
 use superloop_lint::{
     Adoption, Assembly, BurnList, CodeSurface, ExecutionPlan, Finding, LegacyRule, Location,
-    OwnerNames, Package, RegisterRow, RegistryDocument, Shape, Source, analyze, analyze_profile,
-    census, configuration, fixture_kind_registry, index_adoption as build_index_adoption,
-    take_census, verify, verify_layers,
+    OwnerNames, Package, RegisterRow, RegistryDocument, Shape, Source, VersionedRegistryDocument,
+    analyze, analyze_profile, census, configuration, fixture_kind_registry,
+    index_adoption as build_index_adoption, take_census, verify, verify_layers,
 };
 
 fn exported_fixture() -> RegistryDocument {
@@ -1531,10 +1535,444 @@ fn an_export_round_trips_through_the_import_loader() {
     let root = imported_fixture(&document);
     let imported = configuration(root.path());
     let loaded = imported.snapshot().expect("imported snapshot");
-    assert_eq!(
-        loaded.imports().get("PROJECTA").expect("imported owner"),
-        &document
+    let imported = loaded
+        .normalized_imports()
+        .get("PROJECTA")
+        .expect("imported owner");
+    assert_eq!(imported.source_owner, document.source.owner);
+    assert_eq!(imported.labels, document.labels);
+}
+
+fn prefixed_export_fixture() -> (tempfile::TempDir, superloop_lint::RegistryDocumentV2) {
+    let root = tempfile::tempdir().expect("producer root");
+    write(
+        root.path(),
+        "Cargo.toml",
+        "[package]\nname = \"producer\"\nversion = \"0.1.0\"\n",
     );
+    write(root.path(), "src/lib.rs", "// Producer source.\n");
+    write(
+        root.path(),
+        "adr/concept.md",
+        "## Concept · `sec:fixture:one`\n",
+    );
+    write(
+        root.path(),
+        "docs/design.md",
+        "## Design · `sec:fixture:two`\n",
+    );
+    declare(
+        root.path(),
+        "export_prefix = \"POINT\"\nroot_owner = \"CONCEPT\"\nowners = [\"CONCEPT\", \"DESIGN\"]\npartitions = [{ name = \"root\", owner = \"CONCEPT\", pattern = '(%s\"Cargo.toml\" / %s\"src\" [ \"/\" *VCHAR ] / %s\"adr\" [ \"/\" *VCHAR ] / %s\".linter\" [ \"/\" *VCHAR ])' }, { name = \"design\", owner = \"DESIGN\", pattern = '%s\"docs\" [ \"/\" *VCHAR ]' }]\nmay_cite = []\n",
+        FIXTURE_ENVIRONMENTS,
+        "policies = [{ owner = \"CONCEPT\", policy = \"labels.mints-well-formed\" }, { owner = \"DESIGN\", policy = \"labels.mints-well-formed\" }]\n",
+        "[CONCEPT.\"labels.mints-well-formed\"]\nallowances = []\n[DESIGN.\"labels.mints-well-formed\"]\nallowances = []\n",
+    );
+    track(root.path());
+    let out = root.path().join("point.toml");
+    let (status, report) = run(
+        &["export", "--out", out.to_str().expect("output path")],
+        root.path(),
+    );
+    assert_eq!(status, Some(0), "{report}");
+    assert_eq!(
+        report["owners"],
+        serde_json::json!(["POINT-CONCEPT", "POINT-DESIGN"])
+    );
+    assert_eq!(report["export_prefix"], "POINT");
+    assert_eq!(report["labels"], 2);
+    let text = fs::read_to_string(out).expect("exported registry");
+    let VersionedRegistryDocument::V2(document) =
+        VersionedRegistryDocument::parse(&text).expect("version-two registry")
+    else {
+        panic!("expected version-two registry");
+    };
+    (root, document)
+}
+
+/// A producer exports both local owners in one registry; selection retains a singleton.
+///
+/// # Panics
+/// Panics only if the fixture cannot be built or an export is refused or malformed.
+///
+/// ´test:integration:prefixed-export-publishes-all-and-selected-local-owners´
+#[test]
+fn prefixed_export_publishes_all_and_selected_local_owners() {
+    let (root, document) = prefixed_export_fixture();
+    assert_eq!(document.source.owners, ["CONCEPT", "DESIGN"]);
+    assert_eq!(document.labels[0].owner, "CONCEPT");
+    assert_eq!(document.labels[1].owner, "DESIGN");
+    let out = root.path().join("selected.toml");
+    let (status, report) = run(
+        &[
+            "export",
+            "--owner",
+            "DESIGN",
+            "--out",
+            out.to_str().expect("output path"),
+        ],
+        root.path(),
+    );
+    assert_eq!(status, Some(0), "{report}");
+    assert_eq!(report["owners"], serde_json::json!(["POINT-DESIGN"]));
+    assert!(report.get("owner").is_none());
+    let text = fs::read_to_string(out).expect("selected registry");
+    let VersionedRegistryDocument::V2(selected) =
+        VersionedRegistryDocument::parse(&text).expect("selected registry")
+    else {
+        panic!("expected version-two selection");
+    };
+    assert_eq!(selected.source.owners, ["DESIGN"]);
+    let owners_path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            "\"CONCEPT\", \"DESIGN\"]",
+            "\"CONCEPT\", \"DESIGN\", \"EMPTY\"]",
+        );
+    fs::write(owners_path, owners).expect("empty owner declaration");
+    let out = root.path().join("with-empty.toml");
+    let (status, report) = run(
+        &["export", "--out", out.to_str().expect("output path")],
+        root.path(),
+    );
+    assert_eq!(status, Some(0), "{report}");
+    let VersionedRegistryDocument::V2(with_empty) =
+        VersionedRegistryDocument::parse(&fs::read_to_string(out).expect("registry"))
+            .expect("registry")
+    else {
+        panic!("expected version two");
+    };
+    assert_eq!(with_empty.source.owners, ["CONCEPT", "DESIGN", "EMPTY"]);
+    assert!(!with_empty.labels.iter().any(|row| row.owner == "EMPTY"));
+}
+
+/// A consumer resolves both aliases from one registry with direct reach per alias.
+///
+/// # Panics
+/// Panics only if either fixture cannot be built or the imported citations fail
+/// to resolve through their registered effective owners.
+///
+/// ´test:integration:prefixed-registry-import-resolves-renamed-and-overridden-citations´
+#[test]
+fn prefixed_registry_import_resolves_renamed_and_overridden_citations() {
+    let (_, document) = prefixed_export_fixture();
+    let root = imported_fixture(&exported_fixture());
+    let owner_path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owner_path).expect("owner declaration");
+    let owners = owners
+        .replace("\"PROJECTA\"]", "\"DOCS\", \"ALT-DESIGN\"]")
+        .replace(
+            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"",
+            "registry = \".linter/imports/project-a.toml\", prefix = \"ALT\", renames = { CONCEPT = \"DOCS\" }",
+        )
+        .replace(
+            "{ owner = \"DEMO\", target = \"PROJECTA\" }",
+            "{ owner = \"DEMO\", target = \"DOCS\" }, { owner = \"DEMO\", target = \"ALT-DESIGN\" }",
+        );
+    fs::write(owner_path, owners).expect("consumer declaration");
+    write(
+        root.path(),
+        ".linter/imports/project-a.toml",
+        &document.render(),
+    );
+    write(
+        root.path(),
+        "packages/demo/docs/note.md",
+        "## Note · `sec:demo:note`\n\nSee (`[DOCS-sec:fixture:one]`) and (`[ALT-DESIGN-sec:fixture:two]`).\n",
+    );
+    write(
+        root.path(),
+        "packages/demo/docs/edges.toml",
+        "edges = [{ endpoint = 'ALT-DESIGN::sec:fixture:two' }]\n",
+    );
+    let policies_path = root.path().join(".linter/policies.toml");
+    let policies = fs::read_to_string(&policies_path).expect("policies").replace(
+        "policies = [",
+        "policies = [{ owner = \"DEMO\", policy = \"labels.data-citations\" }, { owner = \"DEMO\", policy = \"labels.citations-local-resolve\" }, { owner = \"DEMO\", policy = \"labels.citations-imported-resolve\" }, { owner = \"DEMO\", policy = \"labels.mints-unique\" }, { owner = \"DEMO\", policy = \"labels.citations-import-form\" }, { owner = \"ROOT\", policy = \"owners.reach-conform\" },",
+    );
+    fs::write(policies_path, policies).expect("data policy activation");
+    let lists_path = root.path().join(".linter/lists.toml");
+    let lists = fs::read_to_string(&lists_path).expect("lists");
+    fs::write(lists_path, format!("{lists}\n[DEMO.\"labels.data-citations\"]\nallowances = []\n[DEMO.\"labels.citations-local-resolve\"]\nallowances = []\n[DEMO.\"labels.citations-imported-resolve\"]\nallowances = []\n[DEMO.\"labels.mints-unique\"]\nallowances = []\n[DEMO.\"labels.citations-import-form\"]\nallowances = []\n[ROOT.\"owners.reach-conform\"]\nallowances = []\n"))
+        .expect("data policy list");
+    write(
+        root.path(),
+        ".linter/policy-data-citations.toml",
+        "namespace = \"class.linter.policy.labels.data-citations\"\nversion = [1, 0, 0]\n[set.toml-citation]\nendpoints = { segments = [{ key = 'edges' }, { each = true }, { key = 'endpoint' }] }\n[owners.DEMO.toml-citation]\ninclude = [{ name = 'endpoints', toml-citation = 'endpoints', pattern = '%s\"packages/demo/docs/edges.toml\"' }]\n",
+    );
+    track(root.path());
+    let loaded = configuration(root.path());
+    let plan = ExecutionPlan::compile(root.path(), loaded).expect("consumer plan");
+    assert_eq!(plan.snapshot().normalized_imports().len(), 2);
+    let sites = superloop_lint::citation_targets(&plan);
+    assert!(sites.iter().any(|site| site.target.owner.as_str() == "DOCS"
+        && site.target.label.to_string() == "sec:fixture:one"));
+    assert!(
+        sites
+            .iter()
+            .any(|site| site.target.owner.as_str() == "ALT-DESIGN"
+                && site.target.label.to_string() == "sec:fixture:two"
+                && site.location.path() == std::path::Path::new("packages/demo/docs/note.md"))
+    );
+    assert!(
+        sites
+            .iter()
+            .any(|site| site.target.owner.as_str() == "ALT-DESIGN"
+                && site.target.label.to_string() == "sec:fixture:two"
+                && site.location.path() == std::path::Path::new("packages/demo/docs/edges.toml"))
+    );
+    let owner_path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owner_path)
+        .expect("owner declaration")
+        .replace(", { owner = \"DEMO\", target = \"ALT-DESIGN\" }", "");
+    fs::write(owner_path, owners).expect("narrowed reach");
+    let narrowed =
+        ExecutionPlan::compile(root.path(), configuration(root.path())).expect("narrowed plan");
+    let report = superloop_lint::check_with_plan(&narrowed);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|finding| matches!(&finding.finding, Finding::UnreachedImport { .. }))
+    );
+}
+
+/// Export selection and an invalid import refuse without publishing a result or plan.
+///
+/// # Panics
+/// Panics only if the fixtures cannot be built or a refusal unexpectedly succeeds.
+///
+/// ´test:integration:export-selection-and-import-alias-refusals-leave-no-partial-result´
+#[test]
+fn export_selection_and_import_alias_refusals_leave_no_partial_result() {
+    let legacy = imported_fixture(&exported_fixture());
+    let bare = legacy.path().join("bare.toml");
+    let (status, _) = run(
+        &["export", "--out", bare.to_str().expect("output path")],
+        legacy.path(),
+    );
+    assert_eq!(status, Some(1));
+    assert!(!bare.exists());
+    let imported_out = legacy.path().join("imported.toml");
+    let (status, _) = run(
+        &[
+            "export",
+            "--owner",
+            "PROJECTA",
+            "--out",
+            imported_out.to_str().expect("output path"),
+        ],
+        legacy.path(),
+    );
+    assert_eq!(status, Some(1));
+    assert!(!imported_out.exists());
+    let (producer, _) = prefixed_export_fixture();
+    let unknown_out = producer.path().join("unknown.toml");
+    let (status, _) = run(
+        &[
+            "export",
+            "--owner",
+            "ABSENT",
+            "--out",
+            unknown_out.to_str().expect("output path"),
+        ],
+        producer.path(),
+    );
+    assert_eq!(status, Some(1));
+    assert!(!unknown_out.exists());
+
+    let owners_path = legacy.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"",
+            "registry = \".linter/imports/project-a.toml\", renames = { UNKNOWN = \"DOCS\" }",
+        );
+    fs::write(owners_path, owners).expect("invalid rename");
+    let loaded = configuration(legacy.path());
+    assert!(loaded.snapshot().is_none());
+    assert!(ExecutionPlan::compile(legacy.path(), loaded).is_err());
+}
+
+/// Import guards refuse conflicting names, roles, and incompatible row forms before planning.
+///
+/// # Panics
+/// Panics only if a temporary fixture cannot be built or a required refusal is absent.
+///
+/// ´test:integration:import-attribution-guards-refuse-conflicting-rows´
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each conflicting declaration needs an independent fixture"
+)]
+fn import_attribution_guards_refuse_conflicting_rows() {
+    let legacy = "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"";
+    let non_participating_root = imported_fixture(&exported_fixture());
+    let owners_path = non_participating_root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            "may_cite =",
+            "non_participating = [{ owner = \"PROJECTA\", reason = \"Unchanged upstream\" }]\nmay_cite =",
+        );
+    fs::write(owners_path, owners).expect("legacy non-participating row");
+    assert!(
+        configuration(non_participating_root.path())
+            .snapshot()
+            .is_some()
+    );
+    let legacy_root = imported_fixture(&exported_fixture());
+    let policies_path = legacy_root.path().join(".linter/policies.toml");
+    let policies = fs::read_to_string(&policies_path)
+        .expect("policy declaration")
+        .replace(
+            "policies = [",
+            "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" },",
+        );
+    fs::write(&policies_path, policies).expect("imported owner policy activation");
+    let lists_path = legacy_root.path().join(".linter/lists.toml");
+    let lists = fs::read_to_string(&lists_path).expect("allowance lists");
+    fs::write(
+        lists_path,
+        format!("{lists}\n[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n"),
+    )
+    .expect("imported owner allowance list");
+    assert!(configuration(legacy_root.path()).snapshot().is_some());
+    let owners_path = legacy_root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            "\"DEMO\", \"PROJECTA\"]",
+            "\"DEMO\", \"PROJECTA\", \"ALIAS\"]",
+        )
+        .replace(
+            legacy,
+            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"ALIAS\" }",
+        );
+    fs::write(owners_path, owners).expect("alias declaration");
+    let policies = fs::read_to_string(&policies_path)
+        .expect("policy declaration")
+        .replace("owner = \"PROJECTA\"", "owner = \"ALIAS\"");
+    fs::write(&policies_path, policies).expect("alias policy activation");
+    let refusal = configuration(legacy_root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusal.contains(
+            "effective owner ALIAS: effective owner claims a local policy activation row"
+        ),
+        "{refusal}"
+    );
+    for (name, from, to, expected) in [
+        (
+            "root role",
+            "root_owner = \"ROOT\"",
+            "root_owner = \"PROJECTA\"",
+            "root_owner role",
+        ),
+        (
+            "partition alias",
+            legacy,
+            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"DEMO\" }",
+            "source owner PROJECTA, effective owner DEMO claims a local partition row",
+        ),
+        (
+            "duplicate import",
+            legacy,
+            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }, { registry = \".linter/imports/project-a.toml\"",
+            "collides with source owner PROJECTA in registry",
+        ),
+        (
+            "mixed legacy",
+            legacy,
+            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\", prefix = \"ALT\"",
+            "legacy owner assertion cannot mix",
+        ),
+        (
+            "invalid import prefix",
+            legacy,
+            "registry = \".linter/imports/project-a.toml\", prefix = \"BAD--PREFIX\"",
+            "invalid import prefix: BAD--PREFIX",
+        ),
+        (
+            "invalid export prefix",
+            "root_owner =",
+            "export_prefix = \"BAD--PREFIX\"\nroot_owner =",
+            "invalid export prefix: BAD--PREFIX",
+        ),
+    ] {
+        let root = imported_fixture(&exported_fixture());
+        let path = root.path().join(".linter/owners.toml");
+        let owners = fs::read_to_string(&path).expect("owner declaration");
+        assert!(owners.contains(from), "{name}: fixture changed");
+        fs::write(&path, owners.replace(from, to)).expect("changed owner declaration");
+        let refusal = configuration(root.path())
+            .refusals()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(refusal.contains(expected), "{name}: {refusal}");
+        assert!(
+            ExecutionPlan::compile(root.path(), configuration(root.path())).is_err(),
+            "{name}"
+        );
+    }
+    let root = imported_fixture(&exported_fixture());
+    write(
+        root.path(),
+        ".linter/imports/project-a.toml",
+        &prefixed_export_fixture().1.render(),
+    );
+    let refusal = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusal.contains("legacy owner assertion requires a version-one registry"),
+        "{refusal}"
+    );
+    let root = imported_fixture(&exported_fixture());
+    let path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&path).expect("owner declaration")
+        .replace("\"DEMO\", \"PROJECTA\"]", "\"DEMO\", \"PROJECTA\", \"DOCS\"]")
+        .replace(legacy, "registry = \".linter/imports/project-a.toml\", renames = { CONCEPT = \"DOCS\", DESIGN = \"DOCS\" }");
+    fs::write(path, owners).expect("colliding owner declaration");
+    write(
+        root.path(),
+        ".linter/imports/project-a.toml",
+        &prefixed_export_fixture().1.render(),
+    );
+    let refusal = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusal.contains("effective owner collides with another source owner in registry"),
+        "{refusal}"
+    );
+    let root = imported_fixture(&exported_fixture());
+    let path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&path).expect("owner declaration")
+        .replace("\"DEMO\", \"PROJECTA\"]", "\"DEMO\", \"PROJECTA\", \"LOCAL\"]")
+        .replace(legacy, "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"LOCAL\" }")
+        .replace("may_cite =", "non_participating = [{ owner = \"LOCAL\", reason = \"External fixture\" }]\nmay_cite =");
+    fs::write(path, owners).expect("local role declaration");
+    let refusal = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(refusal.contains("source owner PROJECTA, effective owner LOCAL: effective owner claims a local non_participating row"), "{refusal}");
 }
 
 /// A code-formatted title exports its words and the published row is accepted
@@ -1992,7 +2430,7 @@ fn unknown_registry_namespace_and_major_are_refused() {
     )));
 
     document.namespace = "class.linter.labels".to_owned();
-    document.version[0] = 2;
+    document.version[0] = 3;
     write(
         root.path(),
         ".linter/imports/project-a.toml",
@@ -2059,11 +2497,11 @@ fn an_imported_owner_with_a_partition_is_refused() {
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
-    assert!(
-        refusals
-            .iter()
-            .any(|line| line.contains("imported owner PROJECTA cannot take a partition"))
-    );
+    assert!(refusals.iter().any(|line| {
+        line.contains(
+            "source owner PROJECTA, effective owner PROJECTA claims a local partition row",
+        )
+    }));
 }
 use sha2::{Digest, Sha256};
 

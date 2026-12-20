@@ -116,12 +116,13 @@ use superloop_lint::observation::{FailureClass, Output, Publication, WorkCounter
 use superloop_lint::output_policy as policy;
 use superloop_lint::{
     AssemblyWritePlan, BurnWritePlan, Configuration, Control, ControlWritePlan, DEFAULT_HUBS,
-    DEFAULT_UNCITED, ExecutionPlan, ExportReport, FixWritePlan, Label, MaintenanceMode, PlanError,
-    ProjectionWritePlan, SnapshotMode, WriteGuardPlan, assemble_with_write_plan,
-    burn_with_write_plan, check_reader_readiness, check_with_plan, configuration_with_mode,
-    coverage_with_plan, export_with_plan, fix_todo_with_write_plan, fix_with_write_plan,
-    format_paths, is_tree_dirty, maintain_generated_with_plan, project_with_write_plan,
-    report_with_plan, shape_with_plan, verify_write_guard, write_export,
+    DEFAULT_UNCITED, ExecutionPlan, ExportReport, ExportReportV2, FixWritePlan, Label,
+    MaintenanceMode, PlanError, ProjectionWritePlan, SnapshotMode, VersionedRegistryDocument,
+    WriteGuardPlan, assemble_with_write_plan, burn_with_write_plan, check_reader_readiness,
+    check_with_plan, configuration_with_mode, coverage_with_plan, export_versioned_with_plan,
+    fix_todo_with_write_plan, fix_with_write_plan, format_paths, is_tree_dirty,
+    maintain_generated_with_plan, project_with_write_plan, report_with_plan, shape_with_plan,
+    verify_write_guard, write_versioned_export,
 };
 use superloop_machine_output as output;
 
@@ -198,15 +199,15 @@ enum Command {
         #[command(flatten)]
         output: checker_output::CheckOutputArgs,
     },
-    /// Publish one local owner's labels and the corpus's kind relation as TOML.
+    /// Publish local owners' labels and the corpus's kind relation as TOML.
     Export {
         /// Repository root whose labels are exported.
         #[arg(long, default_value = ".")]
         root: PathBuf,
 
-        /// The locally minted owner prefix.
+        /// Select one locally minted owner; omission publishes every local owner.
         #[arg(long)]
-        owner: String,
+        owner: Option<String>,
 
         /// Destination of the registry TOML document.
         #[arg(long)]
@@ -740,7 +741,7 @@ fn run_corpus_command(args: Args, command_started: Instant) -> ExitCode {
         Command::CitationSites { output, .. } => run_citation_sites(&plan, &output),
         Command::Export {
             owner, out, output, ..
-        } => run_export(&plan, &owner, &out, &output),
+        } => run_export(&plan, owner.as_deref(), &out, &output),
         Command::Check { output, .. } => {
             run_check(&plan, &output, args.base.debug, command_started)
         }

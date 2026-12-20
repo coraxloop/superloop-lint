@@ -173,8 +173,14 @@ file = "import.md"
 "#,
     )
     .expect("imported registry");
-    let imported_adoption =
-        adoption.with_imported(&BTreeMap::from([("EXAMPLE".to_owned(), imported)]));
+    let imported_adoption = adoption.with_imported(&BTreeMap::from([(
+        "EXAMPLE".to_owned(),
+        crate::snapshot::NormalizedImport {
+            source_owner: imported.source.owner,
+            registry: "import.toml".to_owned(),
+            labels: imported.labels,
+        },
+    )]));
     let collision = analyze(&imported_adoption, &sources, &CodeSurface::default());
     assert!(matches!(
         collision.findings(),

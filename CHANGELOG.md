@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.28.0
+
+- `.linter/owners.toml` accepts optional `export_prefix`, plus import rows with optional `prefix` and `renames`; its version remains `[1, 0, 0]`. Every effective imported name must be registered in `owners`. Partition, package and root-role collisions refuse for every import shape; policy activation, `non_participating` and nested-role collisions refuse for new-form aliases. Legacy `{ owner, registry }` imports retain their prior acceptance of those three rows because they can select checks or describe treatment without assigning a local partition.
+- Bare `export` publishes every local owner in one `class.linter.labels` version-two registry. `export --owner` keeps selecting one owner; without a declared prefix it retains version-one bytes and report fields. Prefixed exports report sorted effective `owners`, `export_prefix`, `out` and total `labels`.
+- Owner tokens now admit uppercase-letter-led segments separated by single hyphens in bracketed and `::` citations. Existing owner declarations, version-one registries and legacy import rows continue to work.
+- Library users can decode and render the public version-two registry types; `Prefix::parse` accepts segmented owners. `Snapshot::imports()` is removed in favor of `Snapshot::normalized_imports()`, and `Adoption::with_imported` now takes the re-exported `NormalizedImport` type.
+- Invalid legacy import rows now name the registry for an unknown owner; duplicate rows identify the conflicting import. Import refusals also identify the source owner and conflicting local role or registry.
+
 ## 0.27.1
 
 - Family-keyed allowance pairs are unavailable to maintenance with an explanation, so append cannot write rows into a family table that cannot decode them. Empty family tables remain valid and grant no permission.

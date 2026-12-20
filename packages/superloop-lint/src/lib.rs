@@ -211,8 +211,10 @@ pub use engine::{
 };
 pub use export::citation_targets;
 pub use export::{
-    CitationSites, ExportReport, KindRelation, LabelRow, RegistryDocument, ResolvedCitationSite,
-    citation_sites_with_plan, export_with_plan, write_export,
+    CitationSites, ExportReport, ExportReportV2, KindRelation, LabelRow, LabelRowV2,
+    RegistryDocument, RegistryDocumentV2, RegistrySourceV2, ResolvedCitationSite,
+    VersionedRegistryDocument, citation_sites_with_plan, export_versioned_with_plan,
+    export_with_plan, write_export, write_versioned_export,
 };
 pub use export::{UNPUBLISHED_PATH, UnpublishedLabel, UnpublishedLabels};
 pub use finding::{Finding, Location, MissingLabelReason, Severity, UnwarrantedPinReason};
@@ -291,9 +293,9 @@ pub use shape::{
 };
 pub use snapshot::{
     Allowance, Configuration, DIRECTORY, ENVIRONMENTS_FILE, EnvironmentRow, FILES, LISTS_FILE,
-    OWNERS_FILE, OwnerRow, POLICIES_FILE, PUBLIC_PACK_BURN_NAMESPACE, Pair, PathCount,
-    ReachRow as DeclaredReachRow, Refusal, Rows, SHAPE_FILE, Snapshot, SnapshotMode, configuration,
-    configuration_with_mode,
+    NormalizedImport, OWNERS_FILE, OwnerRow, POLICIES_FILE, PUBLIC_PACK_BURN_NAMESPACE, Pair,
+    PathCount, ReachRow as DeclaredReachRow, Refusal, Rows, SHAPE_FILE, Snapshot, SnapshotMode,
+    configuration, configuration_with_mode,
 };
 pub use spdx::{
     COPYRIGHT_FIELD, HALVES, Half, HalfSection, IDENTIFIER_FIELD, LISTS, ListKind, Parameters,

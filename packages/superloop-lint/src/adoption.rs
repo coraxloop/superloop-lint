@@ -228,7 +228,7 @@ impl Adoption {
     #[must_use]
     pub fn with_imported(
         mut self,
-        documents: &BTreeMap<String, crate::export::RegistryDocument>,
+        documents: &BTreeMap<String, crate::snapshot::NormalizedImport>,
     ) -> Self {
         for (prefix, document) in documents {
             let Some(prefix) = Prefix::parse(prefix) else {

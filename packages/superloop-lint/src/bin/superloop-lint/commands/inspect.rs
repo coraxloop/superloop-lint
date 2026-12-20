@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Torrust project contributors
 
 use crate::{
-    COMMAND, ExecutionPlan, ExitCode, ExportReport, Label, checker_output, coverage_with_plan,
-    export_with_plan, finalizer_error_exit, finish_judgment, output, policy, report_with_plan,
-    shape_with_plan, write_export,
+    COMMAND, ExecutionPlan, ExitCode, ExportReport, ExportReportV2, Label,
+    VersionedRegistryDocument, checker_output, coverage_with_plan, export_versioned_with_plan,
+    finalizer_error_exit, finish_judgment, output, policy, report_with_plan, shape_with_plan,
+    write_versioned_export,
 };
 use superloop_lint::observation::{FailureClass, refuse};
 
@@ -63,19 +64,21 @@ pub fn run_citation_sites(
     output::ExitClass::Success.exit_code()
 }
 
-/// Write one local owner's portable registry and report its size.
+/// Write the selected local owners' portable registry and report its size.
 pub fn run_export(
     plan: &ExecutionPlan,
-    owner: &str,
+    owner: Option<&str>,
     out: &std::path::Path,
     output: &checker_output::CheckOutputArgs,
 ) -> ExitCode {
-    let document = match export_with_plan(plan, owner) {
+    let document = match export_versioned_with_plan(plan, owner) {
         Ok(document) => document,
         Err(refusal) => {
-            let class = if !plan.snapshot().owners().iter().any(|name| name == owner)
-                || plan.snapshot().imports().contains_key(owner)
-            {
+            let class = if owner.is_none() && plan.snapshot().export_prefix().is_none()
+                || owner.is_some_and(|name| {
+                    !plan.snapshot().owners().iter().any(|known| known == name)
+                        || plan.snapshot().normalized_imports().contains_key(name)
+                }) {
                 FailureClass::Usage
             } else {
                 FailureClass::Verification
@@ -93,7 +96,7 @@ pub fn run_export(
     let span = superloop_lint::observation_span!("export.write");
     let write = {
         let _stage = span.enter();
-        let result = write_export(&document, out);
+        let result = write_versioned_export(&document, out);
         if result.is_err() {
             refuse(&span, FailureClass::Mutation);
         }
@@ -104,14 +107,35 @@ pub fn run_export(
         tracing::error!(target: "superloop_lint", refusal, "label export refused");
         return output::ExitClass::Failure.exit_code();
     }
-    let report = ExportReport {
-        owner: owner.to_owned(),
-        out: out.to_string_lossy().into_owned(),
-        labels: document.labels.len(),
-    };
     let publication = superloop_lint::observation_span!("publication.result");
     let _guard = publication.clone().entered();
-    if let Err(error) = checker_output::finish_check_command(COMMAND, output, &report) {
+    let result = match &document {
+        VersionedRegistryDocument::V1(document) => checker_output::finish_check_command(
+            COMMAND,
+            output,
+            &ExportReport {
+                owner: owner.unwrap_or_default().to_owned(),
+                out: out.to_string_lossy().into_owned(),
+                labels: document.labels.len(),
+            },
+        ),
+        VersionedRegistryDocument::V2(document) => checker_output::finish_check_command(
+            COMMAND,
+            output,
+            &ExportReportV2 {
+                owners: document
+                    .source
+                    .owners
+                    .iter()
+                    .map(|name| format!("{}-{name}", document.source.export_prefix))
+                    .collect(),
+                export_prefix: document.source.export_prefix.clone(),
+                out: out.to_string_lossy().into_owned(),
+                labels: document.labels.len(),
+            },
+        ),
+    };
+    if let Err(error) = result {
         let class = finalizer_class(&error);
         superloop_lint::observation::refuse(&publication, class);
         policy::mark_refusal(class);

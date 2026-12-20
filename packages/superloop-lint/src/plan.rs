@@ -145,7 +145,7 @@ impl ExecutionPlan {
         refuse_structural_root_rows(root, &snapshot, &workspace, labels.adoption())?;
         let names = snapshot.declared_owner_names();
         let imported_packages: Vec<_> = snapshot
-            .imports()
+            .normalized_imports()
             .keys()
             .filter_map(|name| {
                 let names = names.as_ref()?;
@@ -1260,7 +1260,7 @@ impl LabelPlan {
             snapshot.root_owner(),
         )
         .with_declared_owners(snapshot.owners(), Some(snapshot.root_owner()))
-        .with_imported(snapshot.imports())
+        .with_imported(snapshot.normalized_imports())
         .with_unpublished(snapshot.unpublished());
 
         let mut path_owners: BTreeMap<_, _> = topology

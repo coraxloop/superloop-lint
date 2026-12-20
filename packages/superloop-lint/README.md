@@ -154,6 +154,22 @@ Source comments use corresponding acute-delimited forms with the same reading at
 
 The cross-owner form is the bracketed prefix ``[OWNER-kind:area:slug]`` inside the citation's parentheses and single delimiters. A prefix comes from the owner's declaration, and the cited label must stand in that owner's registry; a retired label in an imported registry therefore fails as an unresolved citation.
 
+## Publishing and importing owners
+
+The adopted label calculus (`[ORCHESTRATION-lang:labels:label-language]`) permits owner tokens such as `POINT-DESIGN`: each segment begins with an ASCII uppercase letter and continues with uppercase letters or digits. In a bracketed citation, the owner ends at the first hyphen not followed by an uppercase letter (`[ORCHESTRATION-gram:labels:well-formed]`). The `::` data-citation form uses the same complete owner token.
+
+A producer can add `export_prefix = "POINT"` to `.linter/owners.toml` without changing the owners declaration's version `[1, 0, 0]`. Bare `export --out point.toml` then writes one version-two `class.linter.labels` registry for every local owner, including owners with no eligible labels. `export --owner DESIGN --out design.toml` writes a singleton version-two registry. The source lists the prefix, commit and sorted local owners; each label row names its local owner. Published names join the prefix and local name, such as `POINT-DESIGN`. Without `export_prefix`, the selected-owner command keeps its version-one bytes and report, while bare export refuses with status 1 and a usage observation. Unknown and imported selections also refuse with status 1.
+
+For example, a consumer can import both `CONCEPT` and `DESIGN`, override the prefix, and give `CONCEPT` a shorter final name:
+
+```toml
+owners = ["APP", "DOCS", "OTHER-DESIGN"]
+imports = [{ registry = ".linter/imports/point.toml", prefix = "OTHER", renames = { CONCEPT = "DOCS" } }]
+may_cite = [{ owner = "APP", target = "DOCS" }, { owner = "APP", target = "OTHER-DESIGN" }]
+```
+
+The import brings in the whole source roster. `DOCS` is a complete rename; `OTHER-DESIGN` comes from the override and local name. Both effective names must be registered in `owners`. Unknown rename keys, missing registrations, collisions, malformed names and local partition, package or root-role claims refuse before a plan is returned. New-form aliases also refuse policy activation, `non_participating` and nested rows. Legacy `{ owner = "SUPERLOOPLINT", registry = "..." }` rows and version-one registries retain their prior acceptance of those three rows: they can select checks or describe imported-owner treatment without assigning a local partition. The producer's `may_cite` edges are not imported. Consumers grant direct reach separately for each effective owner. A new row importing version one retains that complete source owner unless it applies an override or rename.
+
 ## Head policy and document titles · `sec:indexlinter:head-policy`
 
 `labels.mints-well-formed` reads label syntax; `labels.heads-conform` separately validates the heads in the activating owner's share. The head policy requires the same owner's `labels.mints-kind-conform`, which requires `labels.mints-well-formed`. An owner activating only mint well-formedness receives no head check.

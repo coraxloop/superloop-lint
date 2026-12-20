@@ -180,7 +180,12 @@ pub fn read_span(interior: &str, parenthesized: bool) -> Reading {
 /// Split a bracketed prefix-label interior, when it is exactly that.
 fn import_interior(interior: &str) -> Option<(Prefix, Label)> {
     let inner = interior.strip_prefix('[')?.strip_suffix(']')?;
-    let (prefix_text, label_text) = inner.split_once('-')?;
+    let boundary = inner
+        .as_bytes()
+        .windows(2)
+        .position(|pair| pair[0] == b'-' && !pair[1].is_ascii_uppercase())?;
+    let (prefix_text, remainder) = inner.split_at(boundary);
+    let label_text = remainder.strip_prefix('-')?;
 
     Some((Prefix::parse(prefix_text)?, Label::parse(label_text)?))
 }
@@ -362,6 +367,15 @@ mod tests {
     #[test]
     fn reads_parenthesized_bracketed_spans_as_imported_citations() {
         assert_eq!(
+            read_span("[POINT-DESIGN-9:area:name]", true),
+            Reading::Occurrence {
+                form: Form::ImportedCitation {
+                    prefix: Prefix::parse("POINT-DESIGN").expect("well-formed"),
+                },
+                label: label("9:area:name"),
+            }
+        );
+        assert_eq!(
             read_span("[SPEC-def:parser:tokenizer]", true),
             Reading::Occurrence {
                 form: Form::ImportedCitation {
@@ -391,6 +405,13 @@ mod tests {
     /// ´test:unit:fails-import-shaped-spans-without-parentheses´
     #[test]
     fn fails_import_shaped_spans_without_parentheses() {
+        assert_eq!(
+            read_span("[POINT-DESIGN-9:area:name]", false),
+            Reading::NonParenthesizedImport {
+                prefix: Prefix::parse("POINT-DESIGN").expect("well-formed"),
+                label: label("9:area:name"),
+            }
+        );
         assert_eq!(
             read_span("[SPEC-def:parser:tokenizer]", false),
             Reading::NonParenthesizedImport {
@@ -484,7 +505,7 @@ mod tests {
     /// ´test:unit:forms-do-not-nest-or-admit-other-bracketing´
     #[test]
     fn forms_do_not_nest_or_admit_other_bracketing() {
-        let interior = "ROOT-sec:fixture:target";
+        let interior = "POINT-DESIGN-9:fixture:target";
         assert_eq!(
             read_span(interior, true),
             Reading::NearMiss {
@@ -492,7 +513,7 @@ mod tests {
             }
         );
         let repair = format!("[{interior}]");
-        assert_eq!(repair, "[ROOT-sec:fixture:target]");
+        assert_eq!(repair, "[POINT-DESIGN-9:fixture:target]");
         assert!(matches!(
             read_span(&repair, true),
             Reading::Occurrence {
@@ -506,6 +527,8 @@ mod tests {
             "[SPEC-sec:labels:syntax",
             "SPEC-sec:labels:syntax]",
             "SPEC-sec:labels:syntax",
+            "[POINT--DESIGN-rule:area:name]",
+            "[POINT-9DESIGN-rule:area:name]",
         ] {
             assert!(
                 matches!(
