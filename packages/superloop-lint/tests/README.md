@@ -4,6 +4,7 @@
 
 |Test|Area|Claim|
 |----|----|-----|
+|(`test:integration:refused-patterns-end-to-end`)|refused|Check reports a selected word, append records one counted allowance, and check then passes with the finding tolerated.|
 |(`test:integration:runtime-fixture-executes-after-publication`)|identity|A published reader fixture executes through the production command.|
 |(`test:integration:python-runtime-is-evidence-beside-stable-build-identity`)|identity|Build reports retain the reader process's runtime and change only that member when the same reader protocol reports another implementation version.|
 |(`test:integration:mixed-python-readers-refuse-before-publication`)|identity|An invocation observing different Python readers refuses rather than publishing a verdict that attributes both readings to one interpreter.|

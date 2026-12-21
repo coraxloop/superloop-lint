@@ -138,6 +138,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`configuration_table`] | declaration | Refused selections decode equivalently and reject invalid declared forms. |
 //! | [`decodes_only_closed_toml_citation_segments`] | declaration | A TOML citation path uses only tagged key, index and each segments and begins with a key. |
 //! | [`decodes_data_citation_deployment`] | declaration | A named TOML citation set entry is deployed by an owner's literal-file include row. |
 //! | [`decodes_the_ratified_owner_name_document`] | declaration | The owner-name document the owner ratified entry by entry decodes whole: two sets of one named entry each, a naked owner table carrying the manifest the owner's names are read from, and one singular reference per set resolving to its entry. Both shapes stand for one owner at once, which is what the naked table exists to allow. |
@@ -673,6 +674,8 @@ pub enum Scalar {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SetKind {
+    /// Refused lexical classes and expressions for one owner.
+    Refused,
     /// A path through decoded TOML values that selects citation strings.
     TomlCitation,
     /// A mark and the inclusive numeric bound its sequence issued.
@@ -779,6 +782,8 @@ impl PrefixNumberEntry {
 /// string, or a table of values kept by form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetEntry {
+    /// One refused-pattern policy configuration.
+    Refused(RefusedEntry),
     /// A path through TOML values, decoded by the data-citation programme.
     TomlCitation(Vec<TomlSegment>),
     /// A mark and the inclusive bound its sequence issued.
@@ -789,6 +794,98 @@ pub enum SetEntry {
     Text(String),
     /// A parameterized entry of an unadopted type, kept by form.
     Fields(BTreeMap<String, Scalar>),
+}
+
+/// Selected lexical forms for one owner's refused-pattern policy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedEntry {
+    /// Structural recognizers selected by name.
+    pub classes: BTreeSet<String>,
+    /// Single relative path components that open a path.
+    pub path_roots: BTreeSet<String>,
+    /// Filename suffixes, without the dot.
+    pub file_suffixes: BTreeSet<String>,
+    /// Case-sensitive whole words and phrases.
+    pub words: BTreeSet<String>,
+    /// Named ABNF expressions for whole identifier components.
+    pub patterns: BTreeMap<String, AbnfPattern>,
+}
+
+#[cfg(test)]
+mod refused_fixture {
+    use super::{Declaration, DeclarationDefect, Selection, SetEntry};
+
+    /// Refused selections decode equivalently and reject invalid declared forms.
+    ///
+    /// ´test:unit:configuration-table´
+    #[test]
+    fn configuration_table() {
+        let body = r#"
+namespace = "class.linter.policy.labels.refused-patterns"
+version = [1, 0, 0]
+[set.refused.abstract]
+classes = ["date", "path"]
+path_roots = ["src"]
+file_suffixes = ["rs"]
+words = ["cargo", "release branch"]
+patterns = [{ name = "compiler-code", pattern = '%s"E0" 3DIGIT' }]
+[owners.DEMO.refused]
+use = "abstract"
+"#;
+        let parsed = Declaration::decode(body).expect("valid refused declaration");
+        assert!(matches!(
+            parsed.set("refused").and_then(|set| set.entry("abstract")),
+            Some(SetEntry::Refused(_))
+        ));
+        assert!(
+            matches!(parsed.owner("DEMO").and_then(|owner| owner.selection("refused")), Some(Selection::Entry(name)) if name == "abstract")
+        );
+        let inline = r#"
+namespace = "class.linter.policy.labels.refused-patterns"
+version = [1, 0, 0]
+[set.refused]
+abstract = { classes = ["date", "path"], path_roots = ["src"], file_suffixes = ["rs"], words = ["cargo", "release branch"], patterns = [{ name = "compiler-code", pattern = '%s"E0" 3DIGIT' }] }
+[owners.DEMO.refused]
+use = "abstract"
+"#;
+        let inline = Declaration::decode(inline).expect("inline refused declaration");
+        assert_eq!(parsed.set("refused"), inline.set("refused"));
+        for invalid in [
+            body.replace("\"date\"", "\"unknown\""),
+            body.replace("\"src\"", "\"../src\""),
+            body.replace("\"rs\"", "\".rs\""),
+            body.replace("%s\"E0\" 3DIGIT", "unknown-rule"),
+            body.replace("compiler-code", "bad name"),
+            body.replace("\"cargo\", \"release branch\"", "\"cargo\", \"cargo\""),
+            body.replace(
+                "\"release branch\"",
+                "\"release  branch\", \"release branch\"",
+            ),
+            body.replace("\"cargo\", \"release branch\"", "\"\", \"release branch\""),
+        ] {
+            assert!(Declaration::decode(&invalid).is_err(), "{invalid}");
+        }
+        let surplus = body.replace(
+            "name = \"compiler-code\", pattern = '%s\"E0\" 3DIGIT'",
+            "name = \"compiler-code\", pattern = '%s\"E0\" 3DIGIT', note = \"extra\"",
+        );
+        assert!(
+            Declaration::decode(&surplus)
+                .expect_err("surplus field")
+                .iter()
+                .any(|defect| matches!(defect, DeclarationDefect::UnknownKey { .. }))
+        );
+        let duplicate = body.replace(
+            "patterns = [{ name = \"compiler-code\", pattern = '%s\"E0\" 3DIGIT' }]",
+            "patterns = [{ name = \"compiler-code\", pattern = '%s\"E0\" 3DIGIT' }, { name = \"compiler-code\", pattern = '%s\"E0\" 3DIGIT' }]",
+        );
+        assert!(
+            Declaration::decode(&duplicate)
+                .expect_err("duplicate pattern")
+                .iter()
+                .any(|defect| matches!(defect, DeclarationDefect::DuplicateName { .. }))
+        );
+    }
 }
 
 /// One step through a decoded TOML value.
@@ -1276,6 +1373,7 @@ fn set_entry(
     }
 
     match kind {
+        SetKind::Refused => refused_entry(relation, value, defects),
         SetKind::TomlCitation => toml_citation(relation, value, defects),
         SetKind::NumberedMarks => numbered_mark(relation, value, defects),
         SetKind::PrefixNumbers => prefix_number(relation, value, defects),
@@ -1294,6 +1392,172 @@ fn set_entry(
             }
         },
     }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one entry validates all five declared relations"
+)]
+fn refused_entry(
+    relation: &str,
+    value: &toml::Value,
+    defects: &mut Vec<DeclarationDefect>,
+) -> Option<SetEntry> {
+    let Some(table) = value.as_table() else {
+        defects.push(DeclarationDefect::MalformedValue {
+            relation: relation.to_owned(),
+            expected: "a table of refused classes, paths, words and patterns".to_owned(),
+        });
+        return None;
+    };
+    for key in table.keys() {
+        if ![
+            "classes",
+            "path_roots",
+            "file_suffixes",
+            "words",
+            "patterns",
+        ]
+        .contains(&key.as_str())
+        {
+            defects.push(DeclarationDefect::UnknownKey {
+                key: format!("{relation}.{key}"),
+            });
+        }
+    }
+    let strings = |key: &str, defects: &mut Vec<DeclarationDefect>| -> BTreeSet<String> {
+        let Some(values) = table.get(key).and_then(toml::Value::as_array) else {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: format!("{relation}.{key}"),
+                expected: "an explicit array of unique nonempty strings".to_owned(),
+            });
+            return BTreeSet::new();
+        };
+        let mut result = BTreeSet::new();
+        for value in values {
+            let Some(text) = value.as_str() else {
+                defects.push(DeclarationDefect::MalformedValue {
+                    relation: format!("{relation}.{key}"),
+                    expected: "a nonempty string".to_owned(),
+                });
+                continue;
+            };
+            if text.trim().is_empty() || !result.insert(text.to_owned()) {
+                defects.push(DeclarationDefect::MalformedValue {
+                    relation: format!("{relation}.{key}"),
+                    expected: "unique nonempty strings".to_owned(),
+                });
+            }
+        }
+        result
+    };
+    let classes = strings("classes", defects);
+    let path_roots = strings("path_roots", defects);
+    let file_suffixes = strings("file_suffixes", defects);
+    let mut words = BTreeSet::new();
+    for word in strings("words", defects) {
+        let logical = word.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !words.insert(logical) {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: format!("{relation}.words"),
+                expected: "unique phrases after logical whitespace normalization".to_owned(),
+            });
+        }
+    }
+    for class in &classes {
+        if !["date", "commit-id", "path", "relative-link"].contains(&class.as_str()) {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: format!("{relation}.classes"),
+                expected: format!("known structural class, found {class}"),
+            });
+        }
+    }
+    for root in &path_roots {
+        if root == "."
+            || root == ".."
+            || root.contains(['/', '\\'])
+            || root.chars().any(char::is_whitespace)
+        {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: format!("{relation}.path_roots"),
+                expected: format!("single relative component, found {root}"),
+            });
+        }
+    }
+    for suffix in &file_suffixes {
+        if suffix.contains(['.', '/', '\\']) || suffix.chars().any(char::is_whitespace) {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: format!("{relation}.file_suffixes"),
+                expected: format!("suffix without dot or separator, found {suffix}"),
+            });
+        }
+    }
+    let mut patterns = BTreeMap::new();
+    let Some(rows) = table.get("patterns").and_then(toml::Value::as_array) else {
+        defects.push(DeclarationDefect::MalformedValue {
+            relation: format!("{relation}.patterns"),
+            expected: "an explicit array of named ABNF patterns".to_owned(),
+        });
+        return None;
+    };
+    for row in rows {
+        let Some(fields) = row.as_table() else {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: format!("{relation}.patterns"),
+                expected: "a table with name and pattern".to_owned(),
+            });
+            continue;
+        };
+        let (Some(name), Some(source)) = (
+            fields.get("name").and_then(toml::Value::as_str),
+            fields.get("pattern").and_then(toml::Value::as_str),
+        ) else {
+            defects.push(DeclarationDefect::MalformedValue {
+                relation: format!("{relation}.patterns"),
+                expected: "name and pattern strings".to_owned(),
+            });
+            continue;
+        };
+        for key in fields
+            .keys()
+            .filter(|key| !["name", "pattern"].contains(&key.as_str()))
+        {
+            defects.push(DeclarationDefect::UnknownKey {
+                key: format!("{relation}.patterns.{name}.{key}"),
+            });
+        }
+        if !is_declared_name(name) {
+            defects.push(DeclarationDefect::MalformedName {
+                relation: format!("{relation}.patterns"),
+                name: name.to_owned(),
+            });
+            continue;
+        }
+        if patterns.contains_key(name) {
+            defects.push(DeclarationDefect::DuplicateName {
+                relation: format!("{relation}.patterns"),
+                name: name.to_owned(),
+            });
+            continue;
+        }
+        match AbnfPattern::parse(source) {
+            Ok(pattern) => {
+                patterns.insert(name.to_owned(), pattern);
+            }
+            Err(defect) => defects.push(DeclarationDefect::MalformedPattern {
+                relation: format!("{relation}.patterns"),
+                name: name.to_owned(),
+                defect,
+            }),
+        }
+    }
+    Some(SetEntry::Refused(RefusedEntry {
+        classes,
+        path_roots,
+        file_suffixes,
+        words,
+        patterns,
+    }))
 }
 
 /// Decode the segment array as one closed, tagged path rather than generic fields.

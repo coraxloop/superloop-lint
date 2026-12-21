@@ -425,7 +425,13 @@ const fn evaluation_failure(finding: &Finding) -> bool {
         | Finding::DataCitationAbsentFile { .. }
         | Finding::DataCitationIgnoredFile { .. }
         | Finding::DataCitationOwnerMismatch { .. } => true,
-        Finding::DataCitationBadValue { .. }
+        Finding::RefusedDate { .. }
+        | Finding::RefusedCommitId { .. }
+        | Finding::RefusedPath { .. }
+        | Finding::RefusedRelativeLink { .. }
+        | Finding::RefusedWord { .. }
+        | Finding::RefusedPattern { .. }
+        | Finding::DataCitationBadValue { .. }
         | Finding::DataCitationMissingKey { .. }
         | Finding::PublicSet { .. }
         | Finding::UnreachedImport { .. }

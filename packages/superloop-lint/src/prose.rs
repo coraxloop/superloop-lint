@@ -382,10 +382,7 @@ impl<'a> Scanner<'a> {
 
     /// Whether the characters immediately flanking a span are parentheses.
     fn is_parenthesized(&self, start: usize, end: usize) -> bool {
-        let before = self.source[..start].chars().next_back();
-        let after = self.source[end..].chars().next();
-
-        before == Some('(') && after == Some(')')
+        is_parenthesized(self.source, start, end)
     }
 
     /// Record an unpaired backtick against the innermost open block, and grow
@@ -493,6 +490,11 @@ impl<'a> Scanner<'a> {
 
         scan
     }
+}
+
+/// Whether source bytes immediately flanking a span are parentheses.
+pub fn is_parenthesized(source: &str, start: usize, end: usize) -> bool {
+    source[..start].ends_with('(') && source[end..].starts_with(')')
 }
 
 fn finding_offset(finding: &Finding) -> usize {

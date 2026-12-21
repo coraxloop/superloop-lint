@@ -4,6 +4,7 @@
 
 |Test|Area|Claim|
 |----|----|-----|
+|(`test:crate:refused-configuration-table`)|snapshot|Owner selection uses a named entry and a singleton list; a family-keyed substitute refuses.|
 |(`test:crate:counts-a-retired-identity-wrapped-across-two-comment-lines`)|burn|A retired identity the corpus wrapped across two comment lines is one occurrence, because the commentary is read through the tokenization layer that joins adjacent comment lines into one region. A census reading one comment at a time could not see the corpus's own wrapped spelling, and would have closed its register with that debt still standing.|
 |(`test:crate:counts-a-family-over-prose-and-over-comments`)|burn|A legacy reference family is censused across both surfaces at once — the prose of the documentation tree and the commentary of the sources — and the tally is kept per file, because a debt is owed by a document rather than by the corpus in aggregate.|
 |(`test:crate:counts-nothing-a-string-literal-carries`)|burn|A form a program carries as data is not a reference the program makes: a legacy shape inside a string literal, raw or plain, contributes nothing to the debt.|

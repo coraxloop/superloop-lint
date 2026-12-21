@@ -43,9 +43,8 @@
 //! into the real file — the joined text is this module's fiction and no reader
 //! can be sent to it. So a [`Region`] carries the pieces it was built from and
 //! maps an offset in the joined text back to the source offset it came from.
-//! Pieces are separated by a single space, because a comment's leaders are
-//! resolved away before the pieces meet and two halves of a reference glued into
-//! one word would be read by no rule at all.
+//! Comment-line pieces and Markdown soft breaks take a space after their leaders
+//! are resolved; source-contiguous Markdown text events join without one.
 //!
 //! # Display spans are a fact of the surface, not of a rule
 //!
@@ -62,6 +61,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`keeps_source_contiguous_markdown_text_together`] | token | Source-contiguous Markdown text keeps path tokens and mapped offsets intact. |
 //! | [`joins_adjacent_comment_lines_into_one_region`] | token | A run of adjacent comment lines is one region with its leaders resolved away, so a reference wrapped across the boundary is one run of text. Anything that is not commentary between two comments ends the run, because a reference does not wrap across program text. |
 //! | [`joins_a_region_across_however_many_lines_it_wraps`] | token | Joining is not a two-line rule. A run of adjacent comment lines is one region however long it is, so a reference spread over three lines is as visible as one spread over two. |
 //! | [`maps_a_joined_offset_back_to_its_source`] | token | An offset into a region's joined text maps back to the offset in the source the piece came from, so a rule reading a region still reports where in the file the form stands. |
@@ -76,7 +76,7 @@
 //! | [`hands_a_rule_the_regions_of_the_kind_it_was_catalogued_with`] | token | A rule reaching every carrier asks for regions by the reader its kind is catalogued with, and gets them. A kind classified as carrying no region yields none — which is the classified answer and not the unclassified one — and a prose document yields its running text and its destinations together, ordered by where they stand rather than by which reader found them. |
 //! | [`reads_every_role_as_citation_bearing_but_the_path_valued_one`] | token | Every role a region can stand in is citation-bearing except the one a machine or a schema established, and a structural reader states that role rather than leaving a recognizer to infer it from the text's shape. Display is still not a role: it enters no region at all. |
 
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use regex::Regex;
 
 use crate::comment::{LEADERS, comment_regions};
@@ -179,9 +179,8 @@ impl Role {
 /// A run of referring text read as one region, with offsets back into the source.
 ///
 /// Joining is what makes a reference wrapped across two comment lines one
-/// reference. The pieces are joined by a single space because a comment's
-/// leaders are resolved away before the pieces meet, and without a separator two
-/// halves of a reference would be glued into one word that no rule reads.
+/// reference. Comment-line pieces use a space after leaders are resolved;
+/// contiguous Markdown text events do not, and soft breaks supply one.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Region {
     text: String,
@@ -189,12 +188,51 @@ pub struct Region {
     pieces: Vec<(usize, usize)>,
     /// What the region is, structurally, to a rule that reads roles.
     role: Role,
+    email_autolink: bool,
 }
 
 impl Region {
-    /// Add one piece of source text, separated from the piece before it.
+    /// One already-classified source range, such as a participating code span.
+    pub(crate) fn from_source(offset: usize, text: &str) -> Self {
+        let mut region = Self::default();
+        region.push(offset, text);
+        region
+    }
+
+    /// Collapse logical whitespace while retaining each character's source offset.
+    pub(crate) fn logical_whitespace(&self) -> Self {
+        let mut logical = Self {
+            role: self.role,
+            ..Self::default()
+        };
+        let mut in_space = false;
+        for (at, ch) in self.text.char_indices() {
+            if ch.is_whitespace() {
+                if !in_space {
+                    logical
+                        .pieces
+                        .push((logical.text.len(), self.source_offset(at)));
+                    logical.text.push(' ');
+                }
+                in_space = true;
+            } else {
+                logical
+                    .pieces
+                    .push((logical.text.len(), self.source_offset(at)));
+                logical.text.push(ch);
+                in_space = false;
+            }
+        }
+        logical
+    }
+    /// Add one piece of source text with a separator from its predecessor.
     fn push(&mut self, source: usize, piece: &str) {
-        if !self.text.is_empty() {
+        self.push_joined(source, piece, false);
+    }
+
+    /// Add a Markdown text event, separating only an explicit soft break.
+    fn push_joined(&mut self, source: usize, piece: &str, contiguous: bool) {
+        if !self.text.is_empty() && !contiguous {
             self.text.push(' ');
         }
 
@@ -232,6 +270,12 @@ impl Region {
     #[must_use]
     pub const fn role(&self) -> Role {
         self.role
+    }
+
+    /// Whether a destination came from Markdown's email autolink syntax.
+    #[must_use]
+    pub const fn is_email_autolink(&self) -> bool {
+        self.email_autolink
     }
 
     /// Whether the whole region stands inside one structural source range.
@@ -275,6 +319,7 @@ impl Region {
 pub struct CodeSpan {
     interior: String,
     offset: usize,
+    end_offset: usize,
     interior_offset: usize,
     displayed: bool,
 }
@@ -290,6 +335,18 @@ impl CodeSpan {
     #[must_use]
     pub const fn offset(&self) -> usize {
         self.offset
+    }
+
+    /// Where the closing delimiter ends in the source.
+    #[must_use]
+    pub const fn end_offset(&self) -> usize {
+        self.end_offset
+    }
+
+    /// Where the interior begins in the source.
+    #[must_use]
+    pub const fn interior_offset(&self) -> usize {
+        self.interior_offset
     }
 
     /// Whether the span shows what it holds rather than citing it.
@@ -311,6 +368,7 @@ pub fn markdown_regions(source: &str) -> Vec<Region> {
     let mut regions = Vec::new();
     let mut depth = 0_usize;
     let mut run = Region::default();
+    let mut soft_break = false;
 
     for (event, range) in Parser::new_ext(source, markdown_options()).into_offset_iter() {
         match event {
@@ -318,11 +376,17 @@ pub fn markdown_regions(source: &str) -> Vec<Region> {
                 depth += 1;
             }
             Event::End(TagEnd::CodeBlock) => depth = depth.saturating_sub(1),
-            Event::Text(_) if depth == 0 => run.push(range.start, &source[range]),
+            Event::Text(_) if depth == 0 => {
+                run.push_joined(range.start, &source[range], !soft_break);
+                soft_break = false;
+            }
             // A soft break separates two lines of one sentence, so the run
             // continues; the separator the join adds is the line break itself.
-            Event::SoftBreak => {}
-            _ => flush(&mut run, &mut regions),
+            Event::SoftBreak => soft_break = true,
+            _ => {
+                flush(&mut run, &mut regions);
+                soft_break = false;
+            }
         }
     }
 
@@ -348,6 +412,7 @@ pub fn markdown_code_spans(source: &str) -> Vec<CodeSpan> {
             Event::End(TagEnd::CodeBlock) => depth = depth.saturating_sub(1),
             Event::Code(interior) if depth == 0 => {
                 let offset = range.start;
+                let end_offset = range.end;
                 let raw = &source[range];
                 let opening = opening_backticks(raw);
                 let displayed = opening != 1;
@@ -359,6 +424,7 @@ pub fn markdown_code_spans(source: &str) -> Vec<CodeSpan> {
                 spans.push(CodeSpan {
                     interior: interior.into_string(),
                     offset,
+                    end_offset,
                     interior_offset,
                     displayed,
                 });
@@ -424,7 +490,7 @@ fn is_complete_configuration(value: &str) -> bool {
 /// to carry an unmistakable metacharacter, balance every bracket class and carry
 /// no whitespace that would make it several shell words. Escapes quote the next
 /// character and a trailing escape is incomplete.
-fn is_complete_glob(value: &str) -> bool {
+pub fn is_complete_glob(value: &str) -> bool {
     if value.is_empty() || value.chars().any(char::is_whitespace) {
         return false;
     }
@@ -504,7 +570,7 @@ pub fn markdown_destinations(source: &str) -> Vec<Region> {
     let mut depth = 0_usize;
 
     for (event, range) in Parser::new_ext(source, markdown_options()).into_offset_iter() {
-        let destination = match event {
+        let (destination, email_autolink) = match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_) | CodeBlockKind::Indented)) => {
                 depth += 1;
                 continue;
@@ -513,11 +579,12 @@ pub fn markdown_destinations(source: &str) -> Vec<Region> {
                 depth = depth.saturating_sub(1);
                 continue;
             }
-            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. })
-                if depth == 0 =>
-            {
-                dest_url
-            }
+            Event::Start(Tag::Link {
+                dest_url,
+                link_type,
+                ..
+            }) if depth == 0 => (dest_url, link_type == LinkType::Email),
+            Event::Start(Tag::Image { dest_url, .. }) if depth == 0 => (dest_url, false),
             _ => continue,
         };
 
@@ -532,6 +599,7 @@ pub fn markdown_destinations(source: &str) -> Vec<Region> {
 
         let mut region = Region {
             role: Role::Destination,
+            email_autolink,
             ..Region::default()
         };
 
@@ -960,6 +1028,31 @@ mod tests {
             ["An ", "emphasised", " word."],
             "an emphasis boundary ends it as well"
         );
+    }
+
+    /// Source-contiguous Markdown text keeps path tokens and mapped offsets intact.
+    ///
+    /// ´test:unit:keeps-source-contiguous-markdown-text-together´
+    #[test]
+    fn keeps_source_contiguous_markdown_text_together() {
+        let source = "[src/lib.rs] and src/foo[1].rs and escaped\\_name.md\n";
+        let regions = markdown_regions(source);
+        assert!(
+            regions
+                .iter()
+                .any(|region| region.text().contains("src/lib.rs"))
+        );
+        assert!(
+            regions
+                .iter()
+                .any(|region| region.text().contains("src/foo[1].rs"))
+        );
+        for region in &regions {
+            let text = region.text();
+            for (at, _) in text.match_indices("src/") {
+                assert_eq!(&source[region.source_offset(at)..][..4], "src/");
+            }
+        }
     }
 
     /// Inline code, a double-backtick exhibit and a fenced block enter no

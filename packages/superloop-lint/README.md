@@ -66,6 +66,31 @@ Only selected whole string values are citations; surrounding metadata and other 
 
 A data-citation allowance names the finding kind and the selected label or other tabled subject fields. Renaming a selecting entry can change that subject; review the new finding before generating a replacement allowance.
 
+## Refused patterns
+
+Activate `labels.mints-well-formed` and `labels.refused-patterns` for an owner in `.linter/policies.toml`. Select one entry in `.linter/policy-refused.toml`:
+
+```toml
+namespace = "class.linter.policy.labels.refused-patterns"
+version = [1, 0, 0]
+
+[set.refused.abstract]
+classes = ["date", "commit-id", "path", "relative-link"]
+path_roots = ["src", "docs"]
+file_suffixes = ["rs", "md", "toml"]
+words = ["cargo", "release branch"]
+patterns = [{ name = "compiler-code", pattern = '%s"E0" 3DIGIT' }]
+
+[owners.PROJECTA.refused]
+use = "abstract"
+```
+
+The owner also needs a singleton `[PROJECTA."labels.refused-patterns"]` table with `allowances = []` in `.linter/lists.toml`. A counted row names a finding and its exact matched text, for example `{ finding = "refused_word", text = "cargo", maximum = 1 }`; a `refused_pattern` row also names `pattern`. Review `burn --audit`, then use `burn --append --owner PROJECTA --policy labels.refused-patterns` to record accepted occurrences. `burn --write` lowers or removes stale capacity after complete observation. The policy reads participating Markdown prose, including unlabelled text, table cells, blockquotes, single-backtick text and relative link destinations. It does not judge whether a sentence is abstract enough when no configured expression appears.
+
+The finding codes are `refused_date`, `refused_commit_id`, `refused_path`, `refused_relative_link`, `refused_word` and `refused_pattern`. Fenced and indented code, double-backtick displays, label mints and citations, documentation comments and imported owners are outside this policy; family-keyed allowance lists are unavailable. Dates use title-case English months without a trailing abbreviation period, `YYYY-MM-DD` optionally followed by `T` and `HH:MM[:SS[.fraction]]Z`, or a standalone UTC time of that shape. Commit ids require lowercase hexadecimal with at least one `a`–`f`; bare ids must be 40 characters. A dotted token with at least three identifier-shaped components is conservatively excluded without a slash or explicit relative prefix. Bare wildcard globs such as `*.md` are excluded, while a bracketed filename such as `foo[1].rs` remains a path candidate because brackets can be literal filename characters. Named ABNF patterns match whole letter, digit and underscore components, not punctuation-bearing tokens.
+
+Recognition does not join prose across emphasis, links or code spans. Words inside bare URLs can count, while prose tokens such as `spec.md#framing` and `Cargo.toml's` can be missed. Each occurrence of a reference-style link counts separately. Email autolinks are addresses, so they do not count as relative links.
+
 ## Python test reading · `sec:indexlinter:python-test-reading`
 
 The label graph reads selected Python test files to derive labels and find citations even when their owner activates no test profile. The test profile decides which of those tests are *judged* for inventory conformance; omitting it does not prevent reading. A separate owner partition and `non_participating` also leave the files readable. A global corpus ignore removes a file before partitioning and therefore keeps it out of Python reading, but also removes it from every other check. The corpus may be Git tracked, tracked exclusive or as written; Python selection is applied to its surviving, attributed paths.

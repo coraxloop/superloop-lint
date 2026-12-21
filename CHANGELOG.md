@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0
+
+- Add opt-in `labels.refused-patterns` for selected owner Markdown prose. It recognizes configured structural classes, case-sensitive words and named ABNF patterns, including English month dates at sentence ends; email autolinks and bare wildcard globs are excluded. Typed counted allowances are maintained by `burn`.
+- Preserve source-contiguous Markdown text across parser event splits for every consumer of the shared regions, including path and phrase recognition, legacy and residual checks, and the record-number census; attribute quoted segmented-owner allowance rows to their actual line.
+- Expose email-autolink origin on public `Region::is_email_autolink` so a policy can distinguish an address from a relative destination without changing other destination readers.
+
 ## 0.28.1
 
 - Count Rust parses and Markdown scans in command observations. Declare the check stages reached by `burn --audit`, `burn --append`, and `burn --write`. All observation profile tokens advance because shared counter coverage changed; consumers will see new `counter_scope`, `unmeasured`, and parse counts.

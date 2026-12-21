@@ -7,6 +7,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`refused_configuration_table`] | snapshot | A refused selection needs its singleton list and own declared prerequisite. |
 //! | [`missing_local_partition_passes_only_in_public_pack_mode`] | snapshot | An activated burn family whose declared local value document is absent loads only when public-pack mode supplies a non-empty outside-tree document, preserving absence as an explicit mode rather than a fallback. |
 //! | [`missing_local_partition_refuses_in_normal_mode`] | snapshot | Normal mode refuses the same absent local burn document by its declared repository-relative path, so extracting a pack cannot weaken an estate checkout implicitly. |
 //! | [`pack_only_activation_selects_the_private_census`] | snapshot | An explicitly pack-only policy reads no private values in normal mode and still requires a non-empty outside document when checking a public pack. |
@@ -89,6 +90,259 @@ fn typed_allowance_decoder_refuses_malformed_subjects() {
         refusals(&root)
             .iter()
             .any(|refusal| matches!(refusal, Refusal::DuplicateRow { .. }))
+    );
+    let valid_refused = "[DOCS.\"labels.refused-patterns\"]\nallowances = [{ finding = \"refused_pattern\", text = \"E0123\", pattern = \"compiler-code\", maximum = 1 }]\n";
+    assert!(toml::from_str::<crate::surface::ListDocument>(valid_refused).is_ok());
+    for fields in [
+        "finding = \"refused_pattern\", text = \"E0123\", maximum = 1",
+        "finding = \"refused_pattern\", text = \"E0123\", pattern = \"bad name\", maximum = 1",
+        "finding = \"refused_word\", text = \"cargo\", pattern = \"compiler-code\", maximum = 1",
+    ] {
+        let row = format!("[DOCS.\"labels.refused-patterns\"]\nallowances = [{{ {fields} }}]\n");
+        assert!(
+            toml::from_str::<crate::surface::ListDocument>(&row).is_err(),
+            "{fields}"
+        );
+    }
+}
+
+/// A refused selection needs its singleton list and own declared prerequisite.
+///
+/// ´test:crate:refused-configuration-table´
+#[test]
+fn refused_configuration_table() {
+    let policies = "policies = [{ owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, { owner = \"PROJECTB\", policy = \"labels.refused-patterns\" }]\n";
+    let lists = "[PROJECTB.\"labels.mints-well-formed\"]\nallowances = []\n[PROJECTB.\"labels.refused-patterns\"]\nallowances = []\n";
+    let root = tree(OWNERS, ENVIRONMENTS, policies, lists);
+    let document = r#"namespace = "class.linter.policy.labels.refused-patterns"
+version = [1, 0, 0]
+[set.refused.abstract]
+classes = ["date"]
+path_roots = []
+file_suffixes = []
+words = []
+patterns = []
+[owners.PROJECTB.refused]
+use = "abstract"
+"#;
+    std::fs::write(
+        root.path().join(DIRECTORY).join("policy-refused.toml"),
+        document,
+    )
+    .expect("policy document");
+    assert!(loaded(&root).refused().contains_key("PROJECTB"));
+
+    let zero_maximum = lists.replace(
+        "[PROJECTB.\"labels.refused-patterns\"]\nallowances = []",
+        "[PROJECTB.\"labels.refused-patterns\"]\nallowances = [{ finding = \"refused_date\", text = \"October 2021\", maximum = 0 }]",
+    );
+    std::fs::write(
+        root.path().join(DIRECTORY).join(LISTS_FILE),
+        format!("{}{}", envelope("lists"), zero_maximum),
+    )
+    .expect("zero maximum list");
+    assert!(
+        refusals(&root)
+            .iter()
+            .any(|refusal| matches!(refusal, Refusal::NonPositiveMaximum { .. }))
+    );
+
+    let family = lists.replace(
+        "[PROJECTB.\"labels.refused-patterns\"]",
+        "[PROJECTB.\"labels.refused-patterns\".abstract]",
+    );
+    std::fs::write(
+        root.path().join(DIRECTORY).join(LISTS_FILE),
+        format!("{}{family}", envelope("lists")),
+    )
+    .expect("family substitute");
+    assert!(
+        refusals(&root)
+            .iter()
+            .any(|refusal| matches!(refusal, Refusal::Declaration { message, .. } if message.contains("family lists are unavailable")))
+    );
+    let deployment = lists.replace(
+        "[PROJECTB.\"labels.refused-patterns\"]",
+        "[PROJECTB.\"policy.labels.refused-patterns\".abstract]",
+    );
+    std::fs::write(
+        root.path().join(DIRECTORY).join(LISTS_FILE),
+        format!("{}{}", envelope("lists"), deployment),
+    )
+    .expect("deployment substitute");
+    assert!(
+        refusals(&root)
+            .iter()
+            .any(|refusal| matches!(refusal, Refusal::UnknownPolicy { .. }))
+    );
+
+    refused_selection_rows(&root, document, policies, lists);
+    refused_imported_owner_rows(document);
+}
+
+fn refused_imported_owner_rows(document: &str) {
+    let owners = OWNERS.replace(
+        "owners = [\"PROJECTB\"]",
+        "owners = [\"PROJECTB\", \"EXTERNAL\"]\nimports = [{ owner = \"EXTERNAL\", registry = \".linter/imports/external.toml\" }]",
+    );
+    let policies = "policies = [{ owner = \"EXTERNAL\", policy = \"labels.mints-well-formed\" }, { owner = \"EXTERNAL\", policy = \"labels.refused-patterns\" }]\n";
+    let lists = "[EXTERNAL.\"labels.mints-well-formed\"]\nallowances = []\n[EXTERNAL.\"labels.refused-patterns\"]\nallowances = []\n";
+    for (version, owner, registry) in [
+        (
+            "legacy",
+            "EXTERNAL",
+            "namespace = \"class.linter.labels\"\nversion = [1, 0, 0]\nlabels = []\n[source]\nowner = \"EXTERNAL\"\ncommit = \"unknown\"\n[kinds]\nenvironments = [{ environment = \"Rule\", kind = \"rule\" }]\nextensions = [{ environment = \"Note\", kind = \"rem\" }]\nreserved = [\"test\"]\nreserved_extensions = [\"todo\"]\n",
+        ),
+        (
+            "roster",
+            "EXTERNAL-CONCEPT",
+            "namespace = \"class.linter.labels\"\nversion = [2, 0, 0]\nlabels = []\n[source]\nexport_prefix = \"EXTERNAL\"\ncommit = \"unknown\"\nowners = [\"CONCEPT\"]\n[kinds]\nenvironments = [{ environment = \"Rule\", kind = \"rule\" }]\nextensions = [{ environment = \"Note\", kind = \"rem\" }]\nreserved = [\"test\"]\nreserved_extensions = [\"todo\"]\n",
+        ),
+    ] {
+        let owner_document = owners.replace("EXTERNAL", owner);
+        let owner_document = if version == "roster" {
+            owner_document.replace(
+                "owner = \"EXTERNAL-CONCEPT\", registry = \".linter/imports/external.toml\"",
+                "registry = \".linter/imports/external.toml\", prefix = \"EXTERNAL\"",
+            )
+        } else {
+            owner_document
+        };
+        let root = tree(
+            &owner_document,
+            ENVIRONMENTS,
+            &policies.replace("EXTERNAL", owner),
+            &lists.replace("EXTERNAL", owner),
+        );
+        let imports = root.path().join(DIRECTORY).join("imports");
+        std::fs::create_dir_all(&imports).expect("import directory");
+        std::fs::write(imports.join("external.toml"), registry).expect("import registry");
+        let imported_document = document.replace("PROJECTB", owner);
+        std::fs::write(
+            root.path().join(DIRECTORY).join("policy-refused.toml"),
+            imported_document,
+        )
+        .expect("imported selection");
+        let found = refusals(&root);
+        if version == "roster" {
+            assert!(
+                found.iter().any(|refusal| matches!(
+                    refusal,
+                    Refusal::ImportedRegistry { problem, .. }
+                        if problem.contains("effective owner claims a local policy activation row")
+                )),
+                "{version}: {found:?}"
+            );
+            continue;
+        }
+        assert!(
+            found.iter().any(|refusal| matches!(
+                refusal,
+                Refusal::Declaration { message, .. }
+                    if message.contains(&format!("{owner}: imported owners cannot activate labels.refused-patterns"))
+            )),
+            "{version}: {found:?}"
+        );
+        assert!(
+            found.iter().any(|refusal| matches!(
+                refusal,
+                Refusal::Declaration { message, .. }
+                    if message.contains(&format!("{owner}: imported owners cannot declare labels.refused-patterns selections"))
+            )),
+            "{version}: {found:?}"
+        );
+        assert!(
+            !found.iter().any(|refusal| matches!(
+                refusal,
+                Refusal::Declaration { message, .. } if message.contains("stands without the other")
+            )),
+            "{version}: {found:?}"
+        );
+    }
+}
+
+fn refused_selection_rows(root: &TempDir, document: &str, policies: &str, lists: &str) {
+    std::fs::write(
+        root.path().join(DIRECTORY).join(LISTS_FILE),
+        format!("{}{}", envelope("lists"), lists),
+    )
+    .expect("restore singleton list");
+    for (selection, expected) in [("", "refused"), ("include = []", "refused")] {
+        let changed = document.replace("use = \"abstract\"", selection);
+        std::fs::write(
+            root.path().join(DIRECTORY).join("policy-refused.toml"),
+            changed,
+        )
+        .expect("selection variant");
+        assert!(
+            refusals(root).iter().any(|refusal| matches!(
+                refusal,
+                Refusal::Declaration { message, .. } if message.contains(expected) && message.contains("singular use")
+            )),
+            "{selection}"
+        );
+    }
+    let orphan = policies.replace(
+        ", { owner = \"PROJECTB\", policy = \"labels.refused-patterns\" }",
+        "",
+    );
+    let orphan_root = tree(OWNERS, ENVIRONMENTS, &orphan, lists);
+    std::fs::write(
+        orphan_root
+            .path()
+            .join(DIRECTORY)
+            .join("policy-refused.toml"),
+        document,
+    )
+    .expect("orphan selection");
+    assert!(refusals(&orphan_root).iter().any(|refusal| matches!(
+        refusal,
+        Refusal::Declaration { message, .. } if message.contains("PROJECTB") && message.contains("stands without")
+    )));
+    let missing_dependency = policies.replace(
+        "{ owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, ",
+        "",
+    );
+    let missing_dependency_lists = lists.replace(
+        "[PROJECTB.\"labels.mints-well-formed\"]\nallowances = []\n",
+        "",
+    );
+    let missing_root = tree(
+        OWNERS,
+        ENVIRONMENTS,
+        &missing_dependency,
+        &missing_dependency_lists,
+    );
+    std::fs::write(
+        missing_root
+            .path()
+            .join(DIRECTORY)
+            .join("policy-refused.toml"),
+        document,
+    )
+    .expect("selection without prerequisite");
+    assert!(
+        refusals(&missing_root)
+            .iter()
+            .any(|refusal| matches!(refusal, Refusal::MissingPolicyDependency { .. }))
+    );
+    let absent_list = lists.replace(
+        "[PROJECTB.\"labels.refused-patterns\"]\nallowances = []\n",
+        "",
+    );
+    let absent_root = tree(OWNERS, ENVIRONMENTS, policies, &absent_list);
+    std::fs::write(
+        absent_root
+            .path()
+            .join(DIRECTORY)
+            .join("policy-refused.toml"),
+        document,
+    )
+    .expect("selection without list");
+    assert!(
+        refusals(&absent_root)
+            .iter()
+            .any(|refusal| matches!(refusal, Refusal::UnpairedPolicy { .. }))
     );
 }
 

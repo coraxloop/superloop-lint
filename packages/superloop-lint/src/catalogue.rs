@@ -370,6 +370,14 @@ pub const CATALOG: ProgramCatalog = ProgramCatalog::new(&[
         Observer::LabelGraph,
         &[],
     ),
+    declared_programme(
+        "labels.refused-patterns",
+        Codec::Fingerprint,
+        Observer::LabelGraph,
+        &[same("labels.mints-well-formed")],
+        &[set("refused", SetKind::Refused, Admission::Deployment)],
+        false,
+    ),
     programme(
         "labels.mints-kind-conform",
         Codec::Fingerprint,

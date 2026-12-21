@@ -53,8 +53,8 @@ use crate::catalogue::{
     program_of, spans_corpus,
 };
 use crate::declaration::{
-    AbnfPattern, Declaration, OwnerDatum, OwnerDeclaration, PatternRow, Selection, SetEntry,
-    TomlSegment,
+    AbnfPattern, Declaration, OwnerDatum, OwnerDeclaration, PatternRow, RefusedEntry, Selection,
+    SetEntry, TomlSegment,
 };
 use crate::finding::Location;
 use crate::interchange::{
@@ -1136,6 +1136,7 @@ pub struct Snapshot {
     deployments: BTreeMap<(String, String), String>,
     documents: BTreeMap<String, Declaration>,
     data_citations: Vec<DataCitationRow>,
+    refused: BTreeMap<String, RefusedEntry>,
     spdx: Parameters,
     interchange: InterchangeParameters,
     names: NamesParameters,
@@ -1168,6 +1169,7 @@ pub struct DeclarationCore {
     deployments: BTreeMap<(String, String), String>,
     documents: BTreeMap<String, Declaration>,
     data_citations: Vec<DataCitationRow>,
+    refused: BTreeMap<String, RefusedEntry>,
     spdx: Parameters,
     interchange: InterchangeParameters,
     names: NamesParameters,
@@ -1237,6 +1239,7 @@ impl DeclarationCore {
             deployments: self.deployments,
             documents: self.documents,
             data_citations: self.data_citations,
+            refused: self.refused,
             spdx: self.spdx,
             interchange: self.interchange,
             names: self.names,
@@ -1249,6 +1252,11 @@ impl DeclarationCore {
 }
 
 impl Snapshot {
+    /// Validated refused-pattern selections by local owner name.
+    #[must_use]
+    pub const fn refused(&self) -> &BTreeMap<String, RefusedEntry> {
+        &self.refused
+    }
     /// Validated literal data-citation selections from the loaded declaration.
     #[must_use]
     pub fn data_citations(&self) -> &[DataCitationRow] {
@@ -1639,6 +1647,86 @@ impl Snapshot {
 
         Some(OwnerNames::new(namespace, unbuilt))
     }
+}
+
+fn refused_parameters(
+    documents: &BTreeMap<String, Declaration>,
+    registered: &BTreeSet<String>,
+    policies: &[Pair],
+    imports: &BTreeMap<String, NormalizedImport>,
+    refusals: &mut Vec<Refusal>,
+) -> BTreeMap<String, RefusedEntry> {
+    const POLICY: &str = "labels.refused-patterns";
+    const NAMESPACE: &str = "class.linter.policy.labels.refused-patterns";
+    let activated = activating(policies, POLICY);
+    let local_activated: BTreeSet<String> = activated
+        .iter()
+        .filter(|owner| !imports.contains_key(*owner))
+        .cloned()
+        .collect();
+    let mut selected = BTreeMap::new();
+    for owner in &activated {
+        if imports.contains_key(owner) {
+            refusals.push(Refusal::Declaration {
+                document: NAMESPACE.to_owned(),
+                message: format!("{owner}: imported owners cannot activate {POLICY}"),
+            });
+        }
+    }
+    let Some(document) = documents.get(NAMESPACE) else {
+        paired_sections(
+            &BTreeSet::new(),
+            &local_activated,
+            refusals,
+            |owner, found| Refusal::Declaration {
+                document: NAMESPACE.to_owned(),
+                message: format!("{owner}: {found} stands without the other"),
+            },
+        );
+        return selected;
+    };
+    for (owner, section) in document.owners() {
+        if !registered.contains(owner) {
+            refusals.push(Refusal::UnknownOwner {
+                file: "policy-refused.toml",
+                owner: owner.clone(),
+            });
+            continue;
+        }
+        if imports.contains_key(owner) {
+            refusals.push(Refusal::Declaration {
+                document: NAMESPACE.to_owned(),
+                message: format!("{owner}: imported owners cannot declare {POLICY} selections"),
+            });
+            continue;
+        }
+        match section.selection("refused") {
+            Some(Selection::Entry(name)) => {
+                if let Some(SetEntry::Refused(entry)) =
+                    document.set("refused").and_then(|set| set.entry(name))
+                {
+                    selected.insert(owner.clone(), entry.clone());
+                }
+            }
+            Some(Selection::Rows { .. }) | None => refusals.push(Refusal::Declaration {
+                document: NAMESPACE.to_owned(),
+                message: format!("{owner}: refused: a singular use selection is required"),
+            }),
+        }
+    }
+    let declared: BTreeSet<String> = document
+        .owners()
+        .keys()
+        .filter(|owner| !imports.contains_key(*owner))
+        .cloned()
+        .collect();
+    paired_sections(&declared, &local_activated, refusals, |owner, found| {
+        Refusal::Declaration {
+            document: NAMESPACE.to_owned(),
+            message: format!("{owner}: {found} stands without the other"),
+        }
+    });
+    selected
 }
 
 /// What a command found where its configuration would stand.
@@ -2297,6 +2385,13 @@ fn load(
     // before it can be asked for (´rule:lintcontracts:isolation´).
     let documents = declared_documents_from_ast(&surface, &members, &mut refusals);
     let data_citations = compile_data_citation_rows(&surface, &documents, &policies, &mut refusals);
+    let refused = refused_parameters(
+        &documents,
+        &registered,
+        &policies,
+        &normalized_imports,
+        &mut refusals,
+    );
 
     let deployments = deployments(
         &documents,
@@ -2354,6 +2449,7 @@ fn load(
         deployments,
         documents,
         data_citations,
+        refused,
         spdx,
         interchange,
         names,
@@ -4198,6 +4294,9 @@ fn deployments(
             );
 
         for (set, declared) in declaration.sets() {
+            if set == "refused" {
+                continue;
+            }
             let Some(program) = program_of(set) else {
                 continue;
             };
@@ -4266,6 +4365,13 @@ fn list_tables(
             };
 
             for (family, list) in lists {
+                if policy == "labels.refused-patterns" && family.is_some() {
+                    refusals.push(Refusal::Declaration {
+                        document: format!("{DIRECTORY}/{LISTS_FILE}"),
+                        message: format!("{owner}.{policy}: family lists are unavailable; use the singleton allowance table"),
+                    });
+                    continue;
+                }
                 let pair = Pair {
                     owner: owner.clone(),
                     policy: policy.clone(),

@@ -72,6 +72,7 @@ pkg_superloop_lint_rust = files(
   'src/program.rs',
   'src/prose.rs',
   'src/reference.rs',
+  'src/refused.rs',
   'src/registry.rs',
   'src/report.rs',
   'src/residual.rs',
@@ -103,6 +104,7 @@ pkg_superloop_lint_rust = files(
   'src/universe.rs',
   'src/workspace.rs',
   'tests/corpus.rs',
+  'tests/refused_patterns.rs',
   'tests/observation_check.rs',
   'tests/observation_fmt.rs',
   'tests/observation_project.rs',
@@ -200,6 +202,7 @@ endif
 # Machine-readable Meson ledger rows; build-sync checks their measured identities.
 dependency_ledger += ['''
 {"kind":"package","name":"superloop-lint","manifest":"packages/superloop-lint/Cargo.toml","tier":2,"release_group":"superloop-lint","version_authority":"packages/superloop-lint/Cargo.toml"}
+{"kind":"call","site":"packages/superloop-lint/tests/refused_patterns.rs:env ! (\"CARGO_BIN_EXE_superloop-lint\")#1","caller":"superloop-lint","owner":"SUPERLOOPLINT","selector":"env ! (\"CARGO_BIN_EXE_superloop-lint\")","callee":"bin/superloop-lint","lookup":"test-executable","contract":"Cargo supplies this workspace binary to its integration fixture; arguments and asserted streams/status belong to the named test","binding":"CARGO_BIN_EXE_superloop-lint"}
 {"kind":"call","site":"packages/superloop-lint/src/python.rs:\"python3\"#1","caller":"superloop-lint","owner":"SUPERLOOPLINT","selector":"\"python3\"","callee":"external:python3","lookup":"public-command","contract":"Execute the embedded isolated standard-library AST reader on stdin without importing corpus code; refuse an unavailable interpreter or malformed source"}
 {"kind":"call","site":"packages/superloop-lint/src/python.rs:\"python3\"#2","caller":"superloop-lint","owner":"SUPERLOOPLINT","selector":"\"python3\"","callee":"external:python3","lookup":"public-command","contract":"Probe isolated mode, string AST constants, source end positions and the reader protocol before reading selected Python files"}
 {"kind":"call","site":"packages/superloop-lint/tests/corpus.rs:env ! (\"CARGO_BIN_EXE_superloop-lint\")#25","caller":"superloop-lint","owner":"SUPERLOOPLINT","selector":"env ! (\"CARGO_BIN_EXE_superloop-lint\")","callee":"bin/superloop-lint","lookup":"test-executable","contract":"Cargo supplies this workspace binary to its integration fixture; arguments and asserted streams/status belong to the named test","binding":"CARGO_BIN_EXE_superloop-lint"}

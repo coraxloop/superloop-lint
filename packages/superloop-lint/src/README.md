@@ -4,6 +4,11 @@
 
 |Test|Area|Claim|
 |----|----|-----|
+|(`test:unit:recognizer-table`)|refused|Selected structural and declared lexical forms report their exact subjects; documented false negatives remain empty.|
+|(`test:unit:carrier-table`)|refused|Participating Markdown regions and destinations yield findings while display and label spans do not.|
+|(`test:unit:configuration-table`)|declaration|Refused selections decode equivalently and reject invalid declared forms.|
+|(`test:unit:refused-maintenance-table`)|application|Typed refused subjects consume capacity per owner and remain stable on movement.|
+|(`test:unit:keeps-source-contiguous-markdown-text-together`)|token|Source-contiguous Markdown text keeps path tokens and mapped offsets intact.|
 |(`test:unit:parses-every-construct-the-form-defines`)|abnf|The parser reads every construct RFC 5234 states — the rule name, both defining symbols, alternation, concatenation, the three repetition spellings, the group, the option, the quoted string, the three numeric bases in their value, sequence and range forms, the comment, and a reference to a core rule — so a declaration written to the standard is read by this engine rather than by a subset of it.|
 |(`test:unit:comments-and-continuations-are-read-as-the-form-reads-them`)|abnf|A comment runs to the end of its line and a line ending followed by whitespace continues the rule it interrupts, so a rule list may be laid out and annotated the way the standard's own examples are without changing what it means. An indented line whose first tokens are a rule name and a defining symbol starts a rule instead, which is the one place the letter of the form would read a rule list nobody could write indented.|
 |(`test:unit:refuses-source-that-is-not-the-form`)|abnf|Source outside the form is refused where it is written, with the position and what was expected there: an unterminated group or option, an alternation arm with nothing in it, a rule with no defining symbol, an unterminated quoted string, a repetition counting downward, and a numeric value naming no byte. A pattern the engine cannot read is a defect of the declaration rather than a rule that matches nothing.|

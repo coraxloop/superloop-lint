@@ -329,6 +329,22 @@ impl fmt::Display for StaleTestIndexCause {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum Finding {
+    /// A selected date in an owner's Markdown prose.
+    RefusedDate { text: String, location: Location },
+    /// A selected commit identifier in an owner's Markdown prose.
+    RefusedCommitId { text: String, location: Location },
+    /// A selected path in an owner's Markdown prose.
+    RefusedPath { text: String, location: Location },
+    /// A selected relative link in an owner's Markdown prose.
+    RefusedRelativeLink { text: String, location: Location },
+    /// A listed word or phrase in an owner's Markdown prose.
+    RefusedWord { text: String, location: Location },
+    /// A named ABNF pattern matching an identifier component.
+    RefusedPattern {
+        pattern: String,
+        text: String,
+        location: Location,
+    },
     /// A selected TOML value is not one whole citation string.
     DataCitationBadValue {
         value: String,
@@ -1584,6 +1600,17 @@ impl Finding {
         use SubjectField::{Labels, Scalar};
         let mut fields = BTreeMap::new();
         match self {
+            Self::RefusedDate { text, .. }
+            | Self::RefusedCommitId { text, .. }
+            | Self::RefusedPath { text, .. }
+            | Self::RefusedRelativeLink { text, .. }
+            | Self::RefusedWord { text, .. } => {
+                fields.insert("text".into(), Scalar(text.clone()));
+            }
+            Self::RefusedPattern { pattern, text, .. } => {
+                fields.insert("pattern".into(), Scalar(pattern.clone()));
+                fields.insert("text".into(), Scalar(text.clone()));
+            }
             Self::DuplicateMint { label, .. }
             | Self::UnwarrantedReservedKind { label, .. }
             | Self::DeadUnpublishedLabel { label, .. }
@@ -1742,7 +1769,13 @@ impl Finding {
             | Self::DuplicateClaimMint { second, .. }
             | Self::RepeatedFolderMatrix { second, .. }
             | Self::DoublyClaimedHead { second, .. } => Some(second),
-            Self::DataCitationBadValue { location, .. }
+            Self::RefusedDate { location, .. }
+            | Self::RefusedCommitId { location, .. }
+            | Self::RefusedPath { location, .. }
+            | Self::RefusedRelativeLink { location, .. }
+            | Self::RefusedWord { location, .. }
+            | Self::RefusedPattern { location, .. }
+            | Self::DataCitationBadValue { location, .. }
             | Self::DataCitationMissingKey { location, .. }
             | Self::DataCitationEmptySelection { location, .. }
             | Self::DataCitationAbsentFile { location, .. }
@@ -1872,6 +1905,12 @@ impl Finding {
     )]
     pub const fn code(&self) -> &'static str {
         match self {
+            Self::RefusedDate { .. } => "refused_date",
+            Self::RefusedCommitId { .. } => "refused_commit_id",
+            Self::RefusedPath { .. } => "refused_path",
+            Self::RefusedRelativeLink { .. } => "refused_relative_link",
+            Self::RefusedWord { .. } => "refused_word",
+            Self::RefusedPattern { .. } => "refused_pattern",
             Self::DataCitationBadValue { .. } => "data_citation_bad_value",
             Self::DataCitationMissingKey { .. } => "data_citation_missing_key",
             Self::DataCitationEmptySelection { .. } => "data_citation_empty_selection",
@@ -1992,6 +2031,20 @@ impl fmt::Display for Finding {
     )]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::RefusedDate { text, location }
+            | Self::RefusedCommitId { text, location }
+            | Self::RefusedPath { text, location }
+            | Self::RefusedRelativeLink { text, location }
+            | Self::RefusedWord { text, location } => {
+                write!(formatter, "{location}: {}: {text}", self.code())
+            }
+            Self::RefusedPattern {
+                pattern,
+                text,
+                location,
+            } => {
+                write!(formatter, "{location}: refused_pattern {pattern}: {text}")
+            }
             Self::DataCitationBadValue {
                 value,
                 key_path,

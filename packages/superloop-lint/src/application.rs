@@ -7,6 +7,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`refused_maintenance_table`] | application | Typed refused subjects consume capacity per owner and remain stable on movement. |
 //! | [`declared_package_owners_select_profiles_and_cited_pairs`] | report | Declared package owners satisfy imported dependencies and select profile censuses, even when their names differ from the workspace crate names. A file-list partition attributes the member through its manifest; both fix profiles leave its bytes untouched while inactive and report its declared owner when an active sweep refuses a block documentation comment. |
 //! | [`missing_cited_pairs_name_the_declared_root`] | report | Missing prerequisites retain the declared root and citing owner names. |
 //! | [`a_finding_in_a_file_named_with_a_percent_is_attributed_to_its_pair`] | report | A near miss in a file whose name contains a literal percent is counted against its pair and prints the percent in the reversible display. |
@@ -731,6 +732,12 @@ impl<'a> EmittingPolicy<'a> {
             | Finding::FilePathGlossUncovered { .. }
             | Finding::FilePathGlossMultiplyIncluded { .. }
             | Finding::FilePathIdleGlossRow { .. } => Some(REFERENCES_POLICY),
+            Finding::RefusedDate { .. }
+            | Finding::RefusedCommitId { .. }
+            | Finding::RefusedPath { .. }
+            | Finding::RefusedRelativeLink { .. }
+            | Finding::RefusedWord { .. }
+            | Finding::RefusedPattern { .. } => Some("labels.refused-patterns"),
             Finding::BurnListGrowth { family, .. }
             | Finding::StaleBurnEntry { family, .. }
             | Finding::UndeclaredBurnSurface { family, .. } => crate::burn::policy_of(family),
@@ -888,18 +895,19 @@ fn attribute_findings(
 }
 
 fn allowance_row_offset(text: &str, pair: &Pair, row: &crate::snapshot::Allowance) -> usize {
-    let header = format!("[{}.\"{}\"]", pair.owner, pair.policy);
-    let literal_header = format!("[{}.'{}']", pair.owner, pair.policy);
-    let owner_header = format!("[{}]", pair.owner);
     let mut in_pair = false;
     let mut fallback = None;
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
         if trimmed.starts_with('[') && !trimmed.starts_with("[[") {
-            let compact = trimmed.split_whitespace().collect::<String>();
-            in_pair = compact == header || compact == literal_header;
-            if in_pair || compact == owner_header {
+            let parsed = toml::from_str::<toml::Table>(trimmed).ok();
+            let owner = parsed
+                .as_ref()
+                .and_then(|table| table.get(&pair.owner))
+                .and_then(toml::Value::as_table);
+            in_pair = owner.is_some_and(|table| table.contains_key(&pair.policy));
+            if in_pair || owner.is_some_and(toml::Table::is_empty) {
                 fallback = Some(offset);
             }
         } else if trimmed.strip_prefix(&pair.owner).is_some_and(|tail| {
@@ -1251,7 +1259,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
 
-    use super::{allowance_row_offset, check, subject_is_tolerated};
+    use super::{EmittingPolicy, allowance_row_offset, check, subject_is_tolerated};
     use crate::declaration::AbnfPattern;
     use crate::finding::{AllowanceSubject, Finding, Location, SubjectField};
     use crate::snapshot::{Allowance, OwnerRow, Pair, Rows};
@@ -1280,6 +1288,24 @@ mod tests {
             &row,
         );
         assert_eq!(offset, text.rfind("{ finding").expect("second row"));
+
+        let quoted = "[\"DEMO-CONCEPT\".\"labels.refused-patterns\"]\nallowances = [\n  { finding = \"refused_word\", text = \"cargo\", maximum = 2 },\n]\n";
+        let refused_row = Allowance {
+            fingerprint: String::new(),
+            subject: Some(AllowanceSubject {
+                finding: "refused_word".into(),
+                fields: BTreeMap::from([("text".into(), SubjectField::Scalar("cargo".into()))]),
+            }),
+            maximum: 2,
+        };
+        assert_eq!(
+            allowance_row_offset(
+                quoted,
+                &Pair::singleton("DEMO-CONCEPT", "labels.refused-patterns"),
+                &refused_row,
+            ),
+            quoted.find("{ finding").expect("quoted row")
+        );
 
         for text in [
             "# preface\nBETA = { 'labels.mints-well-formed' = { allowances = [] } }\n",
@@ -1654,5 +1680,86 @@ mod tests {
             location: Location::new(".linter/lists.toml", "allowances = []\n", 0),
         };
         assert!(!subject_is_tolerated(&pair, &capacity, &lists, &mut seen));
+    }
+
+    /// Typed refused subjects consume capacity per owner and remain stable on movement.
+    ///
+    /// ´test:unit:refused-maintenance-table´
+    #[test]
+    fn refused_maintenance_table() {
+        let pair = Pair::singleton("PROJECTA", "labels.refused-patterns");
+        let other = Pair::singleton("PROJECTB", "labels.refused-patterns");
+        let cases = [
+            (
+                Finding::RefusedWord {
+                    text: "commit".into(),
+                    location: Location::new("one.md", "commit", 0),
+                },
+                3,
+            ),
+            (
+                Finding::RefusedWord {
+                    text: "workspace".into(),
+                    location: Location::new("one.md", "workspace", 0),
+                },
+                1,
+            ),
+            (
+                Finding::RefusedWord {
+                    text: "upstream".into(),
+                    location: Location::new("one.md", "upstream", 0),
+                },
+                5,
+            ),
+            (
+                Finding::RefusedPath {
+                    text: "target/name".into(),
+                    location: Location::new("one.md", "target/name", 0),
+                },
+                1,
+            ),
+            (
+                Finding::RefusedDate {
+                    text: "October 2021".into(),
+                    location: Location::new("one.md", "October 2021", 0),
+                },
+                1,
+            ),
+            (
+                Finding::RefusedPattern {
+                    pattern: "compiler-code".into(),
+                    text: "E0123".into(),
+                    location: Location::new("one.md", "E0123", 0),
+                },
+                1,
+            ),
+        ];
+        let rows: Vec<_> = cases
+            .iter()
+            .map(|(finding, maximum)| Allowance {
+                fingerprint: String::new(),
+                subject: finding.allowance_subject(),
+                maximum: *maximum,
+            })
+            .collect();
+        let lists = BTreeMap::from([
+            (pair.clone(), Rows::Allowances(rows.clone())),
+            (other.clone(), Rows::Allowances(rows)),
+        ]);
+        let mut seen = BTreeMap::new();
+        let mut emitting = EmittingPolicy::new(std::path::Path::new("."));
+        for (finding, maximum) in &cases {
+            assert_eq!(emitting.of(finding), Some("labels.refused-patterns"));
+            for _ in 0..*maximum {
+                assert!(subject_is_tolerated(&pair, finding, &lists, &mut seen));
+            }
+            assert!(!subject_is_tolerated(&pair, finding, &lists, &mut seen));
+            assert!(subject_is_tolerated(&other, finding, &lists, &mut seen));
+        }
+        let moved = Finding::RefusedWord {
+            text: "commit".into(),
+            location: Location::new("elsewhere.md", "commit", 0),
+        };
+        assert_eq!(moved.allowance_subject(), cases[0].0.allowance_subject());
     }
 }

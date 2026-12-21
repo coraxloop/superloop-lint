@@ -397,6 +397,7 @@ impl<'de> Deserialize<'de> for AllowanceRow {
                     )));
                 };
                 if text.is_empty()
+                    || (*field == "pattern" && !crate::catalogue::is_declared_name(text))
                     || (*field == "label" || *field == "found_label")
                         && crate::label::Label::parse(text).is_none()
                 {
@@ -462,6 +463,12 @@ fn allowance_fields(finding: &str, qualified: bool) -> Option<&'static [&'static
         "reach_declaration_divergence" | "reach_declaration_omission" => &["corpus"],
         "mintless_head" => &["head"],
         "data_citation_bad_value" | "data_citation_missing_key" => &["entry", "key_path"],
+        "refused_date"
+        | "refused_commit_id"
+        | "refused_path"
+        | "refused_relative_link"
+        | "refused_word" => &["text"],
+        "refused_pattern" => &["pattern", "text"],
         _ => return None,
     })
 }

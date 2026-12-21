@@ -178,6 +178,8 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
     let code = code.with_legacy(&legacy_sites).with_constants(&constants);
 
     let (sources, carrier_findings) = plan.labels().read(root);
+    let refused_findings =
+        crate::refused::analyze(&sources, plan.topology().partition(), declared.refused());
     let (analysis, data_findings) = analyze_selected(plan, &sources, &code);
 
     let coverage = {
@@ -268,6 +270,12 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
             let mut producers = Vec::new();
             extend_findings(&mut before, &mut producers, workspace_findings, None);
             extend_findings(&mut before, &mut producers, carrier_findings, None);
+            extend_findings(
+                &mut before,
+                &mut producers,
+                refused_findings,
+                Some("labels.refused-patterns"),
+            );
             extend_findings(
                 &mut before,
                 &mut producers,
