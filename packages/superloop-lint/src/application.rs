@@ -7,6 +7,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`prepared_test_facts_track_current_bytes`] | application | A compiled plan supplies source demand; unchanged bytes reuse one Rust parse and changed bytes replace it. |
 //! | [`refused_maintenance_table`] | application | Typed refused subjects consume capacity per owner and remain stable on movement. |
 //! | [`declared_package_owners_select_profiles_and_cited_pairs`] | report | Declared package owners satisfy imported dependencies and select profile censuses, even when their names differ from the workspace crate names. A file-list partition attributes the member through its manifest; both fix profiles leave its bytes untouched while inactive and report its declared owner when an active sweep refuses a block documentation comment. |
 //! | [`missing_cited_pairs_name_the_declared_root`] | report | Missing prerequisites retain the declared root and citing owner names. |
@@ -131,18 +132,25 @@ fn extend_findings(
 // Label resolution still needs code mints and their owned commentary places
 // outside an activated inventory profile. Covering supplies that vocabulary;
 // only the selected profile runs above judge or count inventory conformance.
-fn label_code_surface(plan: &ExecutionPlan) -> (CodeSurface, Vec<Finding>) {
+fn label_code_surface_prepared(
+    plan: &ExecutionPlan,
+    facts: &mut crate::source_facts::SourceFacts,
+) -> (CodeSurface, Vec<Finding>) {
     {
         let observation_span = crate::observation_span!("check.code.harvest");
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
         let _observation_guard = observation_span.entered();
-        label_code_surface_unobserved(plan)
+        label_code_surface_unobserved(plan, facts)
     }
 }
 
-fn label_code_surface_unobserved(plan: &ExecutionPlan) -> (CodeSurface, Vec<Finding>) {
+fn label_code_surface_unobserved(
+    plan: &ExecutionPlan,
+    facts: &mut crate::source_facts::SourceFacts,
+) -> (CodeSurface, Vec<Finding>) {
     let packages = plan.workspace().packages();
-    let (tests, mut findings) = take_planned_census(plan.root(), plan.profiles().sources());
+    let (tests, mut findings) =
+        crate::census::take_planned_census_prepared(plan.root(), plan.profiles().sources(), facts);
     let (assets, _) = cover(packages, &tests);
     let (todos, _) = take_planned_todo_census(plan.root(), plan.profiles().sources());
     let (notices, _) = cover_todos(packages, &todos);
@@ -1172,7 +1180,11 @@ fn reported_burn_family(
     }
 }
 
-pub fn code_surface(plan: &ExecutionPlan, assets: &[CoveredAsset]) -> CodeSurface {
+pub fn code_surface_prepared(
+    plan: &ExecutionPlan,
+    assets: &[CoveredAsset],
+    facts: &mut crate::source_facts::SourceFacts,
+) -> CodeSurface {
     let root = plan.root();
     let packages = plan.workspace().packages();
     let (todo_census, _census_findings) = take_planned_todo_census(root, plan.profiles().sources());
@@ -1185,7 +1197,11 @@ pub fn code_surface(plan: &ExecutionPlan, assets: &[CoveredAsset]) -> CodeSurfac
     // whether or not their package is held to writing them.
     let (_claim, claims, _claim_findings) = analyze_claims(assets, &[]);
     let (constant_census, _constant_findings) =
-        take_planned_constant_census(root, plan.profiles().constant_sources());
+        crate::constant::take_planned_constant_census_prepared(
+            root,
+            plan.profiles().constant_sources(),
+            facts,
+        );
     let pins = plan
         .activations()
         .subscription(crate::subscribe::CONSTANT_PINS_POLICY);
@@ -1393,6 +1409,65 @@ mod tests {
         .expect("citation reach");
         initialise_and_track(root.path());
         root
+    }
+
+    /// # Panics
+    /// Panics only if the fixed fixture cannot be prepared or its planned source is absent.
+    ///
+    /// ´test:unit:prepared-test-facts-track-current-bytes´
+    #[test]
+    fn prepared_test_facts_track_current_bytes() {
+        let fixture =
+            declared_package_fixture(&[Pair::singleton("VENDOR", "profile.tests-conform")], true);
+        let plan = super::execution_plan(
+            fixture.path(),
+            crate::snapshot::configuration(fixture.path()),
+        );
+        let sources = plan.profiles().sources();
+        let source = sources
+            .iter()
+            .find(|source| source.path().ends_with("vendor/member/src/lib.rs"))
+            .expect("planned vendor source");
+        let path = source.path();
+        let original = fs::read_to_string(fixture.path().join(path)).expect("fixture source");
+        let mut facts =
+            crate::source_facts::SourceFacts::new(sources, plan.profiles().constant_sources());
+        assert_eq!(
+            facts
+                .tests(source.package(), path, &original)
+                .expect("first extraction")
+                .len(),
+            2
+        );
+        assert_eq!(
+            facts
+                .tests(source.package(), path, &original)
+                .expect("reused extraction")
+                .len(),
+            2
+        );
+        assert_eq!(facts.parse_count(), 1);
+        let changed = format!("{original}\n// changed\n");
+        assert_eq!(
+            facts
+                .tests(source.package(), path, &changed)
+                .expect("changed extraction")
+                .len(),
+            2
+        );
+        assert_eq!(facts.parse_count(), 2);
+        fs::remove_file(fixture.path().join(path)).expect("remove fixture source");
+        let (census, findings) = crate::census::take_planned_census_prepared(
+            fixture.path(),
+            std::slice::from_ref(source),
+            &mut facts,
+        );
+        assert_eq!(census.files_scanned(), 0);
+        assert!(matches!(
+            findings.as_slice(),
+            [crate::finding::Finding::TraversalFailure { .. }]
+        ));
+        assert_eq!(facts.parse_count(), 2);
     }
 
     /// Declared package owners satisfy imported dependencies and select profile

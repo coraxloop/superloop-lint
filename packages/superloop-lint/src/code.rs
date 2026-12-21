@@ -378,17 +378,11 @@ pub struct OwnedPlaces {
 }
 
 impl OwnedPlaces {
-    /// The owned positions of one source, from the covered assets standing in it.
-    ///
-    /// The final documentation line is owned whole: the test profile reports
-    /// whatever stands there, right label or wrong. The line above it is the
-    /// claim profile's exactly when a claim-kind occurrence stands on it — any
-    /// other label there is commentary wearing the claim's position. A
-    /// documentation comment that is not line-oriented cannot be owned a line at
-    /// a time, so its whole extent is taken as owned places.
-    #[must_use]
-    pub fn of(source: &str, assets: &[&CoveredAsset]) -> Self {
-        let starts = line_starts(source);
+    /// Determine owned positions using the source's indexed line starts.
+    /// The final documentation line of a covered test is owned whole. The line
+    /// directly above it is owned only when it holds a claim, while a block
+    /// comment is owned across its whole extent.
+    fn with_starts(source: &str, assets: &[&CoveredAsset], starts: &[usize]) -> Self {
         let mut owned = Self::default();
 
         for asset in assets {
@@ -396,7 +390,7 @@ impl OwnedPlaces {
                 continue;
             };
 
-            let Some(range) = line_range(&starts, source, doc.first_line(), doc.last_line()) else {
+            let Some(range) = line_range(starts, source, doc.first_line(), doc.last_line()) else {
                 continue;
             };
 
@@ -407,7 +401,7 @@ impl OwnedPlaces {
                 continue;
             }
 
-            if let Some(place) = line_range(&starts, source, doc.last_line(), doc.last_line()) {
+            if let Some(place) = line_range(starts, source, doc.last_line(), doc.last_line()) {
                 owned.places.push(place);
             }
 
@@ -419,7 +413,7 @@ impl OwnedPlaces {
 
             if has_claim_line
                 && let Some(place) =
-                    line_range(&starts, source, doc.last_line() - 1, doc.last_line() - 1)
+                    line_range(starts, source, doc.last_line() - 1, doc.last_line() - 1)
             {
                 owned.places.push(place);
             }
@@ -443,20 +437,6 @@ impl OwnedPlaces {
     }
 }
 
-/// The byte offsets at which each line of a source begins.
-fn line_starts(source: &str) -> Vec<usize> {
-    let mut starts = vec![0_usize];
-    starts.extend(
-        source
-            .bytes()
-            .enumerate()
-            .filter(|(_index, byte)| *byte == b'\n')
-            .map(|(index, _byte)| index + 1),
-    );
-
-    starts
-}
-
 /// The byte range of a one-based inclusive line span, when the lines exist.
 fn line_range(starts: &[usize], source: &str, first: usize, last: usize) -> Option<(usize, usize)> {
     let start = *starts.get(first.checked_sub(1)?)?;
@@ -471,9 +451,8 @@ fn line_range(starts: &[usize], source: &str, first: usize, last: usize) -> Opti
 /// verification pass reads through — so the region the scan takes as generated
 /// is exactly the region the projection owns, and no second recognition can
 /// drift from the first.
-fn index_region_bytes(source: &str) -> Option<(usize, usize)> {
+fn index_region_bytes(source: &str, starts: &[usize]) -> Option<(usize, usize)> {
     let committed = committed_index(source)?;
-    let starts = line_starts(source);
 
     let start = *starts.get(committed.first_line)?;
     let end = starts
@@ -513,17 +492,18 @@ pub fn scan_code_citations(
     if crate::python::is_python(path) {
         return scan_python_citations(path, source, assets);
     }
+    let index = crate::finding::LineIndex::new(source);
     let mut citations = Vec::new();
     let mut findings = Vec::new();
-    let index_region = index_region_bytes(source);
-    let owned = OwnedPlaces::of(source, assets);
+    let index_region = index_region_bytes(source, index.starts());
+    let owned = OwnedPlaces::with_starts(source, assets, index.starts());
     let mut fenced = false;
     let mut fence_opened_at = 0_usize;
     let mut previous_end: Option<usize> = None;
 
-    for region in commentary_regions(source) {
+    for region in commentary_regions(source, index.starts()) {
         if !continues_previous_region(source, previous_end, region.start) {
-            close_dangling_fence(path, source, fenced, fence_opened_at, &mut findings);
+            close_dangling_fence(path, &index, fenced, fence_opened_at, &mut findings);
             fenced = false;
         }
 
@@ -556,7 +536,7 @@ pub fn scan_code_citations(
 
                 read_line(
                     path,
-                    source,
+                    &index,
                     offset,
                     trimmed,
                     context,
@@ -571,7 +551,7 @@ pub fn scan_code_citations(
         previous_end = Some(region.end);
     }
 
-    close_dangling_fence(path, source, fenced, fence_opened_at, &mut findings);
+    close_dangling_fence(path, &index, fenced, fence_opened_at, &mut findings);
 
     (citations, findings)
 }
@@ -582,7 +562,7 @@ struct CommentaryRegion<'a> {
     text: Cow<'a, str>,
 }
 
-fn commentary_regions(source: &str) -> Vec<CommentaryRegion<'_>> {
+fn commentary_regions<'a>(source: &'a str, starts: &[usize]) -> Vec<CommentaryRegion<'a>> {
     let mut regions: Vec<_> = comment_regions(source)
         .into_iter()
         .map(|region| CommentaryRegion {
@@ -592,7 +572,7 @@ fn commentary_regions(source: &str) -> Vec<CommentaryRegion<'_>> {
         })
         .collect();
     regions.extend(
-        crate::macro_carrier::documents(source)
+        crate::macro_carrier::documents_with_starts(source, starts)
             .into_iter()
             .map(|doc| CommentaryRegion {
                 start: doc.start,
@@ -609,13 +589,14 @@ fn scan_python_citations(
     source: &str,
     assets: &[&CoveredAsset],
 ) -> (Vec<CodeCitation>, Vec<Finding>) {
+    let locations = crate::finding::LineIndex::new(source);
     let mut citations = Vec::new();
     let mut findings = Vec::new();
     // The census reports parser failures once, before commentary is read.
     let Ok(scan) = crate::python::scan(source) else {
         return (citations, findings);
     };
-    let starts = line_starts(source);
+    let starts = locations.starts();
     for doc in scan.documents {
         let covered = assets.iter().any(|asset| {
             asset.test().doc().is_some_and(|standing| {
@@ -648,7 +629,7 @@ fn scan_python_citations(
                 };
                 read_line(
                     path,
-                    source,
+                    &locations,
                     offset,
                     line,
                     context,
@@ -657,7 +638,7 @@ fn scan_python_citations(
                 );
             }
         }
-        close_dangling_fence(path, source, fenced, opened, &mut findings);
+        close_dangling_fence(path, &locations, fenced, opened, &mut findings);
     }
     (citations, findings)
 }
@@ -696,14 +677,14 @@ fn continues_previous_region(source: &str, previous_end: Option<usize>, start: u
 /// names the fence responsible.
 fn close_dangling_fence(
     path: &Path,
-    source: &str,
+    index: &crate::finding::LineIndex<'_>,
     fenced: bool,
     opened_at: usize,
     findings: &mut Vec<Finding>,
 ) {
     if fenced {
         findings.push(Finding::UnclosedCommentaryFence {
-            location: Location::new(path, source, opened_at),
+            location: index.at(path, opened_at),
         });
     }
 }
@@ -748,7 +729,7 @@ fn stands_in_parenthesis(line: &str, span: &CodeSpan<'_>) -> bool {
 /// Classify every span one line of commentary stands.
 fn read_line(
     path: &Path,
-    source: &str,
+    index: &crate::finding::LineIndex<'_>,
     base: usize,
     line: &str,
     context: Context,
@@ -756,8 +737,6 @@ fn read_line(
     findings: &mut Vec<Finding>,
 ) {
     for span in code_spans(line) {
-        let location = Location::new(path, source, base + span.start);
-
         match read_span(span.interior, span.parenthesized) {
             Reading::Occurrence {
                 form: Form::Mint,
@@ -794,6 +773,7 @@ fn read_line(
                     continue;
                 }
 
+                let location = index.at(path, base + span.start);
                 findings.push(if context == Context::Generated {
                     Finding::BareGeneratedOccurrence { label, location }
                 } else if stands_in_parenthesis(line, &span) {
@@ -804,26 +784,31 @@ fn read_line(
             }
             Reading::Occurrence { form, label } => citations.push(CodeCitation {
                 path: path.to_path_buf(),
-                occurrence: Occurrence::new(form, label, Syntax::Code, location),
+                occurrence: Occurrence::new(
+                    form,
+                    label,
+                    Syntax::Code,
+                    index.at(path, base + span.start),
+                ),
                 generated: context == Context::Generated,
             }),
             Reading::NonParenthesizedImport { prefix, label } => {
                 findings.push(Finding::NonParenthesizedImport {
                     prefix,
                     label,
-                    location,
+                    location: index.at(path, base + span.start),
                 });
             }
             Reading::NearMiss { reason } => findings.push(Finding::NearMiss {
                 text: span.interior.to_owned(),
                 reason: (*reason).to_owned(),
-                location,
+                location: index.at(path, base + span.start),
             }),
             Reading::Text => {}
         }
     }
 
-    warn_near_miss_forms(path, source, base, line, findings);
+    warn_near_miss_forms(path, index, base, line, findings);
 }
 
 /// The reason a label-shaped backtick span in code draws.
@@ -853,7 +838,7 @@ const BACKTICK_REASON: &str = "backtick delimiters where the acute syntax was me
 /// starts at a delimiter.
 fn warn_near_miss_forms(
     path: &Path,
-    source: &str,
+    index: &crate::finding::LineIndex<'_>,
     base: usize,
     line: &str,
     findings: &mut Vec<Finding>,
@@ -866,7 +851,7 @@ fn warn_near_miss_forms(
             findings.push(Finding::NearMiss {
                 text: span.interior.to_owned(),
                 reason: BACKTICK_REASON.to_owned(),
-                location: Location::new(path, source, base + span.start),
+                location: index.at(path, base + span.start),
             });
         }
     }
@@ -875,7 +860,7 @@ fn warn_near_miss_forms(
         findings.push(Finding::NearMiss {
             text: interior.to_owned(),
             reason: UNDELIMITED_IMPORT_REASON.to_owned(),
-            location: Location::new(path, source, base + start),
+            location: index.at(path, base + start),
         });
     }
 }

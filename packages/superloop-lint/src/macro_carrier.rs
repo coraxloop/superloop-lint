@@ -11,7 +11,7 @@
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use syn::{Expr, ExprLit, Lit, Meta};
 
-use crate::census::{byte_offset, line_starts};
+use crate::census::byte_offset;
 
 pub fn invocation(tokens: TokenStream) -> Result<Option<syn::File>, String> {
     let (tokens, marked) = normalize(tokens);
@@ -81,13 +81,12 @@ pub struct Document {
     pub text: String,
 }
 
-pub fn documents(source: &str) -> Vec<Document> {
+pub fn documents_with_starts(source: &str, starts: &[usize]) -> Vec<Document> {
     let Ok(tokens) = source.parse::<TokenStream>() else {
         return Vec::new();
     };
-    let starts = line_starts(source);
     let mut documents = Vec::new();
-    collect_documents(tokens, source, &starts, &mut documents);
+    collect_documents(tokens, source, starts, &mut documents);
     documents
 }
 

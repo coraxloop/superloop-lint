@@ -7,10 +7,9 @@ use super::{
     Attribution, CheckReport, Configuration, DEFAULT_UNCITED, ExecutionPlan, Passes, Path,
     Verdicts, analyze_claims, analyze_constants, analyze_legacy, analyze_profile, analyze_selected,
     analyze_todos, attribute_findings, attribute_profile_owners, burn_counts, cited_edges,
-    configuration, cover_legacy, execution_plan, extend_findings, label_code_surface,
+    configuration, cover_legacy, execution_plan, extend_findings, label_code_surface_prepared,
     planned_folders, policy_attribution, selected_claim_assets, summarise_coverage,
-    take_planned_census, take_planned_constant_census, take_planned_legacy_census,
-    take_planned_todo_census, ungoverned_findings, verify_assemblies,
+    take_planned_legacy_census, take_planned_todo_census, ungoverned_findings, verify_assemblies,
     verify_configuration_with_plan, verify_indexes, verify_layers, verify_migrations,
     verify_planned_matrices,
 };
@@ -84,6 +83,10 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
             (test_sources, todo_sources)
         }
     };
+    let mut test_demand = plan.profiles().sources().to_vec();
+    test_demand.extend(test_sources.iter().cloned());
+    let mut facts =
+        crate::source_facts::SourceFacts::new(&test_demand, plan.profiles().constant_sources());
     let (profile, assets, profile_findings) = {
         let observation_span = crate::observation_span!("check.inventory.tests");
         crate::observation::apply_attribution(
@@ -93,7 +96,8 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
         let _observation_guard = observation_span.entered();
         {
             crate::observation::add(Counter::ChecksRun, 1);
-            let (test_census, _census_findings) = take_planned_census(root, &test_sources);
+            let (test_census, _census_findings) =
+                crate::census::take_planned_census_prepared(root, &test_sources, &mut facts);
             analyze_profile(&packages, &test_census)
         }
     };
@@ -163,7 +167,11 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
         {
             crate::observation::add(Counter::ChecksRun, 1);
             let (constant_census, constant_census_findings) =
-                take_planned_constant_census(root, plan.profiles().constant_sources());
+                crate::constant::take_planned_constant_census_prepared(
+                    root,
+                    plan.profiles().constant_sources(),
+                    &mut facts,
+                );
             let (constant, constants, constant_findings) =
                 analyze_constants(&constant_census, &pins);
             (
@@ -174,7 +182,8 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
             )
         }
     };
-    let (code, code_findings) = label_code_surface(plan);
+    let (code, code_findings) = label_code_surface_prepared(plan, &mut facts);
+    drop(facts);
     let code = code.with_legacy(&legacy_sites).with_constants(&constants);
 
     let (sources, carrier_findings) = plan.labels().read(root);

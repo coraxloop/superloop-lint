@@ -141,6 +141,7 @@ mod roster;
 mod selection;
 mod shape;
 mod snapshot;
+mod source_facts;
 mod spdx;
 mod subscribe;
 mod surface;

@@ -31,6 +31,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`dense_ordinary_spans_keep_their_block_and_mint`] | prose | Discarded ordinary spans still contribute to block text while a retained mint keeps its source location. |
 //! | [`reads_a_heading_mint_and_a_prose_citation`] | prose | In prose the same label reads as a mint at a heading and as a citation where it stands parenthesised in a sentence, so one document establishes a statement and refers back to it in the notation a reader already knows, and neither is a defect. |
 //! | [`fenced_blocks_do_not_participate`] | prose | A region that does not participate yields no occurrences and no findings: what stands in it is a token shown rather than a statement made. A fenced block is such a region, so a document may exhibit both mints and citations without making either. |
 //! | [`indented_code_blocks_do_not_participate`] | prose | cites (´claim:prose:a-non-participating-region-yields-neither-occurrence-nor-finding´) |
@@ -187,6 +188,7 @@ enum PendingItem {
 struct Scanner<'a> {
     path: &'a Path,
     source: &'a str,
+    locations: crate::finding::LineIndex<'a>,
     blocks: Vec<Block>,
     open: Vec<usize>,
     code_block_depth: usize,
@@ -200,10 +202,11 @@ struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    const fn new(path: &'a Path, source: &'a str) -> Self {
+    fn new(path: &'a Path, source: &'a str) -> Self {
         Self {
             path,
             source,
+            locations: crate::finding::LineIndex::new(source),
             blocks: Vec::new(),
             open: Vec::new(),
             code_block_depth: 0,
@@ -346,11 +349,11 @@ impl<'a> Scanner<'a> {
             return;
         }
 
-        let location = Location::new(self.path, self.source, start);
         let reading = read_span(interior, self.is_parenthesized(start, end));
 
         let item = match &reading {
             Reading::Occurrence { .. } => {
+                let location = self.locations.at(self.path, start);
                 occurrence_from_reading(&reading, Syntax::Prose, &location)
                     .map(|occurrence| PendingItem::Occurrence(Box::new(occurrence)))
             }
@@ -358,14 +361,14 @@ impl<'a> Scanner<'a> {
                 Box::new(Finding::NonParenthesizedImport {
                     prefix: prefix.clone(),
                     label: label.clone(),
-                    location,
+                    location: self.locations.at(self.path, start),
                 }),
             )),
             Reading::NearMiss { reason } => {
                 Some(PendingItem::Finding(Box::new(Finding::NearMiss {
                     text: interior.to_owned(),
                     reason: (*reason).to_owned(),
-                    location,
+                    location: self.locations.at(self.path, start),
                 })))
             }
             Reading::Text => {
@@ -447,7 +450,7 @@ impl<'a> Scanner<'a> {
                 item: PendingItem::Finding(Box::new(Finding::NearMiss {
                     text: interior.to_owned(),
                     reason: UNDELIMITED_IMPORT_REASON.to_owned(),
-                    location: Location::new(self.path, self.source, start + at),
+                    location: self.locations.at(self.path, start + at),
                 })),
             });
         }
@@ -479,7 +482,7 @@ impl<'a> Scanner<'a> {
         for block in &self.blocks {
             if block.unpaired_backtick {
                 scan.findings.push(Finding::UnpairedBacktick {
-                    location: Location::new(self.path, self.source, block.start),
+                    location: self.locations.at(self.path, block.start),
                 });
             }
         }
@@ -798,6 +801,20 @@ mod tests {
 
         assert_eq!(labels(&scan), Vec::<String>::new());
         assert_eq!(scan.findings(), []);
+    }
+
+    /// ´test:unit:dense-ordinary-spans-keep-their-block-and-mint´
+    #[test]
+    fn dense_ordinary_spans_keep_their_block_and_mint() {
+        let source = format!("## {} · `sec:demo:dense`\n", "`word` ".repeat(1024));
+        let result = scan(&source);
+        assert_eq!(labels(&result), ["sec:demo:dense"]);
+        assert_eq!(result.findings(), []);
+        assert!(result.blocks()[0].text().contains("word word word"));
+        assert_eq!(
+            result.occurrences()[0].location().offset(),
+            source.find("`sec:demo:dense`").unwrap_or(0)
+        );
     }
 
     /// An ordinary code span contributes words to a candidate head block,

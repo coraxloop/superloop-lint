@@ -3,8 +3,8 @@
 
 use super::{
     CoverageReport, ExecutionPlan, GraphReport, Label, Path, ReportedFinding, ShapeReport,
-    analyze_claims, analyze_selected, code_surface, configuration, cover, dangling, execution_plan,
-    summarise, summarise_coverage, summarise_shape, take_planned_census,
+    analyze_claims, analyze_selected, configuration, cover, dangling, execution_plan, summarise,
+    summarise_coverage, summarise_shape,
 };
 use crate::observation::{Counter, StageDescriptor as Stage, StageMode as Mode};
 
@@ -44,13 +44,22 @@ pub fn report(root: &Path, label: Option<&Label>, hubs: usize) -> GraphReport {
 
 pub fn report_with_plan(plan: &ExecutionPlan, label: Option<&Label>, hubs: usize) -> GraphReport {
     let _stage = crate::observation_span!("report.collect").entered();
+    let mut facts = crate::source_facts::SourceFacts::new(
+        plan.profiles().sources(),
+        plan.profiles().constant_sources(),
+    );
     let root = plan.root();
     let packages = plan.workspace().packages().to_vec();
-    let (test_census, _census_findings) = take_planned_census(root, plan.profiles().sources());
+    let (test_census, _census_findings) =
+        crate::census::take_planned_census_prepared(root, plan.profiles().sources(), &mut facts);
     let (assets, _cover_findings) = cover(&packages, &test_census);
 
     let (sources, _carrier_findings) = plan.labels().read(root);
-    let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
+    let (analysis, _) = analyze_selected(
+        plan,
+        &sources,
+        &super::code_surface_prepared(plan, &assets, &mut facts),
+    );
 
     GraphReport {
         root: root.to_string_lossy().into_owned(),
@@ -88,14 +97,23 @@ pub fn coverage(root: &Path, uncited: usize) -> CoverageReport {
 
 pub fn coverage_with_plan(plan: &ExecutionPlan, uncited: usize) -> CoverageReport {
     let _stage = crate::observation_span!("coverage.collect").entered();
+    let mut facts = crate::source_facts::SourceFacts::new(
+        plan.profiles().sources(),
+        plan.profiles().constant_sources(),
+    );
     let root = plan.root();
     let packages = plan.workspace().packages().to_vec();
     let adoption = plan.labels().adoption();
-    let (test_census, _census_findings) = take_planned_census(root, plan.profiles().sources());
+    let (test_census, _census_findings) =
+        crate::census::take_planned_census_prepared(root, plan.profiles().sources(), &mut facts);
     let (assets, _cover_findings) = cover(&packages, &test_census);
 
     let (sources, _carrier_findings) = plan.labels().read(root);
-    let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
+    let (analysis, _) = analyze_selected(
+        plan,
+        &sources,
+        &super::code_surface_prepared(plan, &assets, &mut facts),
+    );
 
     // The report counts what is written and holds nobody to writing it, so the
     // closed set is the one input this command has no use for.

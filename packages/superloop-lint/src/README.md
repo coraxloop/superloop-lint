@@ -4,6 +4,10 @@
 
 |Test|Area|Claim|
 |----|----|-----|
+|(`test:unit:indexed-locations-preserve-byte-and-character-positions`)|finding|A paired index agrees with the retained constructor on clamping, line starts, and byte or character columns.|
+|(`test:unit:dense-ordinary-spans-keep-their-block-and-mint`)|prose|Dense ordinary spans keep block text while a mint keeps its source offset.|
+|(`test:unit:prepared-test-facts-track-current-bytes`)|application|A compiled plan supplies source demand; unchanged bytes reuse one Rust parse, changed bytes replace it, and failed reads remain visible.|
+|(`test:unit:prepared-facts-share-demand-and-isolate-extraction`)|plan|Overlapping Rust facts share one parse, while test-only demand, package identity and extraction failure remain independent.|
 |(`test:unit:recognizer-table`)|refused|Selected structural and declared lexical forms report their exact subjects; documented false negatives remain empty.|
 |(`test:unit:carrier-table`)|refused|Participating Markdown regions and destinations yield findings while display and label spans do not.|
 |(`test:unit:configuration-table`)|declaration|Refused selections decode equivalently and reject invalid declared forms.|

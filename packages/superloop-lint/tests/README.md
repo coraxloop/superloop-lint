@@ -4,6 +4,7 @@
 
 |Test|Area|Claim|
 |----|----|-----|
+|(`test:integration:prepared-check-keeps-observation-out-of-results`)|integration|Capturing a prepared check preserves its complete library report and the CLI publishes a separate observation.|
 |(`test:integration:refused-patterns-end-to-end`)|refused|Check reports a selected word, append records one counted allowance, and check then passes with the finding tolerated.|
 |(`test:integration:runtime-fixture-executes-after-publication`)|identity|A published reader fixture executes through the production command.|
 |(`test:integration:python-runtime-is-evidence-beside-stable-build-identity`)|identity|Build reports retain the reader process's runtime and change only that member when the same reader protocol reports another implementation version.|
@@ -108,7 +109,7 @@
 |(`test:integration:destination-publication-error-preserves-primitive-error`)|observation|Publication errors keep primitive identity and effects.|
 |(`test:integration:reader-counts-each-acquisition`)|observation|Repeated acquisitions count separately.|
 |(`test:integration:reader-counts-invalid-utf8-read-failure`)|observation|A failed read counts once.|
-|(`test:integration:reader-probe-reaches-selected-python`)|observation|Python readiness enters the probe stage.|
+|(`test:integration:reader-probe-reaches-selected-python`)|observation|Python readiness enters the probe stage; shared Rust facts produce one actual parse attempt or failure per source.|
 |(`test:integration:verification-has-completed-work-without-lowering`)|observation|Burn verification does not lower lists.|
 |(`test:integration:write-and-refused-maintenance-preserve-effects`)|observation|Burn write and refusal retain effects.|
 |(`test:integration:failed-maintenance-publication-discloses-possible-write`)|observation|A failed JSON publication warns that its list write may have succeeded.|

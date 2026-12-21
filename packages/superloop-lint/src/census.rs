@@ -333,6 +333,15 @@ pub fn take_census(
 /// Take the test census from the execution plan's finite source projection.
 #[must_use]
 pub fn take_planned_census(root: &Path, sources: &[ProfileSource]) -> (Census, Vec<Finding>) {
+    let mut facts = crate::source_facts::SourceFacts::new(sources, &[]);
+    take_planned_census_prepared(root, sources, &mut facts)
+}
+
+pub fn take_planned_census_prepared(
+    root: &Path,
+    sources: &[ProfileSource],
+    facts: &mut crate::source_facts::SourceFacts,
+) -> (Census, Vec<Finding>) {
     let mut census = Census::default();
     let mut findings = Vec::new();
 
@@ -351,7 +360,7 @@ pub fn take_planned_census(root: &Path, sources: &[ProfileSource]) -> (Census, V
 
         census.files_scanned += 1;
 
-        match scan_source(source.package(), path, &text) {
+        match facts.tests(source.package(), path, &text) {
             Ok(tests) => census.tests.extend(
                 tests
                     .into_iter()
@@ -405,10 +414,19 @@ pub fn scan_source(package: &str, path: &Path, text: &str) -> Result<Vec<TestFun
             error.to_string()
         })?
     };
-    let starts = line_starts(text);
+    scan_parsed_source(package, path, text, &file)
+}
+
+pub fn scan_parsed_source(
+    package: &str,
+    path: &Path,
+    text: &str,
+    file: &syn::File,
+) -> Result<Vec<TestFunction>, String> {
+    let index = crate::finding::LineIndex::new(text);
     let mut tests = Vec::new();
 
-    walk_items(&file.items, package, path, text, &starts, &mut tests)?;
+    walk_items(&file.items, package, path, text, &index, &mut tests)?;
 
     Ok(tests)
 }
@@ -422,19 +440,19 @@ fn walk_items(
     package: &str,
     path: &Path,
     text: &str,
-    starts: &[usize],
+    index: &crate::finding::LineIndex<'_>,
     tests: &mut Vec<TestFunction>,
 ) -> Result<(), String> {
     for item in items {
         match item {
             Item::Fn(function) => {
-                if let Some(covered) = cover(function, package, path, text, starts) {
+                if let Some(covered) = cover(function, package, path, text, index) {
                     tests.push(covered);
                 }
             }
             Item::Mod(module) => {
                 if let Some((_brace, inner)) = &module.content {
-                    walk_items(inner, package, path, text, starts, tests)?;
+                    walk_items(inner, package, path, text, index, tests)?;
                 }
             }
             Item::Macro(invocation)
@@ -454,7 +472,7 @@ fn walk_items(
                     })?
                 };
                 if let Some(file) = parsed {
-                    walk_items(&file.items, package, path, text, starts, tests)?;
+                    walk_items(&file.items, package, path, text, index, tests)?;
                 }
             }
             _ => {}
@@ -469,7 +487,7 @@ fn cover(
     package: &str,
     path: &Path,
     text: &str,
-    starts: &[usize],
+    index: &crate::finding::LineIndex<'_>,
 ) -> Option<TestFunction> {
     if !function.attrs.iter().any(is_test_attribute) {
         return None;
@@ -483,16 +501,16 @@ fn cover(
         .min()
         .unwrap_or(identifier.line);
 
-    let offset = byte_offset(text, starts, identifier.line, identifier.column);
+    let offset = byte_offset(text, index.starts(), identifier.line, identifier.column);
 
     Some(TestFunction {
         package: package.to_owned(),
         owner: package.to_owned(),
         path: path.to_path_buf(),
         function: function.sig.ident.to_string(),
-        location: Location::new(path, text, offset),
+        location: index.at(path, offset),
         attribute_line,
-        indent: indent_of(text, starts, attribute_line),
+        indent: indent_of(text, index.starts(), attribute_line),
         doc: read_doc(&function.attrs),
     })
 }

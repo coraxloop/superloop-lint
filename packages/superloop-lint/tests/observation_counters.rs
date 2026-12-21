@@ -74,6 +74,7 @@ fn reader_counts_invalid_utf8_read_failure() {
 }
 
 /// A selected Python source runs the readiness probe before the command.
+/// Shared Rust facts parse the current source once, including a failed parse.
 ///
 /// # Panics
 /// Panics only if the fixed package or its reader probe counter differs.
@@ -126,8 +127,8 @@ fn reader_probe_reaches_selected_python() {
             .map(|row| row["counts"][key].as_u64().unwrap_or(0))
             .sum::<u64>()
     };
-    assert_eq!(count("parse_rust_attempts"), 2, "{payload}");
-    assert_eq!(count("parse_attempts"), 2, "{payload}");
+    assert_eq!(count("parse_rust_attempts"), 1, "{payload}");
+    assert_eq!(count("parse_attempts"), 1, "{payload}");
     assert_eq!(count("parse_rust_failures"), 0);
     fixture::write(root.path(), "packages/demo/src/lib.rs", "fn broken( {\n");
     let failed = fixture::observable(root.path(), &["check"]);
@@ -141,8 +142,8 @@ fn reader_probe_reaches_selected_python() {
             .map(|row| row["counts"][key].as_u64().unwrap_or(0))
             .sum::<u64>()
     };
-    assert_eq!(failure_count("parse_rust_attempts"), 2, "{failed_payload}");
-    assert_eq!(failure_count("parse_attempts"), 2, "{failed_payload}");
-    assert_eq!(failure_count("parse_rust_failures"), 2, "{failed_payload}");
-    assert_eq!(failure_count("parse_failures"), 2, "{failed_payload}");
+    assert_eq!(failure_count("parse_rust_attempts"), 1, "{failed_payload}");
+    assert_eq!(failure_count("parse_attempts"), 1, "{failed_payload}");
+    assert_eq!(failure_count("parse_rust_failures"), 1, "{failed_payload}");
+    assert_eq!(failure_count("parse_failures"), 1, "{failed_payload}");
 }

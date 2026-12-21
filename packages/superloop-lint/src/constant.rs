@@ -103,7 +103,7 @@ use syn::{Attribute, Expr, ImplItem, Item, Lit, Meta, TraitItem, Type};
 
 #[cfg(test)]
 use crate::census::collect_rust_sources;
-use crate::census::{DocComment, byte_offset, line_starts, read_doc};
+use crate::census::{DocComment, byte_offset, read_doc};
 use crate::comment::LEADERS;
 use crate::finding::{Finding, Location, UnwarrantedPinReason};
 use crate::label::Label;
@@ -1313,6 +1313,15 @@ pub fn take_planned_constant_census(
     root: &Path,
     sources: &[ProfileSource],
 ) -> (ConstantCensus, Vec<Finding>) {
+    let mut facts = crate::source_facts::SourceFacts::new(&[], sources);
+    take_planned_constant_census_prepared(root, sources, &mut facts)
+}
+
+pub fn take_planned_constant_census_prepared(
+    root: &Path,
+    sources: &[ProfileSource],
+    facts: &mut crate::source_facts::SourceFacts,
+) -> (ConstantCensus, Vec<Finding>) {
     let mut census = ConstantCensus::default();
     let mut findings = Vec::new();
 
@@ -1331,7 +1340,7 @@ pub fn take_planned_constant_census(
 
         census.files_scanned += 1;
 
-        match scan_constants(source.package(), path, &text) {
+        match facts.constants(source.package(), path, &text) {
             Ok(declarations) => census.declarations.extend(declarations),
             Err(message) => findings.push(Finding::SourceParseFailure {
                 path: crate::pattern::display_path(path),
@@ -1390,18 +1399,28 @@ pub fn scan_constants(
             error.to_string()
         })?
     };
-    let starts = line_starts(text);
+    Ok(scan_parsed_constants(package, path, text, &file))
+}
+
+pub fn scan_parsed_constants(
+    package: &str,
+    path: &Path,
+    text: &str,
+    file: &syn::File,
+) -> Vec<ConstantDeclaration> {
+    let index = crate::finding::LineIndex::new(text);
     let mut declarations = Vec::new();
     let source = Source {
         package,
         path,
         text,
-        starts: &starts,
+        starts: index.starts(),
+        index: &index,
     };
 
     walk_items(&file.items, &source, &mut declarations);
 
-    Ok(declarations)
+    declarations
 }
 
 /// The source one census entry is being read out of.
@@ -1410,6 +1429,7 @@ struct Source<'a> {
     path: &'a Path,
     text: &'a str,
     starts: &'a [usize],
+    index: &'a crate::finding::LineIndex<'a>,
 }
 
 /// Walk a module body, descending into every inline module the census reads.
@@ -1561,13 +1581,13 @@ fn push_declaration(
     let offset = byte_offset(source.text, source.starts, position.line, position.column);
     let doc = read_doc(attributes);
     let doc_locations = doc.as_ref().map_or_else(Vec::new, |doc| {
-        doc_line_locations(doc, source.path, source.text, source.starts)
+        doc_line_locations(doc, source.path, source.index)
     });
 
     found.push(ConstantDeclaration {
         package: source.package.to_owned(),
         path: source.path.to_path_buf(),
-        location: Location::new(source.path, source.text, offset),
+        location: source.index.at(source.path, offset),
         doc,
         doc_locations,
         value: value.map(|value| normalise_value(value, source.text, source.starts)),
@@ -1606,12 +1626,12 @@ fn push_invocation(
 
     let position = invocation.mac.path.span().start();
     let offset = byte_offset(source.text, source.starts, position.line, position.column);
-    let doc_locations = doc_line_locations(&doc, source.path, source.text, source.starts);
+    let doc_locations = doc_line_locations(&doc, source.path, source.index);
 
     found.push(ConstantDeclaration {
         package: source.package.to_owned(),
         path: source.path.to_path_buf(),
-        location: Location::new(source.path, source.text, offset),
+        location: source.index.at(source.path, offset),
         doc: Some(doc),
         doc_locations,
         value: Some(invocation_tokens(
@@ -1666,15 +1686,14 @@ fn invocation_tokens(invocation: &syn::Macro, text: &str, starts: &[usize]) -> S
 fn doc_line_locations(
     doc: &DocComment,
     path: &Path,
-    text: &str,
-    starts: &[usize],
+    index: &crate::finding::LineIndex<'_>,
 ) -> Vec<Location> {
     if !doc.is_line_oriented() || doc.last_line() + 1 != doc.first_line() + doc.lines().len() {
         return Vec::new();
     }
 
     (doc.first_line()..=doc.last_line())
-        .map(|line| Location::new(path, text, byte_offset(text, starts, line, 0)))
+        .map(|line| index.at(path, byte_offset(index.source(), index.starts(), line, 0)))
         .collect()
 }
 

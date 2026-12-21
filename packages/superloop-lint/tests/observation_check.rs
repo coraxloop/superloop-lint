@@ -8,8 +8,44 @@
 //! | Test | Area | Claim |
 //! |------|------|-------|
 //! | [`every_admitted_selector_emits_one_root`] | integration | Every admitted selector freezes one schema-2 root, including refusals. |
+//! | [`prepared_check_keeps_observation_out_of_results`] | integration | Capturing a prepared check preserves its complete library report and the CLI still publishes a separate observation. |
+
+#[path = "support/observation_fixtures.rs"]
+mod fixtures;
+#[allow(dead_code)]
+#[path = "support/observation.rs"]
+mod observation;
 
 use std::process::Command;
+use superloop_lint::observation::{Entry, record_operation};
+
+/// A prepared check has the same result with and without observation capture.
+///
+/// # Panics
+/// Panics only if the fixed fixture cannot compile or its report changes.
+/// ´test:integration:prepared-check-keeps-observation-out-of-results´
+#[test]
+fn prepared_check_keeps_observation_out_of_results() {
+    let root = fixtures::build_mode_fixture("# One\n");
+    let plan = superloop_lint::ExecutionPlan::compile(
+        root.path(),
+        superloop_lint::configuration(root.path()),
+    )
+    .expect("plan");
+    let unobserved_report = superloop_lint::check_with_plan(&plan);
+    let captured = record_operation(
+        superloop_lint::observation_profile("check"),
+        Entry::LibraryRoot,
+        |_| superloop_lint::check_with_plan(&plan),
+    );
+    assert_eq!(
+        serde_json::to_value(unobserved_report).expect("plain report"),
+        serde_json::to_value(captured.value).expect("captured report"),
+    );
+    let output = fixtures::observable(root.path(), &["check"]);
+    let payload = observation::final_observation(&output);
+    assert_eq!(payload["operation"], "check");
+}
 
 /// Every admitted selector freezes one schema-2 root, including refusals.
 ///

@@ -27,6 +27,7 @@ pkg_superloop_lint_rust = files(
   'src/carrier.rs',
   'src/catalogue.rs',
   'src/census.rs',
+  'src/source_facts.rs',
   'src/claim.rs',
   'src/code.rs',
   'src/comment.rs',

@@ -23,6 +23,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`indexed_locations_preserve_byte_and_character_positions`] | finding | A paired index gives the same clamped byte offsets and character columns as the retained constructor, including interior Unicode bytes and final newlines. |
 //! | [`a_location_names_its_path_in_the_reversible_display`] | finding | A location prints and serializes the same reversible path a list accepts, while its byte path preserves a literal percent that decoding the native name would misread. |
 //! | [`counts_lines_and_columns_from_one`] | report | A location counts lines and columns from one, the way an editor does, so a reported position can be typed straight into one: the first byte of a source is line one column one, and the count restarts at each newline. |
 //! | [`counts_columns_in_characters`] | report | Columns are counted in characters rather than bytes, so an accented letter earlier in the line does not push the reported column past where the reader's cursor actually sits. |
@@ -191,6 +192,52 @@ impl Location {
                 data.key_path
             )
         })
+    }
+}
+
+/// A source and its canonical line starts kept together for location lookups.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the indexed-location interface is crate scoped"
+)]
+pub(crate) struct LineIndex<'a> {
+    source: &'a str,
+    starts: Vec<usize>,
+}
+
+impl<'a> LineIndex<'a> {
+    pub(crate) fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            starts: crate::census::line_starts(source),
+        }
+    }
+
+    pub(crate) const fn source(&self) -> &'a str {
+        self.source
+    }
+
+    pub(crate) fn starts(&self) -> &[usize] {
+        &self.starts
+    }
+
+    pub(crate) fn at(&self, path: impl Into<PathBuf>, offset: usize) -> Location {
+        let clamped = offset.min(self.source.len());
+        let line = self.starts.partition_point(|&start| start <= clamped);
+        let line_start = self.starts[line - 1];
+        // Offsets can land inside a UTF-8 scalar after macro text decoding.
+        let column = self
+            .source
+            .get(line_start..clamped)
+            .map_or(clamped - line_start, |text| text.chars().count())
+            + 1;
+        Location {
+            path: path.into(),
+            line,
+            column,
+            offset: clamped,
+            data: None,
+        }
     }
 }
 
@@ -2990,10 +3037,34 @@ impl fmt::Display for Finding {
 
 #[cfg(test)]
 mod tests {
-    use super::{Finding, Location, MissingLabelReason, Severity, UngovernedCause};
+    use super::{Finding, LineIndex, Location, MissingLabelReason, Severity, UngovernedCause};
     use crate::label::Label;
     use crate::pattern::BytePath;
     use crate::report::ReportedFinding;
+
+    /// ´test:unit:indexed-locations-preserve-byte-and-character-positions´
+    #[test]
+    fn indexed_locations_preserve_byte_and_character_positions() {
+        for source in ["", "a\n", "\n\n", "a\r\nb\r", "a\rb\t", "é\n🦉x"] {
+            let index = LineIndex::new(source);
+            assert_eq!(index.source(), source);
+            for offset in 0..=source.len() + 2 {
+                assert_eq!(
+                    index.at("a.md", offset),
+                    Location::new("a.md", source, offset)
+                );
+            }
+        }
+        let index = LineIndex::new("é\n");
+        assert_eq!(
+            (index.at("a.md", 1).line, index.at("a.md", 1).column),
+            (1, 2)
+        );
+        assert_eq!(
+            (index.at("a.md", 3).line, index.at("a.md", 3).column),
+            (2, 1)
+        );
+    }
 
     /// Subject fields are selected by kind rather than by source location.
     ///

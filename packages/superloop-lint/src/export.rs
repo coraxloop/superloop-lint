@@ -21,8 +21,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::application::{analyze_selected, code_surface};
-use crate::census::take_planned_census;
+use crate::application::analyze_selected;
 use crate::engine::Surface;
 use crate::head::read_heads;
 use crate::label::Label;
@@ -90,13 +89,25 @@ impl UnpublishedLabels {
 /// Publication uses these sites rather than a second label recognizer.
 #[must_use]
 pub fn citation_targets(plan: &ExecutionPlan) -> Vec<crate::engine::ResolvedCitation> {
-    let (census, _) = take_planned_census(plan.root(), plan.profiles().sources());
+    let mut facts = crate::source_facts::SourceFacts::new(
+        plan.profiles().sources(),
+        plan.profiles().constant_sources(),
+    );
+    let (census, _) = crate::census::take_planned_census_prepared(
+        plan.root(),
+        plan.profiles().sources(),
+        &mut facts,
+    );
     let (assets, _) = cover(plan.workspace().packages(), &census);
     let (sources, _) = plan.labels().read(plan.root());
-    analyze_selected(plan, &sources, &code_surface(plan, &assets))
-        .0
-        .resolutions()
-        .to_vec()
+    analyze_selected(
+        plan,
+        &sources,
+        &crate::application::code_surface_prepared(plan, &assets, &mut facts),
+    )
+    .0
+    .resolutions()
+    .to_vec()
 }
 
 /// Versioned executable protocol for resolved citation sites; it carries no heads or prose.
@@ -681,10 +692,19 @@ fn collect_export_rows(
 ) -> Result<BTreeMap<String, Vec<LabelRow>>, String> {
     use crate::observation::{WorkCounter as Counter, add_work};
     let root = plan.root();
-    let (census, _findings) = take_planned_census(root, plan.profiles().sources());
+    let mut facts = crate::source_facts::SourceFacts::new(
+        plan.profiles().sources(),
+        plan.profiles().constant_sources(),
+    );
+    let (census, _findings) =
+        crate::census::take_planned_census_prepared(root, plan.profiles().sources(), &mut facts);
     let (assets, _findings) = cover(plan.workspace().packages(), &census);
     let (sources, _findings) = plan.labels().read(root);
-    let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
+    let (analysis, _) = analyze_selected(
+        plan,
+        &sources,
+        &crate::application::code_surface_prepared(plan, &assets, &mut facts),
+    );
     let mut heads = BTreeMap::new();
     for source in &sources {
         let scan = {

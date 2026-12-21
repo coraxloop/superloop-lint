@@ -36,6 +36,7 @@
 //! | [`plan_dependencies_match_the_current_constructor`] | plan | Compiled dependency templates preserve the retiring verifier's exact findings, while their stored schedule places declared prerequisites before the pairs that require them. |
 //! | [`label_plan_matches_the_current_carrier_and_observations`] | plan | The activated-owner label projection agrees source-for-source and observation-for-observation with the retiring carrier under declared ownership: DEMO names the owner even though the crate is example-demo. |
 //! | [`profile_plan_matches_the_current_census_sources_and_observations`] | plan | The finite test, to-do, constant, commentary, and matrix projections agree row-for-row with the analyzer-owned source walks they replace. |
+//! | [`prepared_facts_share_demand_and_isolate_extraction`] | plan | Overlapping test and constant demand shares one parse; test-only fallback, package identity and independent extraction remain complete. |
 //! | [`content_plan_matches_the_three_current_policy_selections`] | plan | SPDX constitutive inclusion and the interchange and file-path diagnostic glosses preserve every governed row, selection finding, and named exclusion. |
 //! | [`migration_and_publication_runs_match_the_current_programs`] | plan | Burn surfaces, ratchet rows, census observations, publication rows, assembled bytes, and assembly findings agree with the retiring paths. |
 
@@ -2202,6 +2203,88 @@ mod tests {
     use crate::snapshot::{OwnerRow, Pair};
     use crate::universe::{IgnoreRow, UniverseKind};
     use crate::workspace::Package;
+
+    /// Shared demand parses once, while an unplanned constant request remains complete.
+    /// A test walker failure does not erase independently extracted constants.
+    ///
+    /// # Panics
+    /// Panics only if the fixed source facts or their parse counts change.
+    /// ´test:unit:prepared-facts-share-demand-and-isolate-extraction´
+    #[test]
+    fn prepared_facts_share_demand_and_isolate_extraction() {
+        use super::ProfileSource;
+
+        let source = ProfileSource {
+            package: "demo".to_owned(),
+            owner: "OWNER_A".to_owned(),
+            package_directory: PathBuf::from("src"),
+            path: PathBuf::from("src/lib.rs"),
+        };
+        let test_only = ProfileSource {
+            path: PathBuf::from("src/tests/only.rs"),
+            ..source.clone()
+        };
+        let other_package = ProfileSource {
+            package: "other".to_owned(),
+            owner: "OWNER_B".to_owned(),
+            ..source.clone()
+        };
+        let mut facts = crate::source_facts::SourceFacts::new(
+            &[source.clone(), test_only.clone(), other_package.clone()],
+            std::slice::from_ref(&source),
+        );
+        let text = "#[test]\nfn alpha() {}\nconst LIMIT: usize = 7;\n";
+        let tests = facts
+            .tests(source.package(), source.path(), text)
+            .expect("planned tests");
+        assert_eq!(tests.len(), 1);
+        assert_eq!(tests[0].function(), "alpha");
+        assert_eq!(tests[0].package(), "demo");
+        assert_eq!(tests[0].owner(), "demo");
+        assert_eq!(source.owner(), "OWNER_A");
+        let constants = facts
+            .constants(source.package(), source.path(), text)
+            .expect("planned constants");
+        assert_eq!(constants.len(), 1);
+        assert_eq!(constants[0].value(), Some("7"));
+        assert_eq!(constants[0].package(), "demo");
+        assert_eq!(facts.parse_count(), 1);
+
+        let other = facts
+            .tests(other_package.package(), other_package.path(), text)
+            .expect("other package tests");
+        assert_eq!(other[0].package(), "other");
+        assert_eq!(other_package.owner(), "OWNER_B");
+        assert_eq!(facts.parse_count(), 2);
+
+        let test_only_text = "#[test]\nfn only() {}\nconst EXTRA: usize = 9;\n";
+        let only = facts
+            .tests(test_only.package(), test_only.path(), test_only_text)
+            .expect("test-only source");
+        assert_eq!(only[0].function(), "only");
+        assert_eq!(facts.parse_count(), 3);
+        let extra = facts
+            .constants(test_only.package(), test_only.path(), test_only_text)
+            .expect("unplanned constants fall back");
+        assert_eq!(extra.len(), 1);
+        assert_eq!(extra[0].value(), Some("9"));
+        assert_eq!(facts.parse_count(), 4);
+
+        let walker_failure = "probe! { #[test] fn }\nconst LIMIT: usize = 7;\n";
+        assert!(
+            facts
+                .tests(source.package(), source.path(), walker_failure)
+                .is_err()
+        );
+        assert_eq!(
+            facts
+                .constants(source.package(), source.path(), walker_failure)
+                .expect("independent constants")[0]
+                .value(),
+            Some("7")
+        );
+        assert_eq!(facts.parse_count(), 5);
+    }
 
     fn path(display: &str) -> BytePath {
         BytePath::from_bytes(display.as_bytes()).expect("a relative fixture path")
