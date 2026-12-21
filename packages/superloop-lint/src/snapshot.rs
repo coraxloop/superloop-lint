@@ -551,7 +551,7 @@ pub enum Refusal {
     },
     /// An imported owner also claims a partition of this tree.
     ImportedPartition {
-        /// The imported owner.
+        /// The imported effective owner names, comma-separated for a roster.
         owner: String,
     },
     /// An imported prefix is also derived from a package in this workspace.
@@ -561,7 +561,7 @@ pub enum Refusal {
     },
     /// A published registry cannot be admitted.
     ImportedRegistry {
-        /// The imported owner.
+        /// The asserted or effective owner, empty when a new-form row has none yet.
         owner: String,
         /// The declared repository-relative path.
         registry: String,
@@ -863,10 +863,19 @@ impl fmt::Display for Refusal {
                     "{DIRECTORY}/{OWNERS_FILE}: {owner}: not a well-formed owner prefix"
                 )
             }
-            Self::ImportedPartition { owner } => write!(
-                formatter,
-                "{DIRECTORY}/{OWNERS_FILE}: imported owner {owner} cannot take a partition"
-            ),
+            Self::ImportedPartition { owner } => {
+                if owner.contains(", ") {
+                    write!(
+                        formatter,
+                        "{DIRECTORY}/{OWNERS_FILE}: imported owners {owner} cannot take a partition"
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "{DIRECTORY}/{OWNERS_FILE}: imported owner {owner} cannot take a partition"
+                    )
+                }
+            }
             Self::ImportedPackage { owner } => write!(
                 formatter,
                 "{DIRECTORY}/{OWNERS_FILE}: imported owner {owner} cannot name a package in this workspace"
@@ -875,10 +884,26 @@ impl fmt::Display for Refusal {
                 owner,
                 registry,
                 problem,
-            } => write!(
-                formatter,
-                "{DIRECTORY}/{OWNERS_FILE}: import {owner} at {registry}: {problem}"
-            ),
+            } => {
+                if owner.is_empty() && registry.is_empty() {
+                    write!(formatter, "{DIRECTORY}/{OWNERS_FILE}: import: {problem}")
+                } else if owner.is_empty() {
+                    write!(
+                        formatter,
+                        "{DIRECTORY}/{OWNERS_FILE}: import at {registry}: {problem}"
+                    )
+                } else if registry.is_empty() {
+                    write!(
+                        formatter,
+                        "{DIRECTORY}/{OWNERS_FILE}: import {owner}: {problem}"
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "{DIRECTORY}/{OWNERS_FILE}: import {owner} at {registry}: {problem}"
+                    )
+                }
+            }
             Self::SelfReach { owner } => {
                 write!(
                     formatter,
@@ -3508,13 +3533,7 @@ fn imported_rows(
 ) -> BTreeMap<String, NormalizedImport> {
     let mut normalized: BTreeMap<String, NormalizedImport> = BTreeMap::new();
     for row in rows {
-        let context = row.owner.as_deref().unwrap_or(&row.registry);
-        if row.partition.is_some() {
-            refusals.push(Refusal::ImportedPartition {
-                owner: context.to_owned(),
-            });
-            continue;
-        }
+        let context = row.owner.as_deref().unwrap_or("");
         let path = Path::new(&row.registry);
         if row.registry.is_empty()
             || !path
@@ -3627,6 +3646,37 @@ fn imported_rows(
                             "invalid import prefix: {}",
                             row.prefix.as_deref().unwrap_or_default()
                         ),
+                    });
+                    continue;
+                }
+                if let Some((source_owner, effective)) = row
+                    .renames
+                    .iter()
+                    .find(|(_, effective)| crate::label::Prefix::parse(effective).is_none())
+                {
+                    refusals.push(Refusal::ImportedRegistry {
+                        owner: effective.clone(),
+                        registry: row.registry.clone(),
+                        problem: format!(
+                            "source owner {source_owner}, effective owner {effective}: invalid effective owner"
+                        ),
+                    });
+                    continue;
+                }
+                if row.partition.is_some() {
+                    let owners = local_owners
+                        .iter()
+                        .map(|source_owner| {
+                            row.renames.get(source_owner).cloned().unwrap_or_else(|| {
+                                row.prefix.as_deref().or(source_prefix).map_or_else(
+                                    || source_owner.clone(),
+                                    |prefix| format!("{prefix}-{source_owner}"),
+                                )
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    refusals.push(Refusal::ImportedPartition {
+                        owner: owners.join(", "),
                     });
                     continue;
                 }

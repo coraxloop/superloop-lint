@@ -19,7 +19,7 @@ fn verification_has_completed_work_without_lowering() {
     let root = fixtures::build_mode_fixture("# One\n");
     let verify = fixtures::observable(root.path(), &["burn"]);
     let record = observation::final_observation(&verify);
-    assert_eq!(record["coverage"]["profile"], "burn-verify-spans-v1");
+    assert_eq!(record["coverage"]["profile"], "burn-verify-spans-v2");
     assert_eq!(record["operation"], "burn");
     assert_eq!(record["schema"], 2);
     assert!(verify.status.success());
@@ -43,10 +43,18 @@ fn verification_has_completed_work_without_lowering() {
 #[test]
 fn write_and_refused_maintenance_preserve_effects() {
     let root = fixtures::build_mode_fixture("# One\n");
+    let audit = fixtures::observable(root.path(), &["burn", "--audit"]);
+    let audit_record = observation::final_observation(&audit);
+    assert_eq!(audit_record["detail_complete"], true);
+    assert_eq!(audit_record["loss"]["undeclared_stages"], 0);
+    assert_eq!(audit_record["loss"]["undeclared_counters"], 0);
     let write = fixtures::observable(root.path(), &["burn", "--write"]);
     assert!(write.status.success());
     let record = observation::final_observation(&write);
-    assert_eq!(record["coverage"]["profile"], "burn-write-spans-v2");
+    assert_eq!(record["coverage"]["profile"], "burn-write-spans-v3");
+    assert_eq!(record["detail_complete"], true);
+    assert_eq!(record["loss"]["undeclared_stages"], 0);
+    assert_eq!(record["loss"]["undeclared_counters"], 0);
     assert!(
         observation::stage_by_path(&record, &["burn", "burn.maintenance.write"])["invocations"]
             .as_u64()
@@ -56,7 +64,7 @@ fn write_and_refused_maintenance_preserve_effects() {
 
     let refused = fixtures::observable(root.path(), &["burn", "--audit", "--owner", "UNKNOWN"]);
     let refusal = observation::final_observation(&refused);
-    assert_eq!(refusal["coverage"]["profile"], "burn-maintenance-spans-v2");
+    assert_eq!(refusal["coverage"]["profile"], "burn-maintenance-spans-v3");
     assert!(refusal["stages"].as_array().is_some_and(|stages| {
         stages
             .iter()
@@ -117,7 +125,7 @@ fn append_reports_incomplete_observation_without_changing_lists() {
     assert_eq!(answer["targets"][0]["coverage"], "evaluation_failed");
     assert_eq!(std::fs::read(lists).expect("lists after append"), before);
     let record = observation::final_observation(&output);
-    assert_eq!(record["coverage"]["profile"], "burn-maintenance-spans-v2");
+    assert_eq!(record["coverage"]["profile"], "burn-maintenance-spans-v3");
     let append = observation::stage_by_path(&record, &["burn", "burn.maintenance.append"]);
     assert_eq!(append["outcomes"]["completed"], 1);
 }

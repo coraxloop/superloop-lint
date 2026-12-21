@@ -32,6 +32,18 @@ fn verify_and_write_keep_the_same_publication() {
             .unwrap_or(0)
             > 0
     );
+    let markdown_parses: u64 = verify_record["stages"]
+        .as_array()
+        .expect("stage rows")
+        .iter()
+        .filter(|row| row["name"] == "reader.markdown")
+        .map(|row| {
+            row["counts"]["parse_markdown_attempts"]
+                .as_u64()
+                .unwrap_or(0)
+        })
+        .sum();
+    assert!(markdown_parses > 0, "{verify_record}");
 
     let write = fixtures::observable(root.path(), &["assemble", "--write"]);
     assert!(write.status.success());

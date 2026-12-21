@@ -3,3 +3,15 @@ version = [1, 0, 0]
 
 [SUPERLOOPLINT."labels.mints-well-formed"]
 allowances = []
+
+[SUPERLOOPLINT."profile.todos-conform"]
+allowances = []
+
+[SUPERLOOPLINT."profile.legacy-conform"]
+allowances = []
+
+[SUPERLOOPLINT."profile.constants-conform"]
+allowances = []
+
+[SUPERLOOPLINT."projection.constant-pins-current"]
+allowances = []

@@ -1379,7 +1379,17 @@ pub fn scan_constants(
     path: &Path,
     text: &str,
 ) -> Result<Vec<ConstantDeclaration>, String> {
-    let file = syn::parse_file(text).map_err(|error| error.to_string())?;
+    use crate::observation::{WorkCounter as Counter, add_work};
+    let file = {
+        let _stage = crate::observation_span!("reader.rust").entered();
+        add_work(Counter::ParseAttempts, 1);
+        add_work(Counter::ParseRustAttempts, 1);
+        syn::parse_file(text).map_err(|error| {
+            add_work(Counter::ParseFailures, 1);
+            add_work(Counter::ParseRustFailures, 1);
+            error.to_string()
+        })?
+    };
     let starts = line_starts(text);
     let mut declarations = Vec::new();
     let source = Source {

@@ -138,9 +138,9 @@ fn check_record(output: &std::process::Output, operation: &str, selector: &str, 
         format!(
             "{selector}-spans-v{}",
             if matches!(selector, "burn-maintenance" | "burn-write") {
-                2
+                3
             } else {
-                1
+                2
             }
         )
     );

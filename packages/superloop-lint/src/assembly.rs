@@ -620,7 +620,12 @@ pub fn part_duplicate_mints(root: &Path, assembly: &Assembly, owner: &str) -> Ve
             continue;
         };
 
-        let (occurrences, _blocks, _findings) = scan_markdown(&relative, &text).into_parts();
+        let (occurrences, _blocks, _findings) = {
+            let _stage = crate::observation_span!("reader.markdown").entered();
+            crate::observation::add_work(crate::observation::WorkCounter::ParseAttempts, 1);
+            crate::observation::add_work(crate::observation::WorkCounter::ParseMarkdownAttempts, 1);
+            scan_markdown(&relative, &text).into_parts()
+        };
 
         for occurrence in occurrences.iter().filter(|occurrence| occurrence.is_mint()) {
             match first_seen.get(occurrence.label()) {

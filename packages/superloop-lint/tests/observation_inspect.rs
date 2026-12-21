@@ -93,6 +93,20 @@ fn inspect_cli_variants_publish_one_record_and_their_stage() {
         let payload = observation::final_observation(&output);
         assert_eq!(payload["operation"], selector);
         observation::stage_by_path(&payload, &[selector, stage]);
+        if selector == "shape" {
+            let markdown_parses: u64 = payload["stages"]
+                .as_array()
+                .expect("stage rows")
+                .iter()
+                .filter(|row| row["name"] == "reader.markdown")
+                .map(|row| {
+                    row["counts"]["parse_markdown_attempts"]
+                        .as_u64()
+                        .unwrap_or(0)
+                })
+                .sum();
+            assert!(markdown_parses > 0, "{payload}");
+        }
     }
     let refused = fixtures::observable(root.path(), &["report", "--cites", "not a label"]);
     let payload = observation::final_observation(&refused);

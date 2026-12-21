@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.1
+
+- Count Rust parses and Markdown scans in command observations. Declare the check stages reached by `burn --audit`, `burn --append`, and `burn --write`. All observation profile tokens advance because shared counter coverage changed; consumers will see new `counter_scope`, `unmeasured`, and parse counts.
+- Clarify import refusals: legacy rows retain their asserted owner, while new-form rows name effective owners or the registry path when no owner is known.
+- Activate the repository's to-do, legacy, and constant profiles and constant-pin freshness policy.
+
 ## 0.28.0
 
 - `.linter/owners.toml` accepts optional `export_prefix`, plus import rows with optional `prefix` and `renames`; its version remains `[1, 0, 0]`. Every effective imported name must be registered in `owners`. Partition, package and root-role collisions refuse for every import shape; policy activation, `non_participating` and nested-role collisions refuse for new-form aliases. Legacy `{ owner, registry }` imports retain their prior acceptance of those three rows because they can select checks or describe treatment without assigning a local partition.

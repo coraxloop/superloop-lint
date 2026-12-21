@@ -241,7 +241,13 @@ pub fn measure(adoption: &Adoption, sources: &[Source]) -> Vec<DocumentShape> {
 
 /// Measure one source, when it heads any environment at all.
 fn measure_source(adoption: &Adoption, path: &Path, text: &str) -> Option<DocumentShape> {
-    let (occurrences, blocks, _findings) = scan_markdown(path, text).into_parts();
+    let (occurrences, blocks, _findings) = {
+        use crate::observation::{WorkCounter as Counter, add_work};
+        let _stage = crate::observation_span!("reader.markdown").entered();
+        add_work(Counter::ParseAttempts, 1);
+        add_work(Counter::ParseMarkdownAttempts, 1);
+        scan_markdown(path, text).into_parts()
+    };
 
     if !occurrences.iter().any(Occurrence::is_mint) {
         return None;

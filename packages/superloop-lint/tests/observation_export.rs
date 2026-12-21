@@ -71,6 +71,18 @@ fn export_cli_publishes_one_record_and_marks_unknown_owner() {
     let payload = observation::final_observation(&output);
     observation::stage_by_path(&payload, &["export", "export.collect"]);
     observation::stage_by_path(&payload, &["export", "export.write"]);
+    let markdown_parses: u64 = payload["stages"]
+        .as_array()
+        .expect("stage rows")
+        .iter()
+        .filter(|row| row["name"] == "reader.markdown")
+        .map(|row| {
+            row["counts"]["parse_markdown_attempts"]
+                .as_u64()
+                .unwrap_or(0)
+        })
+        .sum();
+    assert_eq!(markdown_parses, 2);
 
     let refused = fixtures::observable(
         root.path(),

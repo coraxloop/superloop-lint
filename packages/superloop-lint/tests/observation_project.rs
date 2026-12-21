@@ -39,7 +39,7 @@ fn project_preview_write_and_convergence() {
     let preview_record = final_observation(&preview);
     assert_eq!(
         preview_record["coverage"]["profile"],
-        "project-preview-spans-v1"
+        "project-preview-spans-v2"
     );
     assert_eq!(preview_record["detail_complete"], true);
     assert!(preview_record["counter_scope"]["read_destination_attempts"].is_null());
@@ -61,7 +61,7 @@ fn project_preview_write_and_convergence() {
     let first_record = final_observation(&first);
     assert_eq!(
         first_record["coverage"]["profile"],
-        "project-write-spans-v1"
+        "project-write-spans-v2"
     );
     assert_eq!(first_record["detail_complete"], true);
     assert_eq!(

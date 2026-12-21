@@ -391,10 +391,20 @@ fn is_censused_source(package: &Package, path: &Path) -> bool {
 ///
 /// Returns the parser's complaint when the text is not a Rust source file.
 pub fn scan_source(package: &str, path: &Path, text: &str) -> Result<Vec<TestFunction>, String> {
+    use crate::observation::{WorkCounter as Counter, add_work};
     if crate::python::is_python(path) {
         return crate::python::tests(package, path, text);
     }
-    let file = syn::parse_file(text).map_err(|error| error.to_string())?;
+    let file = {
+        let _stage = crate::observation_span!("reader.rust").entered();
+        add_work(Counter::ParseAttempts, 1);
+        add_work(Counter::ParseRustAttempts, 1);
+        syn::parse_file(text).map_err(|error| {
+            add_work(Counter::ParseFailures, 1);
+            add_work(Counter::ParseRustFailures, 1);
+            error.to_string()
+        })?
+    };
     let starts = line_starts(text);
     let mut tests = Vec::new();
 
@@ -430,8 +440,20 @@ fn walk_items(
             Item::Macro(invocation)
                 if invocation.ident.is_none() && !invocation.mac.path.is_ident("macro_rules") =>
             {
-                if let Some(file) = crate::macro_carrier::invocation(invocation.mac.tokens.clone())?
-                {
+                let parsed = {
+                    use crate::observation::{WorkCounter as Counter, add_work};
+                    let _stage = crate::observation_span!("reader.rust").entered();
+                    let parsed = crate::macro_carrier::invocation(invocation.mac.tokens.clone());
+                    if !matches!(&parsed, Ok(None)) {
+                        add_work(Counter::ParseAttempts, 1);
+                        add_work(Counter::ParseRustAttempts, 1);
+                    }
+                    parsed.inspect_err(|_| {
+                        add_work(Counter::ParseFailures, 1);
+                        add_work(Counter::ParseRustFailures, 1);
+                    })?
+                };
+                if let Some(file) = parsed {
                     walk_items(&file.items, package, path, text, starts, tests)?;
                 }
             }

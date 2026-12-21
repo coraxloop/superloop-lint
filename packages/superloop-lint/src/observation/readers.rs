@@ -45,6 +45,12 @@ pub const STAGES: &[Stage] = &[
         Counter::ParseMarkdownAttempts,
         Counter::ParseMarkdownFailures,
     ]),
+    Stage::new("reader.rust", Mode::Read).with_counters(&[
+        Counter::ParseAttempts,
+        Counter::ParseFailures,
+        Counter::ParseRustAttempts,
+        Counter::ParseRustFailures,
+    ]),
     Stage::new("reader.toml", Mode::Read).with_counters(&[
         Counter::ParseAttempts,
         Counter::ParseFailures,

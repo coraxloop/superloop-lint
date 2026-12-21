@@ -679,6 +679,7 @@ fn collect_export_rows(
     plan: &ExecutionPlan,
     owners: &[String],
 ) -> Result<BTreeMap<String, Vec<LabelRow>>, String> {
+    use crate::observation::{WorkCounter as Counter, add_work};
     let root = plan.root();
     let (census, _findings) = take_planned_census(root, plan.profiles().sources());
     let (assets, _findings) = cover(plan.workspace().packages(), &census);
@@ -686,7 +687,12 @@ fn collect_export_rows(
     let (analysis, _) = analyze_selected(plan, &sources, &code_surface(plan, &assets));
     let mut heads = BTreeMap::new();
     for source in &sources {
-        let scan = scan_markdown(source.path(), source.text());
+        let scan = {
+            let _stage = crate::observation_span!("reader.markdown").entered();
+            add_work(Counter::ParseAttempts, 1);
+            add_work(Counter::ParseMarkdownAttempts, 1);
+            scan_markdown(source.path(), source.text())
+        };
         let (found, _findings) = read_heads(
             source.path(),
             source.text(),

@@ -942,6 +942,22 @@ fn invalid_macro_carriers_refuse_by_name() {
     let (output, report) = check_carrier(root.path());
     assert_eq!(output.status.code(), Some(3), "{report}");
     assert!(report.to_string().contains("macro-doc-carrier"), "{report}");
+    let record: serde_json::Value = serde_json::from_slice(
+        output
+            .stderr
+            .rsplit(|byte| *byte == b'\n')
+            .find(|line| !line.is_empty())
+            .expect("observation record"),
+    )
+    .expect("JSON observation");
+    let failures: u64 = record["fields"]["observation"]["stages"]
+        .as_array()
+        .expect("stage rows")
+        .iter()
+        .filter(|row| row["name"] == "reader.rust")
+        .map(|row| row["counts"]["parse_rust_failures"].as_u64().unwrap_or(0))
+        .sum();
+    assert!(failures > 0, "{record}");
 }
 
 /// An owned Python unittest method mints a claim that a Markdown record can
@@ -1734,8 +1750,12 @@ fn prefixed_registry_import_resolves_renamed_and_overridden_citations() {
         report
             .findings
             .iter()
-            .any(|finding| matches!(&finding.finding, Finding::UnreachedImport { .. }))
+            .any(|finding| matches!(&finding.finding, Finding::UnreachedImport { cited_owner, .. } if cited_owner == "ALT-DESIGN"))
     );
+    assert!(!report.findings.iter().any(|finding| matches!(
+        &finding.finding,
+        Finding::UnreachedImport { cited_owner, .. } if cited_owner == "DOCS"
+    )));
 }
 
 /// Export selection and an invalid import refuse without publishing a result or plan.
@@ -1867,7 +1887,118 @@ fn import_attribution_guards_refuse_conflicting_rows() {
         ),
         "{refusal}"
     );
+    let nested_root = imported_fixture(&exported_fixture());
+    let owners_path = nested_root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            "may_cite =",
+            "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\nmay_cite =",
+        )
+        .replace(
+            legacy,
+            "registry = \".linter/imports/project-a.toml\"",
+        );
+    fs::write(owners_path, owners).expect("nested alias declaration");
+    let refusal = configuration(nested_root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusal
+            .contains("effective owner PROJECTA: effective owner claims a local nested corpus row"),
+        "{refusal}"
+    );
+    let legacy_nested = imported_fixture(&exported_fixture());
+    let owners_path = legacy_nested.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            "may_cite =",
+            "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\nmay_cite =",
+        );
+    fs::write(owners_path, owners).expect("legacy nested declaration");
+    let refusals = configuration(legacy_nested.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !refusals.contains("claims a local nested corpus row"),
+        "{refusals}"
+    );
+    let legacy_partition = imported_fixture(&exported_fixture());
+    let owners_path = legacy_partition.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(legacy, "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\", partition = \"foreign\"");
+    fs::write(owners_path, owners).expect("legacy partition declaration");
+    let refusal = configuration(legacy_partition.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusal.contains("imported owner PROJECTA cannot take a partition"),
+        "{refusal}"
+    );
+    let multiple = imported_fixture(&exported_fixture());
+    write(
+        multiple.path(),
+        ".linter/imports/project-a.toml",
+        &prefixed_export_fixture().1.render(),
+    );
+    let owners_path = multiple.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            legacy,
+            "registry = \".linter/imports/project-a.toml\", partition = \"foreign\"",
+        );
+    fs::write(owners_path, owners).expect("multiple owner partition declaration");
+    let refusal = configuration(multiple.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusal.contains("imported owners POINT-CONCEPT, POINT-DESIGN cannot take a partition"),
+        "{refusal}"
+    );
+    let empty_registry = imported_fixture(&exported_fixture());
+    let owners_path = empty_registry.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(legacy, "registry = \"\"");
+    fs::write(owners_path, owners).expect("empty registry declaration");
+    let refusal = configuration(empty_registry.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusal.contains("import: registry path must stay under the repository root"),
+        "{refusal}"
+    );
     for (name, from, to, expected) in [
+        (
+            "same-spelling asserted owner and registry",
+            legacy,
+            "owner = \"PROJECTA\", registry = \"PROJECTA\"",
+            "import PROJECTA at PROJECTA: unreadable registry",
+        ),
+        (
+            "legacy owner mismatch precedes partition",
+            legacy,
+            "owner = \"ASSERTED\", registry = \".linter/imports/project-a.toml\", partition = \"foreign\"",
+            "import ASSERTED at .linter/imports/project-a.toml: registry owner mismatch: expected ASSERTED, found PROJECTA",
+        ),
         (
             "root role",
             "root_owner = \"ROOT\"",
@@ -1896,7 +2027,7 @@ fn import_attribution_guards_refuse_conflicting_rows() {
             "invalid import prefix",
             legacy,
             "registry = \".linter/imports/project-a.toml\", prefix = \"BAD--PREFIX\"",
-            "invalid import prefix: BAD--PREFIX",
+            "import at .linter/imports/project-a.toml: invalid import prefix: BAD--PREFIX",
         ),
         (
             "invalid export prefix",

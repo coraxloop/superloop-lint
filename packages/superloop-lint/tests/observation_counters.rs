@@ -96,6 +96,11 @@ fn reader_probe_reaches_selected_python() {
         "packages/demo/tests/test_one.py",
         "def test_one():\n    pass\n",
     );
+    fixture::write(
+        root.path(),
+        "packages/demo/src/lib.rs",
+        "#[test]\nfn one() {}\n",
+    );
     let owners = root.path().join(".linter/owners.toml");
     let text = std::fs::read_to_string(&owners).expect("owner declaration");
     std::fs::write(&owners, text.replace("partitions = [", "partitions = [{ name = \"workspace-manifest\", owner = \"PROJECTA\", pattern = '%s\"Cargo.toml\"' }, { name = \"package-trees\", owner = \"PROJECTA\", pattern = '%s\"packages\" [ \"/\" *VCHAR ]' }, ")).expect("package partition");
@@ -109,4 +114,35 @@ fn reader_probe_reaches_selected_python() {
         .find(|row| row["name"] == "reader.probe")
         .expect("reader probe stage");
     assert_eq!(probe["counts"]["reader_probes"], 1, "{payload}");
+    let rust_rows: Vec<_> = payload["stages"]
+        .as_array()
+        .expect("stage rows")
+        .iter()
+        .filter(|row| row["name"] == "reader.rust")
+        .collect();
+    let count = |key: &str| {
+        rust_rows
+            .iter()
+            .map(|row| row["counts"][key].as_u64().unwrap_or(0))
+            .sum::<u64>()
+    };
+    assert_eq!(count("parse_rust_attempts"), 2, "{payload}");
+    assert_eq!(count("parse_attempts"), 2, "{payload}");
+    assert_eq!(count("parse_rust_failures"), 0);
+    fixture::write(root.path(), "packages/demo/src/lib.rs", "fn broken( {\n");
+    let failed = fixture::observable(root.path(), &["check"]);
+    let failed_payload = observation::final_observation(&failed);
+    let failure_count = |key: &str| {
+        failed_payload["stages"]
+            .as_array()
+            .expect("stage rows")
+            .iter()
+            .filter(|row| row["name"] == "reader.rust")
+            .map(|row| row["counts"][key].as_u64().unwrap_or(0))
+            .sum::<u64>()
+    };
+    assert_eq!(failure_count("parse_rust_attempts"), 2, "{failed_payload}");
+    assert_eq!(failure_count("parse_attempts"), 2, "{failed_payload}");
+    assert_eq!(failure_count("parse_rust_failures"), 2, "{failed_payload}");
+    assert_eq!(failure_count("parse_failures"), 2, "{failed_payload}");
 }

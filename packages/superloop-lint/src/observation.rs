@@ -606,6 +606,7 @@ fn declared_counters(profile: &Profile) -> CounterScope {
         .chain(analysis::STAGES)
         .chain(readers::STAGES)
         .chain(profile.stages)
+        .chain(maintenance_check_stages(profile))
         .chain(destination_stages(profile))
     {
         for counter in descriptor.counters {
@@ -631,8 +632,8 @@ fn destination_stages(profile: &Profile) -> &'static [StageDescriptor] {
 
 fn profile_token(profile: &Profile) -> String {
     let version = match profile.selector {
-        "burn-maintenance" | "burn-write" => 2,
-        _ => 1,
+        "burn-maintenance" | "burn-write" => 3,
+        _ => 2,
     };
     format!("{}-spans-v{version}", profile.selector)
 }
@@ -799,9 +800,18 @@ fn stage_descriptor(profile: &Profile, name: &str) -> Option<StageDescriptor> {
         .chain(STARTUP_STAGES)
         .chain(analysis::STAGES)
         .chain(readers::STAGES)
+        .chain(maintenance_check_stages(profile))
         .chain(destination_stages(profile))
         .find(|stage| stage.name == name)
         .copied()
+}
+
+fn maintenance_check_stages(profile: &Profile) -> &'static [StageDescriptor] {
+    if matches!(profile.selector, "burn-maintenance" | "burn-write") {
+        crate::application::observation_profile("check").stages
+    } else {
+        &[]
+    }
 }
 fn operation_token(selector: &str) -> &str {
     for token in ["assemble", "burn", "fix", "fmt", "project"] {

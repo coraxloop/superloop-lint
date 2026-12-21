@@ -1,3 +1,9 @@
 namespace = "org.superloop-lint.linter.policies"
 version = [1, 0, 0]
-policies = [{ owner = "SUPERLOOPLINT", policy = "labels.mints-well-formed" }]
+policies = [
+  { owner = "SUPERLOOPLINT", policy = "labels.mints-well-formed" },
+  { owner = "SUPERLOOPLINT", policy = "profile.todos-conform" },
+  { owner = "SUPERLOOPLINT", policy = "profile.legacy-conform" },
+  { owner = "SUPERLOOPLINT", policy = "profile.constants-conform" },
+  { owner = "SUPERLOOPLINT", policy = "projection.constant-pins-current" },
+]
