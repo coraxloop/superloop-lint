@@ -392,6 +392,10 @@ fn commit_id(text: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         && text.bytes().any(|byte| (b'a'..=b'f').contains(&byte))
+        && !matches!(
+            text.as_bytes(),
+            [b'1'..=b'9', b'e', rest @ ..] if rest.iter().all(u8::is_ascii_digit)
+        )
 }
 
 fn scan_commits(
@@ -684,6 +688,38 @@ mod tests {
             assert_eq!(codes, *expected, "{text}");
         }
         recognizer_context_rows(&config);
+        recognizer_bare_commit_numeral_rows(&config);
+    }
+
+    fn recognizer_bare_commit_numeral_rows(config: &RefusedEntry) {
+        for (text, expected) in [
+            ("1e00000000000000000000000000000000000000", &[][..]),
+            (
+                "0e00000000000000000000000000000000000000",
+                &["refused_commit_id"][..],
+            ),
+            (
+                "12e0000000000000000000000000000000000000",
+                &["refused_commit_id"][..],
+            ),
+            (
+                "1e0000000000000000000000000000000000000a",
+                &["refused_commit_id"][..],
+            ),
+        ] {
+            let source = Source::new("docs/a.md", text);
+            let region = Region::from_source(0, text);
+            let mut found = Vec::new();
+            scan_region(&source, config, &region, false, &mut found);
+            assert_eq!(
+                found
+                    .iter()
+                    .map(crate::finding::Finding::code)
+                    .collect::<Vec<_>>(),
+                expected,
+                "bare {text}"
+            );
+        }
     }
 
     fn recognizer_context_rows(config: &RefusedEntry) {
@@ -691,6 +727,17 @@ mod tests {
             ("abcdefa", &["refused_commit_id"][..]),
             ("1000000", &[][..]),
             ("20211102173700", &[][..]),
+            ("1e1000000", &[][..]),
+            ("9e999999", &[][..]),
+            ("1e10000", &[][..]),
+            ("12e34567", &["refused_commit_id"][..]),
+            ("00415e3", &["refused_commit_id"][..]),
+            ("0e123456", &["refused_commit_id"][..]),
+            ("10e12345", &["refused_commit_id"][..]),
+            ("1e00000000000000000000000000000000000000", &[][..]),
+            ("1e100000a", &["refused_commit_id"][..]),
+            ("1ee100000", &["refused_commit_id"][..]),
+            ("1a1000000", &["refused_commit_id"][..]),
             ("ABCDEF1", &[][..]),
             ("944b90be..1033ad3", &[][..]),
             ("io.example.transport.cddl", &[][..]),
