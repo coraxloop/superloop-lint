@@ -630,7 +630,7 @@ fn refuses_invalid_nested_corpus_declarations() {
             "docs/design",
             "Checked",
             true,
-            "root must hold a loadable .linter/ snapshot",
+            "root must hold a loadable .linter/ snapshot: .linter/policies.toml: the snapshot requires this file",
         ),
         (
             "DOCS",

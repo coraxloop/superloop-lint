@@ -17,6 +17,7 @@
 //! | [`matrix_activation_without_owner_names_plans_folders`] |  | — |
 //! | [`one_owner_plans_matrices_for_multiple_packages`] |  | — |
 //! | [`underivable_package_name_reports_a_matrix_finding`] |  | — |
+//! | [`underivable_folder_name_reports_a_matrix_finding`] |  | — |
 //! | [`a_refused_record_is_named_in_the_reversible_display`] | plan | A refused record is the path a reader most needs exactly: the reversible display preserves its bytes, while lossy text `docs/../opaque�.md` names a file the repository does not carry. |
 //! | [`materializes_both_universe_kinds_without_following_links`] | plan | The declared universe kind alone selects tracked or as-written enumeration, and the as-written walk treats a symbolic link as one entry rather than following it. |
 //! | [`a_tracked_exclusive_universe_holds_the_checkout_to_version_control`] | plan | A tracked-exclusive corpus keeps the tracked base, reports a missing tracked path and an untracked checkout path, and lets a declared ignore row remove an untracked path without tallying it or walking version control's own store. An absent or untracked lock counts no ignore; a tracked lock counts one. |
@@ -2597,6 +2598,44 @@ mod tests {
         assert_eq!(
             crate::application::EmittingPolicy::new(Path::new(".")).of(&findings[0]),
             Some(crate::subscribe::TEST_MATRICES_POLICY)
+        );
+    }
+
+    /// The production folder projection credits an invalid folder name to its matrix pair and owner.
+    ///
+    /// ´test:unit:underivable-folder-name-reports-a-matrix-finding´
+    #[test]
+    fn underivable_folder_name_reports_a_matrix_finding() {
+        let sources = [super::ProfileSource {
+            package: "demo".to_owned(),
+            owner: "PROJECTA".to_owned(),
+            package_directory: PathBuf::from("packages/demo"),
+            path: PathBuf::from("packages/demo/src/tests/Bad.Dir/case.rs"),
+        }];
+        let (folders, findings) = crate::matrix::planned_folders(
+            &sources,
+            None,
+            &crate::subscribe::Subscription::fictional_all(),
+        );
+        assert_eq!(folders, []);
+        assert_eq!(findings.len(), 1);
+        assert!(matches!(
+            &findings[0],
+            crate::finding::Finding::UnderivableFolderMatrix { directory, owner }
+                if directory == "packages/demo/src/tests/Bad.Dir" && owner == "PROJECTA"
+        ));
+        assert_eq!(
+            crate::application::EmittingPolicy::new(Path::new(".")).of(&findings[0]),
+            Some(crate::subscribe::TEST_MATRICES_POLICY)
+        );
+        let partition = super::PartitionPlan {
+            counts: super::PartitionCounts::default(),
+            attribution: std::collections::BTreeMap::new(),
+            findings: Vec::new(),
+        };
+        assert_eq!(
+            crate::application::governing_owner(&partition, &findings[0]),
+            Some("PROJECTA")
         );
     }
 

@@ -1,5 +1,7 @@
 # Extraction record
 
+This is a historical provenance record, not current dependency or build guidance. See `Cargo.toml` and `CONTRIBUTING.md` for current inputs and gates.
+
 Source: `superloop-tools` v0.22.0 release merge `d9019fc18f314b312827057cbd48a62511eda829`. The linter's earlier history remains in the tools repository. This repository starts a new history from the reviewed source closure.
 
 Copied package paths:

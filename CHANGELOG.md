@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.32.0
+
+- Imported owners in `nested` rows now refuse under either import spelling with one direct diagnostic instead of a containment diagnostic. Give the child partition a local owner and use a separate imported alias for external definitions; adjust declared reach where needed.
+- A governed Rust folder whose test matrix label cannot be derived now reports `underivable_folder_matrix`, credited to `projection.test-matrices-current` and its owner. This can turn a previously passing `check`, `project`, `project --write`, or `burn` maintenance run into status 3. Rename the folder or deactivate that matrix pair for its owner.
+- `check` reports non-failing `legacy_import_row` and `legacy_fingerprint_row` advisories at load, including rows in nested corpora. An advisory-only check returns 0, and advisories do not block `burn --write`. The old forms remain readable in 0.32.0 and are planned for removal in a later release.
+- Remove the unreachable permissive snapshot-loader branch and unused declaration-core list context. Keep the list anomaly paths until fingerprint removal. Update documentation and this repository's own three imports to the new spelling.
+- Library API: `Snapshot::advisories()` exposes loaded deprecation findings. `Finding` adds `UnderivableFolderMatrix`, `LegacyImportRow`, and `LegacyFingerprintRow`; exhaustive matches must handle them.
+- Upgrade note: for an owner-assertion import, remove imported-owner policy and `non_participating` attachments with matching list tables, then replace `{ owner = "X", registry = "..." }` with `{ registry = "...", renames = { X = "X" } }`. Preserve registration and direct `may_cite` edges, and update generator templates and nested declarations. This conversion already works with 0.31.0. For every fingerprint allowance row, delete the row, run `burn --append`, and review the diff; a complete supported observation still fails as unused capacity until repaired. For an imported owner in a `nested` row, assign the child partition to a local owner and keep the import as a separate alias. For an underivable folder label, rename the folder or deactivate the matrix pair.
+
 ## 0.31.0
 
 - Matrix freshness derives package names without prefix stripping when the optional `policy-owner-names.toml` is absent. A governed package whose name cannot derive a label owner reports `underivable_package_name`; a present owner-names document with an unusable prefix set refuses configuration, even without matrix activation.

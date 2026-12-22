@@ -722,6 +722,7 @@ impl<'a> EmittingPolicy<'a> {
             Finding::StaleTestIndex { .. } => Some(crate::subscribe::TEST_INDEXES_POLICY),
             Finding::StaleFolderMatrix { .. }
             | Finding::UnderivablePackageName { .. }
+            | Finding::UnderivableFolderMatrix { .. }
             | Finding::RepeatedFolderMatrix { .. }
             | Finding::WrongMatrixLevel { .. } => Some(crate::subscribe::TEST_MATRICES_POLICY),
             Finding::SpdxMultiplyIncluded { .. }
@@ -1027,7 +1028,8 @@ fn named_owner(finding: &Finding) -> Option<&str> {
         | Finding::FilePathGlossUncovered { owner, .. }
         | Finding::FilePathGlossMultiplyIncluded { owner, .. }
         | Finding::FilePathIdleGlossRow { owner, .. }
-        | Finding::UnderivablePackageName { owner, .. } => Some(owner),
+        | Finding::UnderivablePackageName { owner, .. }
+        | Finding::UnderivableFolderMatrix { owner, .. } => Some(owner),
         _ => None,
     }
 }

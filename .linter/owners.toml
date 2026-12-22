@@ -5,16 +5,16 @@ owners = ["SUPERLOOPLINT", "TOOLS", "ORCHESTRATION", "SUPERLOOPBYTEMATCH"]
 partitions = [{ name = "all", owner = "SUPERLOOPLINT", pattern = '*VCHAR' }]
 
 [[imports]]
-owner = "TOOLS"
 registry = ".linter/imports/tools.toml"
+renames = { TOOLS = "TOOLS" }
 
 [[imports]]
-owner = "ORCHESTRATION"
 registry = ".linter/imports/orchestration.toml"
+renames = { ORCHESTRATION = "ORCHESTRATION" }
 
 [[imports]]
-owner = "SUPERLOOPBYTEMATCH"
 registry = ".linter/imports/byte-match.toml"
+renames = { SUPERLOOPBYTEMATCH = "SUPERLOOPBYTEMATCH" }
 
 [[may_cite]]
 owner = "SUPERLOOPLINT"

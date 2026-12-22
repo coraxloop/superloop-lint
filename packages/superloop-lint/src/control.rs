@@ -48,7 +48,7 @@ use crate::plan::{
 use crate::reference::Lexicon;
 use crate::report::{CheckReport, verify_write_guard};
 use crate::snapshot::{
-    Allowance, DIRECTORY, DeclarationCore, LISTS_FILE, OwnerRow, Pair, PathCount, Rows, Snapshot,
+    Allowance, DIRECTORY, LISTS_FILE, OwnerRow, Pair, PathCount, Rows, Snapshot,
 };
 use crate::spdx::violating_paths;
 use crate::surface::SurfaceAst;
@@ -509,6 +509,9 @@ const fn evaluation_failure(finding: &Finding) -> bool {
         | Finding::UnaccountedPath { .. }
         | Finding::MultiplyAccountedPath { .. }
         | Finding::UnderivablePackageName { .. }
+        | Finding::UnderivableFolderMatrix { .. }
+        | Finding::LegacyImportRow { .. }
+        | Finding::LegacyFingerprintRow { .. }
         | Finding::MissingPolicyDependency { .. }
         | Finding::SpdxMultiplyIncluded { .. }
         | Finding::SpdxUngovernedPath { .. }
@@ -924,28 +927,6 @@ impl ListContext for Snapshot {
 
     fn list_keys(&self) -> Vec<Pair> {
         self.list_keys()
-    }
-
-    fn partitions(&self) -> &[OwnerRow] {
-        self.partitions()
-    }
-
-    fn program(&self, pair: &Pair) -> Option<&str> {
-        self.program(pair)
-    }
-}
-
-impl ListContext for DeclarationCore {
-    fn deferred_policies(&self) -> &[crate::snapshot::DeferredPolicy] {
-        self.deferred_policies()
-    }
-
-    fn surface(&self) -> &SurfaceAst {
-        self.surface()
-    }
-
-    fn list_keys(&self) -> Vec<Pair> {
-        self.policies().to_vec()
     }
 
     fn partitions(&self) -> &[OwnerRow] {

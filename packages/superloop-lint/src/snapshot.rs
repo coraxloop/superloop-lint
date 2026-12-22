@@ -56,7 +56,7 @@ use crate::declaration::{
     AbnfPattern, Declaration, OwnerDatum, OwnerDeclaration, PatternRow, RefusedEntry, Selection,
     SetEntry, TomlSegment,
 };
-use crate::finding::Location;
+use crate::finding::{Finding, Location};
 use crate::interchange::{
     Parameters as InterchangeParameters, Section as InterchangeSection,
     SectionRow as InterchangeRow, declared_refusal_from_parsed,
@@ -1119,6 +1119,7 @@ pub struct Snapshot {
     owners: Vec<String>,
     root_owner: String,
     normalized_imports: BTreeMap<String, NormalizedImport>,
+    advisories: Vec<Finding>,
     export_prefix: Option<String>,
     unpublished: Option<(PathBuf, crate::export::UnpublishedLabels)>,
     partitions: Vec<OwnerRow>,
@@ -1146,13 +1147,14 @@ pub struct Snapshot {
     external_burn: Option<ExternalBurn>,
 }
 
-/// The declaration core shared by strict list compilation and permissive audit.
+/// The declaration core assembled before strict list compilation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclarationCore {
     surface: Arc<SurfaceAst>,
     owners: Vec<String>,
     root_owner: String,
     normalized_imports: BTreeMap<String, NormalizedImport>,
+    advisories: Vec<Finding>,
     export_prefix: Option<String>,
     unpublished: Option<(PathBuf, crate::export::UnpublishedLabels)>,
     partitions: Vec<OwnerRow>,
@@ -1180,41 +1182,6 @@ pub struct DeclarationCore {
 }
 
 impl DeclarationCore {
-    pub(crate) fn deferred_policies(&self) -> &[DeferredPolicy] {
-        &self.deferred
-    }
-
-    /// The one syntax tree both validators consume.
-    #[must_use]
-    pub(crate) const fn surface(&self) -> &Arc<SurfaceAst> {
-        &self.surface
-    }
-
-    /// The activated owner-and-policy pairs.
-    #[must_use]
-    pub(crate) fn policies(&self) -> &[Pair] {
-        &self.policies
-    }
-
-    /// The partition relation used to attribute list rows.
-    #[must_use]
-    pub(crate) fn partitions(&self) -> &[OwnerRow] {
-        &self.partitions
-    }
-
-    /// The program a ratchet key names, where this binary catalogues one.
-    #[must_use]
-    pub(crate) fn program(&self, pair: &Pair) -> Option<&str> {
-        pair.family.as_ref().map_or_else(
-            || catalogued(&pair.policy).map(|policy| policy.name),
-            |entry| {
-                self.deployments
-                    .get(&(pair.policy.clone(), entry.clone()))
-                    .map(String::as_str)
-            },
-        )
-    }
-
     /// Complete the core with one validator's list projection.
     pub(crate) fn with_lists(self, lists: BTreeMap<Pair, Rows>) -> Snapshot {
         Snapshot {
@@ -1222,6 +1189,7 @@ impl DeclarationCore {
             owners: self.owners,
             root_owner: self.root_owner,
             normalized_imports: self.normalized_imports,
+            advisories: self.advisories,
             export_prefix: self.export_prefix,
             unpublished: self.unpublished,
             partitions: self.partitions,
@@ -1302,6 +1270,12 @@ impl Snapshot {
     #[must_use]
     pub const fn normalized_imports(&self) -> &BTreeMap<String, NormalizedImport> {
         &self.normalized_imports
+    }
+
+    /// Non-failing notices retained from load, including nested declarations.
+    #[must_use]
+    pub fn advisories(&self) -> &[Finding] {
+        &self.advisories
     }
 
     /// Optional prefix used to publish this repository's local owners.
@@ -1844,7 +1818,7 @@ fn configuration_with_mode_unobserved(root: &Path, mode: SnapshotMode) -> Config
         return Configuration::Refused(refusals);
     }
 
-    match load(root, &directory, true, mode) {
+    match load(root, &directory, mode) {
         Ok((core, lists)) => {
             let snapshot = core.with_lists(lists);
             let refusals = policy_dependency_refusals(&snapshot);
@@ -2190,9 +2164,7 @@ fn read_shape(surface: &SurfaceAst, refusals: &mut Vec<Refusal>) -> Option<Corpu
 
 /// Parse and cross-validate the files standing in a declaration directory.
 ///
-/// The list file is validated against the other three only under the strict
-/// reading; the permissive one leaves its defects to the audit that reports
-/// them.
+/// The list file is validated against the other declarations.
 ///
 /// The envelope of every declared file is read before any of them is
 /// interpreted, and a defect refuses the command entire. The requirement is
@@ -2207,7 +2179,6 @@ fn read_shape(surface: &SurfaceAst, refusals: &mut Vec<Refusal>) -> Option<Corpu
 fn load(
     root: &Path,
     directory: &Path,
-    strict: bool,
     mode: SnapshotMode,
 ) -> Result<(DeclarationCore, BTreeMap<Pair, Rows>), Vec<Refusal>> {
     // A file that is not a well-formed document is left to the parser's own
@@ -2281,13 +2252,6 @@ fn load(
 
     let declared = declared_partition(&raw_owners, &mut refusals);
     let partitions = owner_rows(declared, "partitions", &registered, &mut refusals);
-    let nested = nested_corpora(
-        root,
-        &raw_owners.nested,
-        &registered,
-        &partitions,
-        &mut refusals,
-    );
     let may_cite = reach_rows(&raw_owners.may_cite, &registered, &mut refusals);
     let environments = environment_rows(&raw_environments.environments, &mut refusals);
     let environment_extensions = environment_rows(&raw_environments.extensions, &mut refusals);
@@ -2330,6 +2294,28 @@ fn load(
         &kinds,
         &mut refusals,
     );
+    let mut advisories: Vec<Finding> = raw_owners
+        .imports
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            row.owner.as_ref().map(|owner| Finding::LegacyImportRow {
+                path: format!("{DIRECTORY}/{OWNERS_FILE}"),
+                row: index + 1,
+                owner: owner.clone(),
+            })
+        })
+        .collect();
+    let nested = nested_corpora(
+        root,
+        &raw_owners.nested,
+        &registered,
+        &partitions,
+        &raw_owners.imports,
+        &normalized_imports,
+        &mut advisories,
+        &mut refusals,
+    );
     let unpublished = raw_owners.unpublished.as_deref().and_then(|path| {
         match unpublished_rows(root, path, &registered) {
             Ok(document) => Some((PathBuf::from(path), document)),
@@ -2352,21 +2338,13 @@ fn load(
         &mut refusals,
     );
     let raw_lists: Option<crate::surface::ListDocument> = if deferred.is_empty() {
-        if strict {
-            read_ast_file(&surface, LISTS_FILE, &mut refusals)
-        } else {
-            None
-        }
+        read_ast_file(&surface, LISTS_FILE, &mut refusals)
     } else {
         match catalogued_list_table(&surface, &deferred).and_then(|table| {
-            if strict {
-                table
-                    .try_into()
-                    .map(Some)
-                    .map_err(|error: toml::de::Error| error.to_string())
-            } else {
-                Ok(None)
-            }
+            table
+                .try_into()
+                .map(Some)
+                .map_err(|error: toml::de::Error| error.to_string())
         }) {
             Ok(lists) => lists,
             Err(message) => {
@@ -2430,8 +2408,31 @@ fn load(
         &mut refusals,
     );
 
+    if let Some(raw_lists) = &raw_lists {
+        for (owner, policies) in &raw_lists.tables {
+            for (policy, entry) in policies {
+                let tables: Vec<&crate::surface::ListTable> = match entry {
+                    crate::surface::ListEntry::Singleton(table) => vec![table],
+                    crate::surface::ListEntry::Instanced(families) => families.values().collect(),
+                };
+                for table in tables {
+                    if let Some(rows) = &table.allowances {
+                        for (index, row) in rows.iter().enumerate() {
+                            if row.subject.is_none() {
+                                advisories.push(Finding::LegacyFingerprintRow {
+                                    path: format!("{DIRECTORY}/{LISTS_FILE}"),
+                                    row: index + 1,
+                                    pair: format!("{owner}:{policy}"),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let lists = match raw_lists {
-        Some(raw_lists) if strict => list_tables(
+        Some(raw_lists) => list_tables(
             &raw_lists.tables,
             &registered,
             &policies,
@@ -2439,7 +2440,7 @@ fn load(
             &partitions,
             &mut refusals,
         ),
-        Some(_) | None => BTreeMap::new(),
+        None => BTreeMap::new(),
     };
 
     if !refusals.is_empty() {
@@ -2451,6 +2452,7 @@ fn load(
         owners: raw_owners.owners,
         root_owner,
         normalized_imports,
+        advisories,
         export_prefix,
         unpublished,
         partitions,
@@ -3829,8 +3831,8 @@ fn imported_rows(
                         && non_participating.iter().any(|part| part.owner == effective)
                     {
                         Some("effective owner claims a local non_participating row".to_owned())
-                    } else if !legacy && nested.iter().any(|part| part.owner == effective) {
-                        Some("effective owner claims a local nested corpus row".to_owned())
+                    } else if nested.iter().any(|part| part.owner == effective) {
+                        Some("nested rows require a local owner for the child partition; use a separate imported alias for external definitions".to_owned())
                     } else if !legacy && policies.iter().any(|part| part.owner == effective) {
                         Some("effective owner claims a local policy activation row".to_owned())
                     } else {
@@ -4721,23 +4723,34 @@ fn non_participating_owners(
 }
 
 /// Validate the evidence behind each independently checked nested corpus.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "nested admission needs both declared and effective imported names"
+)]
 fn nested_corpora(
     root: &Path,
     rows: &[NestedCorpus],
     registered: &BTreeSet<String>,
     partitions: &[OwnerRow],
+    imports: &[RawImportRow],
+    normalized_imports: &BTreeMap<String, NormalizedImport>,
+    advisories: &mut Vec<Finding>,
     refusals: &mut Vec<Refusal>,
 ) -> Vec<NestedCorpus> {
     let mut nested = Vec::new();
     for (index, row) in rows.iter().enumerate() {
-        let problem = if !registered.contains(&row.owner) {
+        let imported = normalized_imports.contains_key(&row.owner)
+            || imports.iter().any(|import| import.owner.as_deref() == Some(&row.owner))
+            || imports.iter().any(|import| import.renames.values().any(|name| name == &row.owner))
+            || refusals.iter().any(|refusal| matches!(refusal, Refusal::ImportedRegistry { owner, .. } if owner == &row.owner));
+        let problem = if imported {
+            continue;
+        } else if !registered.contains(&row.owner) {
             Some("owner is not registered")
         } else if let Err(problem) = nested_directory(root, row, partitions) {
             Some(problem)
         } else if row.reason.trim().is_empty() {
             Some("reason must not be empty")
-        } else if configuration(&root.join(&row.root)).snapshot().is_none() {
-            Some("root must hold a loadable .linter/ snapshot")
         } else {
             None
         };
@@ -4752,7 +4765,28 @@ fn nested_corpora(
                 ),
             });
         } else {
-            nested.push(row.clone());
+            match configuration(&root.join(&row.root)) {
+                Configuration::Present(child) => {
+                    for advisory in child.advisories() {
+                        let mut advisory = advisory.clone();
+                        match &mut advisory {
+                            Finding::LegacyImportRow { path, .. }
+                            | Finding::LegacyFingerprintRow { path, .. } => {
+                                *path = format!("{}/{path}", row.root);
+                            }
+                            _ => {}
+                        }
+                        if !advisories.contains(&advisory) {
+                            advisories.push(advisory);
+                        }
+                    }
+                    nested.push(row.clone());
+                }
+                Configuration::Refused(child) => refusals.push(Refusal::Malformed {
+                    file: OWNERS_FILE,
+                    message: format!("nested[{}] (owner {}, root {}): root must hold a loadable .linter/ snapshot: {}", index + 1, row.owner, row.root, child.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")),
+                }),
+            }
         }
     }
     nested

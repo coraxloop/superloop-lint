@@ -1,5 +1,7 @@
 # Forbidden crossing debt
 
+**Status:** Implemented by [allowance maintenance](../design/allowance-maintenance.md). This concept records the original problem and rationale; current declaration guidance is in the contract and package README.
+
 ## Readers and problem
 
 Authors adopting citation boundaries on an existing tree need to repair crossings over many commits without permitting new ones. Maintainers need a failed check to distinguish a forbidden citation from an obsolete tolerance. A useful register records specific tolerated findings, shows each repair in review, and loses capacity as repairs land.

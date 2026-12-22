@@ -332,6 +332,12 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
                 ungoverned_findings(configuration.as_ref()),
                 None,
             );
+            extend_findings(
+                &mut before,
+                &mut producers,
+                declared.advisories().to_vec(),
+                None,
+            );
             (before, producers)
         }
     };

@@ -25,6 +25,8 @@
 |(`test:integration:python-fix-repairs-only-safe-docstring-shapes`)|fix|A Python sweep writes only shapes with a reliable source map and preserves a correct docstring even when its spelling is outside the writer's subset.|
 |(`test:integration:python-repair-table-respects-place-endings-and-owner-scope`)|fix|A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners.|
 |(`test:integration:python-candidate-rejection-preserves-site-outcomes-and-continues`)|fix|Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode.|
+|(`test:integration:legacy-import-advisory-does-not-fail-check`)||—|
+|(`test:integration:fingerprint-advisory-does-not-refuse-burn-write`)||—|
 |(`test:integration:an-export-round-trips-through-the-import-loader`)|cli|Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation.|
 |(`test:integration:prefixed-export-publishes-all-and-selected-local-owners`)|cli|Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton.|
 |(`test:integration:prefixed-registry-import-resolves-renamed-and-overridden-citations`)|cli|A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias.|
@@ -110,6 +112,7 @@
 |(`test:integration:citation-sites-preserve-resolved-addresses`)|cli|The executable protocol preserves citations before the first mint and exposes no document text.|
 |(`test:integration:non-participating-owner-keeps-upstream-bytes`)|cli|An explicit upstream owner preserves malformed upstream prose and census coverage through the CLI.|
 |(`test:integration:nested-root-containment-uses-tracked-paths`)|cli|Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration.|
+|(`test:integration:nested-legacy-advisories-reach-parent`)||—|
 |(`test:integration:deferred-list-rewrite-preserves-bytes-and-order`)|cli|Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position.|
 |(`test:integration:deferred-family-replacements-are-disjoint`)|control|Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement.|
 |(`test:integration:invalid-rendered-lists-are-refused-unchanged`)|control|An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables.|

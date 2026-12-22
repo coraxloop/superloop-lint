@@ -79,6 +79,7 @@
 //! | [`renders_the_empty_statement_at_the_folders_level`] | projection | A folder holding no tests says so in a sentence naming its level, and carries no table at all. Emptiness written down is emptiness a reader can scan, and an empty table would say less than the sentence does. |
 //! | [`finds_a_matrix_head_by_its_label_wherever_it_stands`] | projection | A committed matrix is found by its label wherever it stands in the readme, so a folder may say whatever it likes above its table and the generator still knows which head is its own. |
 //! | [`bounds_the_region_at_the_next_heading`] | projection | The generated region ends at the next heading, so prose an author adds in a section of its own below the matrix is outside the region and survives every regeneration. |
+//! | [`reports_an_underivable_folder_matrix`] |  | — |
 //! | [`counts_a_folder_with_no_readme_rather_than_reporting_it`] | projection | A folder of tests with no readme at all is counted as lacking a matrix and reported nowhere, so the projection can be adopted gradually rather than failing every folder that has not yet been reached. |
 //! | [`counts_a_readme_with_no_matrix_rather_than_reporting_it`] | projection | A readme of prose alone is likewise counted rather than reported: having a readme and having a matrix are separate facts, and a folder that documents itself without one is not yet a defect. |
 //! | [`matrix_layout_preserves_current_rows`] | projection | Cell padding, optional edge pipes and valid delimiter layout do not change a matrix's rows, and a writer preserves an equivalent layout. |
@@ -346,6 +347,10 @@ pub fn folders(
                 &directory,
                 level,
             ) else {
+                findings.push(Finding::UnderivableFolderMatrix {
+                    owner: package.name().to_owned(),
+                    directory: directory.display().to_string(),
+                });
                 continue;
             };
 
@@ -414,6 +419,10 @@ pub fn planned_folders(
             &directory,
             level,
         ) else {
+            findings.push(Finding::UnderivableFolderMatrix {
+                owner: source.owner().to_owned(),
+                directory: directory.display().to_string(),
+            });
             continue;
         };
         let folder = MatrixFolder {
@@ -1157,6 +1166,30 @@ mod tests {
         let assets = assets_of("packages/demo/src/tests/demo.rs", &minting());
 
         (root, packages, assets)
+    }
+
+    /// A valid package still reports a governed folder whose label cannot be derived.
+    ///
+    /// # Panics
+    /// Panics only if the temporary source tree cannot be written.
+    ///
+    /// ´test:unit:reports-an-underivable-folder-matrix´
+    #[test]
+    fn reports_an_underivable_folder_matrix() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        let directory = "packages/demo/src/tests/Bad.Dir";
+        fs::create_dir_all(root.path().join(directory)).expect("create folder");
+        fs::write(root.path().join(directory).join("case.rs"), minting()).expect("write source");
+        let packages = vec![Package::new("example-demo", "packages/demo")];
+        let (folders, findings) = super::folders(
+            &packages,
+            Some(&names()),
+            &corpus(root.path()),
+            &Subscription::fictional_all(),
+        );
+        assert_eq!(folders, []);
+        assert!(findings.iter().any(|finding| matches!(finding,
+            Finding::UnderivableFolderMatrix { directory: path, .. } if path == directory)));
     }
 
     /// A folder of tests with no readme at all is counted as lacking a matrix

@@ -449,6 +449,7 @@
 |(`test:unit:renders-the-empty-statement-at-the-folders-level`)|projection|A folder holding no tests says so in a sentence naming its level, and carries no table at all. Emptiness written down is emptiness a reader can scan, and an empty table would say less than the sentence does.|
 |(`test:unit:finds-a-matrix-head-by-its-label-wherever-it-stands`)|projection|A committed matrix is found by its label wherever it stands in the readme, so a folder may say whatever it likes above its table and the generator still knows which head is its own.|
 |(`test:unit:bounds-the-region-at-the-next-heading`)|projection|The generated region ends at the next heading, so prose an author adds in a section of its own below the matrix is outside the region and survives every regeneration.|
+|(`test:unit:reports-an-underivable-folder-matrix`)||—|
 |(`test:unit:counts-a-folder-with-no-readme-rather-than-reporting-it`)|projection|A folder of tests with no readme at all is counted as lacking a matrix and reported nowhere, so the projection can be adopted gradually rather than failing every folder that has not yet been reached.|
 |(`test:unit:counts-a-readme-with-no-matrix-rather-than-reporting-it`)|projection|A readme of prose alone is likewise counted rather than reported: having a readme and having a matrix are separate facts, and a folder that documents itself without one is not yet a defect.|
 |(`test:unit:matrix-layout-preserves-current-rows`)|projection|Cell padding, optional edge pipes and valid delimiter layout do not change a matrix's rows, and a writer preserves an equivalent layout.|
@@ -502,6 +503,7 @@
 |(`test:unit:matrix-activation-without-owner-names-plans-folders`)||—|
 |(`test:unit:one-owner-plans-matrices-for-multiple-packages`)||—|
 |(`test:unit:underivable-package-name-reports-a-matrix-finding`)||—|
+|(`test:unit:underivable-folder-name-reports-a-matrix-finding`)||—|
 |(`test:unit:a-refused-record-is-named-in-the-reversible-display`)|plan|A refused record is the path a reader most needs exactly: the reversible display preserves its bytes, while lossy text `docs/../opaque�.md` names a file the repository does not carry.|
 |(`test:unit:materializes-both-universe-kinds-without-following-links`)|plan|The declared universe kind alone selects tracked or as-written enumeration, and the as-written walk treats a symbolic link as one entry rather than following it.|
 |(`test:unit:a-tracked-exclusive-universe-holds-the-checkout-to-version-control`)|plan|A tracked-exclusive corpus keeps the tracked base, reports a missing tracked path and an untracked checkout path, and lets a declared ignore row remove an untracked path without tallying it or walking version control's own store. An absent or untracked lock counts no ignore; a tracked lock counts one.|

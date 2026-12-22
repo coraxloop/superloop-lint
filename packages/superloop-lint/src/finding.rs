@@ -724,6 +724,31 @@ pub enum Finding {
         /// The package directory whose matrices were skipped.
         directory: String,
     },
+    /// A governed Rust folder cannot derive its matrix label.
+    UnderivableFolderMatrix {
+        /// Owner of the governed folder.
+        owner: String,
+        /// The governed folder.
+        directory: String,
+    },
+    /// An owner assertion uses the deprecated import spelling.
+    LegacyImportRow {
+        /// Declaration path, including any nested corpus prefix.
+        path: String,
+        /// One-based row in the import relation.
+        row: usize,
+        /// Asserted source owner.
+        owner: String,
+    },
+    /// A fingerprint allowance remains in the readable legacy form.
+    LegacyFingerprintRow {
+        /// Declaration path, including any nested corpus prefix.
+        path: String,
+        /// One-based row in its allowance table.
+        row: usize,
+        /// The owner and policy key.
+        pair: String,
+    },
     /// An environment head carries no mint, so its environment has no name.
     MintlessHead {
         /// The head as written.
@@ -1798,7 +1823,9 @@ impl Finding {
             Self::NearMiss { .. }
             | Self::NothingGoverned { .. }
             | Self::UngovernedActivation { .. }
-            | Self::VacuousSurface { .. } => Severity::Warning,
+            | Self::VacuousSurface { .. }
+            | Self::LegacyImportRow { .. }
+            | Self::LegacyFingerprintRow { .. } => Severity::Warning,
             _ => Severity::Failure,
         }
     }
@@ -1903,6 +1930,9 @@ impl Finding {
             | Self::MissingPolicyDependency { location, .. } => location.as_ref(),
             Self::TraversalFailure { .. }
             | Self::UnderivablePackageName { .. }
+            | Self::UnderivableFolderMatrix { .. }
+            | Self::LegacyImportRow { .. }
+            | Self::LegacyFingerprintRow { .. }
             | Self::InactiveProseOwner { .. }
             | Self::NothingGoverned { .. }
             | Self::UngovernedActivation { .. }
@@ -2000,6 +2030,9 @@ impl Finding {
             Self::UnfixableStandardPlace { .. } => "unfixable_standard_place",
             Self::UnderivableAssetName { .. } => "underivable_asset_name",
             Self::UnderivablePackageName { .. } => "underivable_package_name",
+            Self::UnderivableFolderMatrix { .. } => "underivable_folder_matrix",
+            Self::LegacyImportRow { .. } => "legacy_import_row",
+            Self::LegacyFingerprintRow { .. } => "legacy_fingerprint_row",
             Self::MintlessHead { .. } => "mintless_head",
             Self::HeadlessMint { .. } => "headless_mint",
             Self::UncataloguedHead { .. } => "uncatalogued_head",
@@ -2447,6 +2480,18 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{directory}: package `{package}` derives no owner name for its test matrices; rename it or declare a prefix-ignore entry that leaves a letter-led name without underscores"
+            ),
+            Self::UnderivableFolderMatrix { directory, .. } => write!(
+                formatter,
+                "{directory}: folder derives no valid test matrix label; rename the folder or deactivate `projection.test-matrices-current` for its owner"
+            ),
+            Self::LegacyImportRow { path, row, owner } => write!(
+                formatter,
+                "{path}: imports row {row} asserts owner `{owner}` with deprecated spelling; remove imported-owner activations in the `policies.toml` beside this file, `non_participating` attachments, and their tables in the `lists.toml` beside this file, if any; then use `registry` with `renames = {{ {owner} = \"{owner}\" }}`; preserve registration and `may_cite` edges, and update any template that generates this file"
+            ),
+            Self::LegacyFingerprintRow { path, row, pair } => write!(
+                formatter,
+                "{path}: {pair} allowance row {row} uses a deprecated fingerprint; delete fingerprint rows, run `burn --append`, and review the diff"
             ),
             Self::MintlessHead { head, location } => {
                 write!(

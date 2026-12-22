@@ -39,6 +39,8 @@
 //! | [`python_fix_repairs_only_safe_docstring_shapes`] | fix | A Python sweep writes only shapes with a reliable source map and preserves a correct docstring even when its spelling is outside the writer's subset. |
 //! | [`python_repair_table_respects_place_endings_and_owner_scope`] | fix | A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners. |
 //! | [`python_candidate_rejection_preserves_site_outcomes_and_continues`] | fix | Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode. |
+//! | [`legacy_import_advisory_does_not_fail_check`] |  | — |
+//! | [`fingerprint_advisory_does_not_refuse_burn_write`] |  | — |
 //! | [`an_export_round_trips_through_the_import_loader`] | cli | Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation. |
 //! | [`prefixed_export_publishes_all_and_selected_local_owners`] | cli | Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton. |
 //! | [`prefixed_registry_import_resolves_renamed_and_overridden_citations`] | cli | A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias. |
@@ -124,6 +126,7 @@
 //! | [`citation_sites_preserve_resolved_addresses`] | cli | The executable protocol preserves citations before the first mint and exposes no document text. |
 //! | [`non_participating_owner_keeps_upstream_bytes`] | cli | An explicit upstream owner preserves malformed upstream prose and census coverage through the CLI. |
 //! | [`nested_root_containment_uses_tracked_paths`] | cli | Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration. |
+//! | [`nested_legacy_advisories_reach_parent`] |  | — |
 //! | [`deferred_list_rewrite_preserves_bytes_and_order`] | cli | Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position. |
 //! | [`deferred_family_replacements_are_disjoint`] | control | Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement. |
 //! | [`invalid_rendered_lists_are_refused_unchanged`] | control | An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables. |
@@ -1532,6 +1535,58 @@ fn imported_fixture(document: &RegistryDocument) -> tempfile::TempDir {
     root
 }
 
+/// A legacy import raises a non-failing load advisory without changing its check verdict.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be built or the CLI cannot run.
+///
+/// ´test:integration:legacy-import-advisory-does-not-fail-check´
+#[test]
+fn legacy_import_advisory_does_not_fail_check() {
+    let root = imported_fixture(&exported_fixture());
+    let loaded = configuration(root.path());
+    let advisories = loaded.snapshot().expect("loadable fixture").advisories();
+    assert_eq!(advisories.len(), 1);
+    assert_eq!(advisories[0].code(), "legacy_import_row");
+    let (status, report) = run(&["check"], root.path());
+    assert_eq!(status, Some(0), "{report}");
+    assert!(report.to_string().contains("legacy_import_row"), "{report}");
+}
+
+/// A fingerprint row advises at load and does not refuse a writing mode.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be built or the CLI cannot run.
+///
+/// ´test:integration:fingerprint-advisory-does-not-refuse-burn-write´
+#[test]
+fn fingerprint_advisory_does_not_refuse_burn_write() {
+    let root = imported_fixture(&exported_fixture());
+    let path = root.path().join(".linter/lists.toml");
+    let lists = fs::read_to_string(&path).expect("lists").replace(
+        "allowances = []",
+        &format!(
+            "allowances = [{{ fingerprint = \"sha256:{}\", maximum = 1 }}]",
+            "a".repeat(64)
+        ),
+    );
+    fs::write(&path, lists).expect("fingerprint row");
+    let loaded = configuration(root.path());
+    let advisories = loaded.snapshot().expect("loadable fixture").advisories();
+    assert!(
+        advisories
+            .iter()
+            .any(|advisory| advisory.code() == "legacy_fingerprint_row")
+    );
+    let (status, report) = run(&["burn", "--write"], root.path());
+    assert_eq!(status, Some(0), "{report}");
+    assert!(
+        !fs::read_to_string(&path)
+            .expect("rewritten lists")
+            .contains("fingerprint")
+    );
+}
+
 /// Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation.
 ///
 /// # Panics
@@ -1918,9 +1973,33 @@ fn import_attribution_guards_refuse_conflicting_rows() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        refusal
-            .contains("effective owner PROJECTA: effective owner claims a local nested corpus row"),
+        refusal.contains(
+            "effective owner PROJECTA: nested rows require a local owner for the child partition"
+        ) && refusal.lines().count() == 1,
         "{refusal}"
+    );
+    let refused_new = imported_fixture(&exported_fixture());
+    let owners_path = refused_new.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&owners_path)
+        .expect("owner declaration")
+        .replace(
+            "may_cite =",
+            "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\nmay_cite =",
+        )
+        .replace(
+            legacy,
+            "registry = \".linter/imports/project-a.toml\", renames = { UNKNOWN = \"PROJECTA\" }",
+        );
+    fs::write(owners_path, owners).expect("refused new-form nested declaration");
+    let refusals = configuration(refused_new.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert!(
+        refusals[0].contains("unknown rename keys UNKNOWN"),
+        "{refusals:?}"
     );
     let legacy_nested = imported_fixture(&exported_fixture());
     let owners_path = legacy_nested.path().join(".linter/owners.toml");
@@ -1938,7 +2017,9 @@ fn import_attribution_guards_refuse_conflicting_rows() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        !refusals.contains("claims a local nested corpus row"),
+        refusals.contains("nested rows require a local owner for the child partition")
+            && !refusals.contains("root must be a normalized relative directory")
+            && refusals.lines().count() == 1,
         "{refusals}"
     );
     let legacy_partition = imported_fixture(&exported_fixture());
@@ -6996,6 +7077,52 @@ fn nested_root_containment_uses_tracked_paths() {
     assert_programme_refusal(
         root.path(),
         "nested[1] (owner PROJECTA, root nested): cannot enumerate the repository's tracked paths for the nested root",
+    );
+}
+
+/// A parent check reports a loaded child's legacy rows with their nested paths.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be built or its snapshot cannot load.
+///
+/// ´test:integration:nested-legacy-advisories-reach-parent´
+#[test]
+fn nested_legacy_advisories_reach_parent() {
+    let root = build_mode_fixture("## One · `sec:fixture:one`\n");
+    declare(
+        &root.path().join("nested"),
+        "root_owner = \"LOCAL\"\nowners = [\"LOCAL\", \"PROJECTA\"]\npartitions = [{ name = \"all\", owner = \"LOCAL\", pattern = '*VCHAR' }]\nimports = [{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }]\nmay_cite = []\n",
+        FIXTURE_ENVIRONMENTS,
+        "policies = [{ owner = \"LOCAL\", policy = \"labels.mints-well-formed\" }]\n",
+        "[LOCAL.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", maximum = 1 }]\n",
+    );
+    write(
+        &root.path().join("nested"),
+        ".linter/imports/project-a.toml",
+        &exported_fixture().render(),
+    );
+    declare(
+        root.path(),
+        "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\npartitions = [{ name = \"all\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\nmay_cite = []\nnested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\n",
+        FIXTURE_ENVIRONMENTS,
+        DECLARED_POLICIES,
+        DECLARED_LISTS,
+    );
+    track(root.path());
+    let loaded = configuration(root.path());
+    let advisories = loaded.snapshot().expect("loadable parent").advisories();
+    assert!(
+        advisories
+            .iter()
+            .any(|advisory| advisory.code() == "legacy_import_row"
+                && advisory.to_string().contains("nested/.linter/owners.toml"))
+    );
+    assert!(
+        advisories
+            .iter()
+            .any(|advisory| advisory.code() == "legacy_fingerprint_row"
+                && advisory.to_string().contains("nested/.linter/lists.toml")),
+        "{advisories:?}"
     );
 }
 

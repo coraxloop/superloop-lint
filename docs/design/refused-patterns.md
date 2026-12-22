@@ -53,13 +53,6 @@ The census remainder is three accounting commit/commits occurrences, one computa
 3. Maintenance table: census counts 3/1/5/1 and edition, separate exact normalized subjects, reflow and blockquote wrapping, movement, a second owner, segmented local owner end-to-end, both quoted and bare list keys, append/write idempotence, excess/unused capacity and incomplete-reader preservation. Exercise custom-pattern rows and family-key rejection/unavailability without inventing zero observations.
 4. Configuration table: valid inline/subtable equivalents, unknown classes, malformed ABNF/names, malformed refused_pattern allowance fields, orphan owner section, missing selection, Selection::Rows, missing named prerequisite, absent singleton list and attempted family substitute. Include legacy and new-form imported activation refusal and export_prefix leaving local keys unchanged.
 
-## Implementation allocation and order
+## Shipped implementation
 
-Package paths are relative to `packages/superloop-lint`. The implementation followed these disjoint file allocations in dependency order. It required no dependency or CLI change.
-
-|Task|Allocated files|Implemented seam|
-|----|---------------|----------------|
-|A implementation foundation|`src/declaration.rs`, `src/catalogue.rs`, `src/snapshot.rs`, `src/plan.rs`, `src/surface.rs`, `src/finding.rs`, `src/control.rs`, `src/tests/program_catalogue.rs`, `src/tests/surface_loading_and_refusal.rs`, `src/tests/control_and_lists.rs`, `src/refused.rs`, `src/lib.rs`, `src/token.rs`, `src/prose.rs`, `src/application.rs`, `src/application/check.rs`|The coupled policy, decoding, findings, exhaustive matches, module registration and check hook reuse LabelGraph and existing readers. In token.rs, source-contiguous Event::Text pieces join without a space; SoftBreak inserts one, preserving offset mapping and block boundaries. Code span end offsets support the shared prose::is_parenthesized helper. Catalogue assertions, quoted-key diagnostic attribution and the focused module fixtures were updated with the implementation.|
-|B integration, after A|`tests/refused_patterns.rs`, `tests/README.md`, `src/README.md`, `src/tests/README.md`, `meson.build`, package `README.md`; root `CHANGELOG.md`|End-to-end rows exercise the same four fixture families. Module and index registrations, the test executable ledger, usage and release notes complete the policy without a report schema change.|
-
-The implementation runs its focused fixtures and the full repository gate. Release qualification additionally records the predecessor comparison and pack cut, replay and archive acceptance.
+The completed allocation is superseded by the policy shipped in 0.29.0. The sections above retain its recognition and maintenance decisions; current usage is in the package README.
