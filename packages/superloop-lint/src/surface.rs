@@ -9,6 +9,14 @@
 //! The tree assigns no policy meaning: strict compilation and recovery-oriented
 //! audit remain separate consumers of the same syntax.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`malformed_allowance_names_row_and_required_shape`] |  | — |
+//! | [`typed_allowance_requires_exact_subject_fields`] |  | — |
+//! | [`empty_singleton_and_reserved_family_names_keep_their_shapes`] |  | — |
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -486,6 +494,7 @@ pub struct PathCountRow {
 mod list_diagnostic_tests {
     use super::{DocumentAst, DocumentDefect, ListDocument};
 
+    /// ´test:unit:malformed-allowance-names-row-and-required-shape´
     #[test]
     fn malformed_allowance_names_row_and_required_shape() {
         let directory = tempfile::tempdir().expect("temporary directory");
@@ -510,6 +519,7 @@ mod list_diagnostic_tests {
         );
     }
 
+    /// ´test:unit:typed-allowance-requires-exact-subject-fields´
     #[test]
     fn typed_allowance_requires_exact_subject_fields() {
         let valid = "[DOCS.\"labels.citations-local-resolve\"]\nallowances = [{ finding = \"unresolved_citation_blocked_import\", label = \"rule:transport:framing\", target_owner = \"TRANSPORT\", maximum = 3 }]\n";
@@ -532,6 +542,7 @@ mod list_diagnostic_tests {
         assert!(error.to_string().contains("unexpected path"), "{error}");
     }
 
+    /// ´test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes´
     #[test]
     fn empty_singleton_and_reserved_family_names_keep_their_shapes() {
         let empty: ListDocument =

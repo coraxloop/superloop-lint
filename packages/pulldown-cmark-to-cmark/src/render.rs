@@ -1,4 +1,11 @@
 // Modified from upstream pulldown-cmark-to-cmark for the superloop-tools Markdown formatter; see the package README for the changes.
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`retained_table_code_offset_after_terminal_raw_definitions`] |  | — |
+//! | [`footnote_context_does_not_consume_output_content`] |  | — |
+
 type Character = char;
 
 use crate::{

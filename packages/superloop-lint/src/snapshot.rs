@@ -2384,6 +2384,24 @@ fn load(
     // privileged file, and a document found by its namespace has to be found
     // before it can be asked for (´rule:lintcontracts:isolation´).
     let documents = declared_documents_from_ast(&surface, &members, &mut refusals);
+    if let Some(document) = documents.get(OWNER_NAMES_NAMESPACE) {
+        let valid = document.set(NAME_PREFIX_IGNORE_SET).is_some_and(|set| {
+            set.entries().len() == 1
+                && set
+                    .entries()
+                    .values()
+                    .all(|entry| matches!(entry, SetEntry::Text(_)))
+        });
+        if !valid {
+            refusals.push(Refusal::Declaration {
+                document: document
+                    .source_file()
+                    .unwrap_or("policy-owner-names.toml")
+                    .to_owned(),
+                message: "name-prefix-ignore must contain exactly one text entry; delete the document or use one empty text entry for no prefix stripping".to_owned(),
+            });
+        }
+    }
     let data_citations = compile_data_citation_rows(&surface, &documents, &policies, &mut refusals);
     let refused = refused_parameters(
         &documents,

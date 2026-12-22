@@ -5,29 +5,32 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`captures_order_counts_and_inclusive_intervals`] | observation | Repeated stage entries aggregate in order. |
-//! | [`limits_account_for_invalid_dimensions_and_saturation`] | observation | Invalid dimensions and saturated counters are flagged. |
-//! | [`nested_and_threaded_captures_are_isolated`] | observation | Nested and parallel callers own separate capture contexts. |
-//! | [`errors_and_unwinds_preserve_values_and_restore_context`] | observation | Capture leaves values and errors intact. |
-//! | [`retained_child_is_counted_once_at_freeze`] | observation | An exited retained span is loss, with its elapsed interval retained. |
-//! | [`malformed_counter_is_loss_without_judgment`] | observation | Unknown counter metadata cannot change a command result. |
-//! | [`oversized_rows_fold_to_fit`] | observation | Worst-case closed counts fold to a valid bounded payload. |
-//! | [`batched_flat_rows_match_sequential_fit`] | observation | Flat paired rows preserve the sequential fold result. |
-//! | [`poisoned_observation_lock_is_recovered`] | observation | A poisoned callback lock cannot panic into the measured computation. |
-//! | [`dimension_pairs_fold_after_thirty_two`] | observation | Excess stage attribution folds into one unattributed row. |
-//! | [`undeclared_stage_and_counter_are_retained`] | observation | Out-of-profile work remains visible with loss flags. |
-//! | [`reentrant_diagnostic_writer_keeps_observation_isolated`] | observation | Diagnostic callbacks can re-enter tracing without judging a command. |
-//! | [`foreign_spans_do_not_mutate_observation_stages`] | observation | Foreign spans nested in a library stage do not take its fields or timer. |
-//! | [`redeclaration_seeds_the_merged_counter_scope`] | observation | A profile's shared-stage redeclaration seeds every declared counter. |
-//! | [`foreign_cache_rebuild_does_not_hide_library_stage`] | observation | Another thread rebuilding callsite interest cannot hide a library stage. |
 //! | [`conflicting_root_refusals_are_loss`] | observation | Distinct refusal classes on one root row are flagged. |
+//! | [`foreign_cache_rebuild_does_not_hide_library_stage`] | observation | Another thread rebuilding callsite interest cannot hide a library stage. A foreign thread can rebuild the global callsite cache during a capture. |
+//! | [`redeclaration_seeds_the_merged_counter_scope`] | observation | A profile's shared-stage redeclaration seeds every declared counter. A redeclared shared stage seeds the same counters that its scope declares. |
+//! | [`foreign_spans_do_not_mutate_observation_stages`] | observation | Foreign spans nested in a library stage do not take its fields or timer. A library caller's own spans cannot mutate observation stage state. |
+//! | [`reentrant_diagnostic_writer_keeps_observation_isolated`] | observation | A diagnostic callback can re-enter tracing without changing the measured result. Diagnostic callbacks can re-enter tracing without judging a command. |
+//! | [`poisoned_observation_lock_is_recovered`] | observation | A poisoned callback lock cannot panic into the measured computation. |
+//! | [`captures_order_counts_and_inclusive_intervals`] | observation | Repeated stage entries aggregate without changing the returned value. |
+//! | [`limits_account_for_invalid_dimensions_and_saturation`] | observation | Invalid dimensions and saturated counters are flagged. Malformed dimensions and overflow are observations, not command failures. |
+//! | [`nested_and_threaded_captures_are_isolated`] | observation | Nested and parallel callers own separate capture contexts. |
+//! | [`errors_and_unwinds_preserve_values_and_restore_context`] | observation | Capture leaves values and errors intact and restores context after unwind. Witnesses (´[TOOLS-inv:output:observation-never-judges]´). |
+//! | [`retained_child_is_counted_once_at_freeze`] | observation | An exited retained span is loss. A retained clone is represented once when the operation freezes. |
+//! | [`malformed_counter_is_loss_without_judgment`] | observation | Unknown counter metadata cannot change a command result. An unknown typed counter increments loss and preserves the original value. |
+//! | [`oversized_rows_fold_to_fit`] | observation | Worst-case closed counts fold to a valid bounded payload. Dense rows fold into a bounded payload without erasing the root. |
+//! | [`batched_flat_rows_match_sequential_fit`] | observation | Flat paired rows preserve the sequential fold result. |
+//! | [`dimension_pairs_fold_after_thirty_two`] | observation | Excess stage attribution folds into one unattributed row. |
+//! | [`undeclared_stage_and_counter_are_retained`] | observation | Out-of-profile work remains visible with loss flags. Unknown descriptors and misplaced known counters remain visible with loss. |
 
 use crate::observation::*;
 
-/// Distinct root refusal classes remain visible and flag an invalid update.
+/// Distinct refusal classes on one root row are flagged.
+///
 ///
 /// # Panics
 /// Panics only if the fixed capture loses a refusal or its loss count.
+///
+/// ´claim:observation:conflicting-root-refusals-are-loss´
 /// ´test:crate:conflicting-root-refusals-are-loss´
 #[test]
 fn conflicting_root_refusals_are_loss() {
@@ -52,10 +55,14 @@ fn conflicting_root_refusals_are_loss() {
     );
 }
 
+/// Another thread rebuilding callsite interest cannot hide a library stage.
+///
 /// A foreign thread can rebuild the global callsite cache during a capture.
 ///
 /// # Panics
 /// Panics only if the capture loses its stage or the worker thread panics.
+///
+/// ´claim:observation:foreign-cache-rebuild-does-not-hide-library-stage´
 /// ´test:crate:foreign-cache-rebuild-does-not-hide-library-stage´
 #[test]
 fn foreign_cache_rebuild_does_not_hide_library_stage() {
@@ -114,10 +121,14 @@ fn foreign_cache_rebuild_does_not_hide_library_stage() {
     assert_eq!(reader.counts[&WorkCounter::ReadAttempts], 128);
 }
 
+/// A profile's shared-stage redeclaration seeds every declared counter.
+///
 /// A redeclared shared stage seeds the same counters that its scope declares.
 ///
 /// # Panics
 /// Panics only if the fixed profile loses one of its declared zero counts.
+///
+/// ´claim:observation:redeclaration-seeds-the-merged-counter-scope´
 /// ´test:crate:redeclaration-seeds-the-merged-counter-scope´
 #[test]
 fn redeclaration_seeds_the_merged_counter_scope() {
@@ -139,10 +150,14 @@ fn redeclaration_seeds_the_merged_counter_scope() {
         .expect("merged counter scope");
 }
 
+/// Foreign spans nested in a library stage do not take its fields or timer.
+///
 /// A library caller's own spans cannot mutate observation stage state.
 ///
 /// # Panics
 /// Panics only if the fixed capture loses its stage or records foreign fields.
+///
+/// ´claim:observation:foreign-spans-do-not-mutate-observation-stages´
 /// ´test:crate:foreign-spans-do-not-mutate-observation-stages´
 #[test]
 fn foreign_spans_do_not_mutate_observation_stages() {
@@ -178,10 +193,14 @@ fn foreign_spans_do_not_mutate_observation_stages() {
         .expect("valid foreign-span capture");
 }
 
-/// A diagnostic callback can re-enter tracing without changing the captured result.
+/// A diagnostic callback can re-enter tracing without changing the measured result.
+/// Diagnostic callbacks can re-enter tracing without judging a command.
+///
 ///
 /// # Panics
 /// Panics only if the fixed re-entrant writer loses its counter or command value.
+///
+/// ´claim:observation:reentrant-diagnostic-writer-keeps-observation-isolated´
 /// ´test:crate:reentrant-diagnostic-writer-keeps-observation-isolated´
 #[test]
 fn reentrant_diagnostic_writer_keeps_observation_isolated() {
@@ -227,6 +246,8 @@ fn reentrant_diagnostic_writer_keeps_observation_isolated() {
 ///
 /// # Panics
 /// Panics only if the fixed poisoned capture cannot recover.
+///
+/// ´claim:observation:poisoned-observation-lock-is-recovered´
 /// ´test:crate:poisoned-observation-lock-is-recovered´
 #[test]
 fn poisoned_observation_lock_is_recovered() {
@@ -325,10 +346,14 @@ fn captures_order_counts_and_inclusive_intervals() {
         .expect("multi-stage counter scope");
 }
 
+/// Invalid dimensions and saturated counters are flagged.
+///
 /// Malformed dimensions and overflow are observations, not command failures.
 ///
 /// # Panics
 /// Panics only if the fixed capture loses its flags.
+///
+/// ´claim:observation:limits-account-for-invalid-dimensions-and-saturation´
 /// ´test:crate:limits-account-for-invalid-dimensions-and-saturation´
 #[test]
 fn limits_account_for_invalid_dimensions_and_saturation() {
@@ -447,11 +472,12 @@ fn nested_and_threaded_captures_are_isolated() {
     }
 }
 
-/// Capture leaves values and errors intact after a child unwind.
-/// Witnesses (´[TOOLS-inv:output:observation-never-judges]´).
+/// Capture leaves values and errors intact and restores context after unwind. Witnesses (´[TOOLS-inv:output:observation-never-judges]´).
 ///
 /// # Panics
 /// Panics only if the fixed capture changes a value or error.
+///
+/// ´claim:observation:errors-and-unwinds-preserve-values-and-restore-context´
 /// ´test:crate:errors-and-unwinds-preserve-values-and-restore-context´
 #[test]
 fn errors_and_unwinds_preserve_values_and_restore_context() {
@@ -518,10 +544,14 @@ fn errors_and_unwinds_preserve_values_and_restore_context() {
     assert_eq!(after.value, 13);
 }
 
+/// An exited retained span is loss.
+///
 /// A retained clone is represented once when the operation freezes.
 ///
 /// # Panics
 /// Panics only if the fixed span lifecycle is miscounted.
+///
+/// ´claim:observation:retained-child-is-counted-once-at-freeze´
 /// ´test:crate:retained-child-is-counted-once-at-freeze´
 #[test]
 fn retained_child_is_counted_once_at_freeze() {
@@ -546,10 +576,14 @@ fn retained_child_is_counted_once_at_freeze() {
     drop(captured.value);
 }
 
+/// Unknown counter metadata cannot change a command result.
+///
 /// An unknown typed counter increments loss and preserves the original value.
 ///
 /// # Panics
 /// Panics only if malformed metadata affects the fixed value.
+///
+/// ´claim:observation:malformed-counter-is-loss-without-judgment´
 /// ´test:crate:malformed-counter-is-loss-without-judgment´
 #[test]
 fn malformed_counter_is_loss_without_judgment() {
@@ -576,10 +610,14 @@ fn malformed_counter_is_loss_without_judgment() {
     assert_eq!(captured.observation.loss.invalid_updates, 1);
 }
 
+/// Worst-case closed counts fold to a valid bounded payload.
+///
 /// Dense rows fold into a bounded payload without erasing the root.
 ///
 /// # Panics
 /// Panics only if the synthetic bounded tree cannot be encoded.
+///
+/// ´claim:observation:oversized-rows-fold-to-fit´
 /// ´test:crate:oversized-rows-fold-to-fit´
 #[test]
 fn oversized_rows_fold_to_fit() {
@@ -637,10 +675,13 @@ fn oversized_rows_fold_to_fit() {
     observation.validate().expect("folded payload valid");
 }
 
-/// A flat paired record uses batching and keeps the sequential result.
+/// Flat paired rows preserve the sequential fold result.
+///
 ///
 /// # Panics
 /// Panics only if the fixed oversized record cannot be folded equivalently.
+///
+/// ´claim:observation:batched-flat-rows-match-sequential-fit´
 /// ´test:crate:batched-flat-rows-match-sequential-fit´
 #[test]
 fn batched_flat_rows_match_sequential_fit() {
@@ -682,10 +723,13 @@ fn batched_flat_rows_match_sequential_fit() {
     observation.validate().expect("batched payload valid");
 }
 
-/// A thirty-third attributed pair folds into an unattributed sibling.
+/// Excess stage attribution folds into one unattributed row.
+///
 ///
 /// # Panics
 /// Panics only if the fixed pair limit changes.
+///
+/// ´claim:observation:dimension-pairs-fold-after-thirty-two´
 /// ´test:crate:dimension-pairs-fold-after-thirty-two´
 #[test]
 fn dimension_pairs_fold_after_thirty_two() {
@@ -728,10 +772,14 @@ fn dimension_pairs_fold_after_thirty_two() {
     captured.observation.validate().expect("folded dimensions");
 }
 
+/// Out-of-profile work remains visible with loss flags.
+///
 /// Unknown descriptors and misplaced known counters remain visible with loss.
 ///
 /// # Panics
 /// Panics only if the fixed capture hides unlisted input.
+///
+/// ´claim:observation:undeclared-stage-and-counter-are-retained´
 /// ´test:crate:undeclared-stage-and-counter-are-retained´
 #[test]
 fn undeclared_stage_and_counter_are_retained() {

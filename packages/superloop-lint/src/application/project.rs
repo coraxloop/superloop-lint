@@ -298,9 +298,17 @@ pub(super) fn sweep_indexes(
 
         findings.extend(verification);
         outcome.considered = analysis.sources_covered;
-        outcome.unchanged = analysis.indexed - analysis.stale;
+        let absent_crate_roots = by_source(assets)
+            .into_iter()
+            .filter(|(path, _)| path.ends_with("src/lib.rs") && subscription.governs(path))
+            .filter(|(path, _)| {
+                read_destination(&root.join(path))
+                    .is_ok_and(|text| committed_index(&text).is_none())
+            })
+            .count();
+        outcome.unchanged = analysis.indexed - analysis.stale + absent_crate_roots;
         outcome.rewritten = analysis.stale;
-        outcome.bootstrapped = analysis.unindexed;
+        outcome.bootstrapped = analysis.unindexed - absent_crate_roots;
 
         return outcome;
     }

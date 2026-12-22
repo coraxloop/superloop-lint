@@ -3,6 +3,13 @@
 
 //! Production witnesses for label export.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`export_library_result_and_refusal_are_observed`] | observation | Library export retains its result and refusal stage. |
+//! | [`export_cli_publishes_one_record_and_marks_unknown_owner`] | observation | Export CLI records one result and an unknown-owner refusal. |
+
 #[path = "support/observation_fixtures.rs"]
 mod fixtures;
 #[allow(dead_code)]
@@ -11,10 +18,13 @@ mod observation;
 
 use superloop_lint::observation::{Entry, FailureClass, record_operation};
 
-/// A captured export retains its result and marks its refusal stage.
+/// Library export retains its result and refusal stage.
+///
 ///
 /// # Panics
 /// Panics only if the fixed export fixture or observation differs.
+///
+/// ´claim:observation:export-library-result-and-refusal-are-observed´
 /// ´test:integration:export-library-result-and-refusal-are-observed´
 #[test]
 fn export_library_result_and_refusal_are_observed() {
@@ -56,10 +66,13 @@ fn export_library_result_and_refusal_are_observed() {
     assert_eq!(stage.failures[&FailureClass::Usage], 1);
 }
 
-/// The export CLI publishes one record and classifies an unknown owner.
+/// Export CLI records one result and an unknown-owner refusal.
+///
 ///
 /// # Panics
 /// Panics only if the fixed CLI fixture violates its output contract.
+///
+/// ´claim:observation:export-cli-publishes-one-record-and-marks-unknown-owner´
 /// ´test:integration:export-cli-publishes-one-record-and-marks-unknown-owner´
 #[test]
 fn export_cli_publishes_one_record_and_marks_unknown_owner() {

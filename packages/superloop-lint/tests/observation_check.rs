@@ -7,8 +7,8 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`prepared_check_keeps_observation_out_of_results`] | integration | Capturing a prepared check preserves its complete library report and the CLI publishes a separate observation. Capturing a prepared check preserves its complete library report and the CLI still publishes a separate observation. A prepared check has the same result with and without observation capture. |
 //! | [`every_admitted_selector_emits_one_root`] | integration | Every admitted selector freezes one schema-2 root, including refusals. |
-//! | [`prepared_check_keeps_observation_out_of_results`] | integration | Capturing a prepared check preserves its complete library report and the CLI still publishes a separate observation. |
 
 #[path = "support/observation_fixtures.rs"]
 mod fixtures;
@@ -19,10 +19,15 @@ mod observation;
 use std::process::Command;
 use superloop_lint::observation::{Entry, record_operation};
 
+/// Capturing a prepared check preserves its complete library report and the CLI publishes a separate observation.
+/// Capturing a prepared check preserves its complete library report and the CLI still publishes a separate observation.
+///
 /// A prepared check has the same result with and without observation capture.
 ///
 /// # Panics
 /// Panics only if the fixed fixture cannot compile or its report changes.
+///
+/// ´claim:integration:prepared-check-keeps-observation-out-of-results´
 /// ´test:integration:prepared-check-keeps-observation-out-of-results´
 #[test]
 fn prepared_check_keeps_observation_out_of_results() {
@@ -51,6 +56,8 @@ fn prepared_check_keeps_observation_out_of_results() {
 ///
 /// # Panics
 /// Panics only if the fixed subprocess table violates the observation contract.
+///
+/// ´claim:integration:every-admitted-selector-emits-one-root´
 /// ´test:integration:every-admitted-selector-emits-one-root´
 #[test]
 fn every_admitted_selector_emits_one_root() {

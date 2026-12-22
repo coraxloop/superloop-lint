@@ -27,8 +27,8 @@
 //! | [`exposes_the_three_components`] | label | A parsed label gives its three components back separately, so a consumer asking which kind or area a label belongs to reads it off the value rather than splitting the text again. |
 //! | [`renders_back_to_its_source_text`] | label | A label renders as exactly the text it was parsed from, so a label read out of a source and written back into a report or a projection is the same string the author wrote. |
 //! | [`orders_labels_bytewise`] | label | Labels order lexicographically by kind, then area, then name, which is also the order of their rendered text because the separator sorts below every character a component admits. A sorted registry and a sorted list of label strings therefore agree. |
-//! | [`accepts_well_formed_prefixes`] | label | An owner token has one or more uppercase-letter-led segments separated by single hyphens. |
-//! | [`rejects_ill_formed_prefixes`] | label | Empty, lowercase, digit-led, malformed-hyphen, spaced, non-ASCII and other punctuated tokens are refused. |
+//! | [`accepts_well_formed_prefixes`] | label | An owner token has uppercase-letter-led segments joined by single hyphens. |
+//! | [`rejects_ill_formed_prefixes`] | label | Malformed segments, hyphens and other punctuation do not form owner tokens. |
 
 use std::fmt;
 

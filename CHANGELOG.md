@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.0
+
+- Matrix freshness derives package names without prefix stripping when the optional `policy-owner-names.toml` is absent. A governed package whose name cannot derive a label owner reports `underivable_package_name`; a present owner-names document with an unusable prefix set refuses configuration, even without matrix activation.
+- Activate test attestations, source test indexes, and README test matrices in this repository's own gate.
+- Test index rows retain their 0.30.1 linked form. The writer leaves every absent `src/lib.rs` index absent, and new indexes follow existing module documentation after a license header.
+- Restore previously published statements on 88 tests as authored claims before regenerating their index and matrix rows.
+- Upgrade note: if your repository activates `projection.test-matrices-current` without an owner-names document, check may now report stale matrices that 0.30.1 skipped. A governed package whose name cannot derive an owner now fails as `underivable_package_name` even with an owner-names document; rename the package, change the prefix, or deactivate the pair. `project --write` can create READMEs in governed folders and append matrices to existing READMEs; review those files before committing. A `WrongMatrixLevel` repair can rename a matrix label, so update citations to the old label. An unusable owner-names document now refuses even without matrix activation: delete it for no stripping, use one empty text prefix entry, or repair its prefix. Existing linked test indexes need no rendering migration.
+
 ## 0.30.1
 
 - Exclude normalized scientific-notation numerals such as `1e1000000` from `labels.refused-patterns` commit-id findings in code font and bare 40-character prose. Only a real commit id shaped as one digit `1`–`9`, one lowercase `e`, then digits becomes an accepted false negative; ids with leading zeros or a multi-digit mantissa still match. A counted `refused_commit_id` allowance row for an excluded numeral becomes unused capacity; `burn --write` removes it.

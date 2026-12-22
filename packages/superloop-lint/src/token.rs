@@ -61,11 +61,11 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`keeps_source_contiguous_markdown_text_together`] | token | Source-contiguous Markdown text keeps path tokens and mapped offsets intact. |
 //! | [`joins_adjacent_comment_lines_into_one_region`] | token | A run of adjacent comment lines is one region with its leaders resolved away, so a reference wrapped across the boundary is one run of text. Anything that is not commentary between two comments ends the run, because a reference does not wrap across program text. |
 //! | [`joins_a_region_across_however_many_lines_it_wraps`] | token | Joining is not a two-line rule. A run of adjacent comment lines is one region however long it is, so a reference spread over three lines is as visible as one spread over two. |
 //! | [`maps_a_joined_offset_back_to_its_source`] | token | An offset into a region's joined text maps back to the offset in the source the piece came from, so a rule reading a region still reports where in the file the form stands. |
 //! | [`joins_markdown_running_text_across_a_soft_break`] | token | Markdown running text is one region across a soft line break and is interrupted by anything else, which is the paragraph-joining semantics the prose surfaces already had. |
+//! | [`keeps_source_contiguous_markdown_text_together`] | token | Source-contiguous Markdown text keeps path tokens and mapped offsets intact. |
 //! | [`keeps_displayed_markdown_out_of_every_region`] | token | Inline code, a double-backtick exhibit and a fenced block enter no Markdown running-text region. The path-policy reader routes eligible single-backtick spans separately, while the displayed forms remain absent everywhere. |
 //! | [`joins_script_comments_and_leaves_quoted_text_alone`] | token | A shell script's comments join by the same rule, and the mark opens a comment only where a word does not continue and only outside quotation, so a form in a quoted word is data the script carries. |
 //! | [`reads_code_spans_with_the_backtick_count_that_opened_them`] | token | An inline code span is reported with its interior and with whether it was displayed, which is the backtick count and nothing else. A span wrapped across a line arrives as one interior, so a form written inside one is one form. |
@@ -1032,6 +1032,7 @@ mod tests {
 
     /// Source-contiguous Markdown text keeps path tokens and mapped offsets intact.
     ///
+    /// ´claim:token:keeps-source-contiguous-markdown-text-together´
     /// ´test:unit:keeps-source-contiguous-markdown-text-together´
     #[test]
     fn keeps_source_contiguous_markdown_text_together() {

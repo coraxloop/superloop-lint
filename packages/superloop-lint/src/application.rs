@@ -7,14 +7,15 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`prepared_test_facts_track_current_bytes`] | application | A compiled plan supplies source demand; unchanged bytes reuse one Rust parse and changed bytes replace it. |
-//! | [`refused_maintenance_table`] | application | Typed refused subjects consume capacity per owner and remain stable on movement. |
+//! | [`two_policies_on_one_empty_owner_make_one_advisory`] |  | — |
+//! | [`unused_capacity_location_selects_exact_row`] | report | Capacity points at the exact owner and subject row even when hand spacing differs. |
+//! | [`prepared_test_facts_track_current_bytes`] | application | A compiled plan supplies source demand; unchanged bytes reuse one Rust parse and changed bytes replace it. A compiled plan supplies source demand; unchanged bytes reuse one Rust parse, changed bytes replace it, and failed reads remain visible. |
 //! | [`declared_package_owners_select_profiles_and_cited_pairs`] | report | Declared package owners satisfy imported dependencies and select profile censuses, even when their names differ from the workspace crate names. A file-list partition attributes the member through its manifest; both fix profiles leave its bytes untouched while inactive and report its declared owner when an active sweep refuses a block documentation comment. |
 //! | [`missing_cited_pairs_name_the_declared_root`] | report | Missing prerequisites retain the declared root and citing owner names. |
 //! | [`a_finding_in_a_file_named_with_a_percent_is_attributed_to_its_pair`] | report | A near miss in a file whose name contains a literal percent is counted against its pair and prints the percent in the reversible display. |
 //! | [`a_surface_reach_counts_the_paths_under_a_partial_opening`] | report | A declared surface opening inside a component counts every participating path under its containing directory, including a different file name, because reach locates the census rather than filtering it by admission. |
-//! | [`typed_allowances_count_subjects_per_pair`] | report | Typed rows admit subject occurrences per pair across files; legacy rows and maintenance findings admit none. |
-//! | [`unused_capacity_location_selects_exact_row`] | report | Capacity points at the exact owner and subject row even when hand spacing differs. |
+//! | [`typed_allowances_count_subjects_per_pair`] | report | Typed rows admit subject occurrences per owner-policy pair across files; legacy rows and maintenance findings admit none. |
+//! | [`refused_maintenance_table`] | application | Typed refused subjects consume capacity per owner and remain stable on movement. |
 
 mod assemble;
 mod burn;
@@ -580,6 +581,7 @@ mod empty_owner_diagnostic_tests {
     use super::{ConfigurationCounts, Finding, ungoverned_findings};
     use crate::report::ActivationCounts;
 
+    /// ´test:unit:two-policies-on-one-empty-owner-make-one-advisory´
     #[test]
     fn two_policies_on_one_empty_owner_make_one_advisory() {
         let counts = ConfigurationCounts {
@@ -719,6 +721,7 @@ impl<'a> EmittingPolicy<'a> {
             | Finding::RefusedConstantValue { .. } => Some("profile.constants-conform"),
             Finding::StaleTestIndex { .. } => Some(crate::subscribe::TEST_INDEXES_POLICY),
             Finding::StaleFolderMatrix { .. }
+            | Finding::UnderivablePackageName { .. }
             | Finding::RepeatedFolderMatrix { .. }
             | Finding::WrongMatrixLevel { .. } => Some(crate::subscribe::TEST_MATRICES_POLICY),
             Finding::SpdxMultiplyIncluded { .. }
@@ -1023,7 +1026,8 @@ fn named_owner(finding: &Finding) -> Option<&str> {
         | Finding::FilePathCarrier { owner, .. }
         | Finding::FilePathGlossUncovered { owner, .. }
         | Finding::FilePathGlossMultiplyIncluded { owner, .. }
-        | Finding::FilePathIdleGlossRow { owner, .. } => Some(owner),
+        | Finding::FilePathIdleGlossRow { owner, .. }
+        | Finding::UnderivablePackageName { owner, .. } => Some(owner),
         _ => None,
     }
 }
@@ -1281,8 +1285,10 @@ mod tests {
     use crate::snapshot::{Allowance, OwnerRow, Pair, Rows};
     use crate::test_support::{declare_surface, initialise_and_track};
 
-    /// Capacity locations select the exact owner and subject despite spacing.
+    /// Capacity points at the exact owner and subject row even when hand spacing differs.
     ///
+    ///
+    /// ´claim:report:unused-capacity-location-selects-exact-row´
     /// ´test:unit:unused-capacity-location-selects-exact-row´
     #[test]
     fn unused_capacity_location_selects_exact_row() {
@@ -1411,9 +1417,13 @@ mod tests {
         root
     }
 
+    /// A compiled plan supplies source demand; unchanged bytes reuse one Rust parse and changed bytes replace it.
+    /// A compiled plan supplies source demand; unchanged bytes reuse one Rust parse, changed bytes replace it, and failed reads remain visible.
+    ///
     /// # Panics
     /// Panics only if the fixed fixture cannot be prepared or its planned source is absent.
     ///
+    /// ´claim:application:prepared-test-facts-track-current-bytes´
     /// ´test:unit:prepared-test-facts-track-current-bytes´
     #[test]
     fn prepared_test_facts_track_current_bytes() {
@@ -1702,8 +1712,9 @@ mod tests {
         assert_eq!(activations[0]["surface_paths"], 3);
     }
 
-    /// Typed rows admit subject occurrences per pair across files.
+    /// Typed rows admit subject occurrences per owner-policy pair across files; legacy rows and maintenance findings admit none.
     ///
+    /// ´claim:report:typed-allowances-count-subjects-per-pair´
     /// ´test:unit:typed-allowances-count-subjects-per-pair´
     #[test]
     fn typed_allowances_count_subjects_per_pair() {
@@ -1759,6 +1770,7 @@ mod tests {
 
     /// Typed refused subjects consume capacity per owner and remain stable on movement.
     ///
+    /// ´claim:application:refused-maintenance-table´
     /// ´test:unit:refused-maintenance-table´
     #[test]
     fn refused_maintenance_table() {

@@ -7,10 +7,10 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`formatter_build_report_is_stable`] | fmt | Repeated build reports have identical complete bytes and omit nested timers. |
-//! | [`formatter_direct_and_refusal_observation`] | fmt | Direct timers remain, and a traversal refusal is classified. |
-//! | [`formatter_write_and_file_findings`] | fmt | Write work and per-file findings have the expected stages and outcomes. |
-//! | [`formatter_command_refusal_classes`] | fmt | Argument, mutation and publication failures carry their own classes. |
+//! | [`formatter_build_report_is_stable`] | fmt | Formatter build bytes omit nested timing and preserve stamp eligibility. Repeated build reports have identical complete bytes and omit nested timers. |
+//! | [`formatter_direct_and_refusal_observation`] | fmt | Direct formatting and refusals keep their results and observation classes. Direct timers remain, and a traversal refusal is classified. Direct formatter output retains timers and traversal failure is observed. |
+//! | [`formatter_write_and_file_findings`] | fmt | Formatter writes and per-file findings retain counters and effects. Write work and per-file findings have the expected stages and outcomes. A write run records its write stage while per-file findings complete. |
+//! | [`formatter_command_refusal_classes`] | fmt | Argument, mutation and publication failures carry their own classes. Formatter command refusals name their causes. Command-stopping formatter failures retain their origin class. |
 
 use std::process::Command;
 #[path = "support/observation.rs"]
@@ -18,10 +18,14 @@ use std::process::Command;
 mod observation;
 use observation::{final_observation, stage_by_path};
 
-/// Repeated formatter build reports have identical complete bytes and no nested timers.
+/// Formatter build bytes omit nested timing and preserve stamp eligibility.
+/// Repeated build reports have identical complete bytes and omit nested timers.
+///
 ///
 /// # Panics
 /// Panics only if the fixture cannot be prepared or the formatter changes its build bytes.
+///
+/// ´claim:fmt:formatter-build-report-is-stable´
 /// ´test:integration:formatter-build-report-is-stable´
 #[test]
 fn formatter_build_report_is_stable() {
@@ -75,10 +79,15 @@ fn formatter_build_report_is_stable() {
     assert!(stamp.exists(), "clean check earns a stamp");
 }
 
+/// Direct formatting and refusals keep their results and observation classes.
+/// Direct timers remain, and a traversal refusal is classified.
+///
 /// Direct formatter output retains timers and traversal failure is observed.
 ///
 /// # Panics
 /// Panics only if the fixture or command fails its declared behavior.
+///
+/// ´claim:fmt:formatter-direct-and-refusal-observation´
 /// ´test:integration:formatter-direct-and-refusal-observation´
 #[test]
 fn formatter_direct_and_refusal_observation() {
@@ -126,10 +135,15 @@ fn formatter_direct_and_refusal_observation() {
     );
 }
 
+/// Formatter writes and per-file findings retain counters and effects.
+/// Write work and per-file findings have the expected stages and outcomes.
+///
 /// A write run records its write stage while per-file findings complete.
 ///
 /// # Panics
 /// Panics only if the formatter changes the fixture's result or observation.
+///
+/// ´claim:fmt:formatter-write-and-file-findings´
 /// ´test:integration:formatter-write-and-file-findings´
 #[test]
 fn formatter_write_and_file_findings() {
@@ -176,10 +190,15 @@ fn formatter_write_and_file_findings() {
     );
 }
 
+/// Argument, mutation and publication failures carry their own classes.
+/// Formatter command refusals name their causes.
+///
 /// Command-stopping formatter failures retain their origin class.
 ///
 /// # Panics
 /// Panics only if the fixtures cannot be prepared or refusal classes drift.
+///
+/// ´claim:fmt:formatter-command-refusal-classes´
 /// ´test:integration:formatter-command-refusal-classes´
 #[test]
 fn formatter_command_refusal_classes() {

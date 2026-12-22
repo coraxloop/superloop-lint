@@ -10,7 +10,7 @@
 //! | [`registry_versions_refuse_incompatible_shapes_and_unknown_major`] | export | The envelope selects the wire shape before its payload is decoded; incompatible shapes and major three refuse. |
 //! | [`registry_v2_validates_roster_and_rows`] | export | Version two requires a nonempty sorted unique local-owner roster and well-formed rows assigned to that roster. |
 //! | [`registry_v2_uniqueness_is_scoped_to_owner`] | export | Duplicate owner-label pairs refuse while two owners may publish the same label. |
-//! | [`registry_v2_render_is_deterministic_by_owner_then_label`] | export | Rendering orders rows by local owner and label and round-trips stably. |
+//! | [`registry_v2_render_is_deterministic_by_owner_then_label`] | export | Rendering orders rows by local owner and round-trips stably. |
 //! | [`registry_v1_render_bytes_stay_stable`] | export | The version-one API and the version-aware API render the original bytes identically. |
 //! | [`export_reports_keep_their_versioned_fields`] | export | Legacy reports retain singular owner while version-two reports carry the published roster and export prefix. |
 
@@ -958,6 +958,7 @@ mod registry_v2_tests {
     /// # Panics
     /// Panics only if a fixed registry witness violates its expected shape or error.
     ///
+    /// ´claim:export:registry-versions-refuse-incompatible-shapes-and-unknown-major´
     /// ´test:unit:registry-versions-refuse-incompatible-shapes-and-unknown-major´
     #[test]
     fn registry_versions_refuse_incompatible_shapes_and_unknown_major() {
@@ -977,6 +978,7 @@ mod registry_v2_tests {
 
     /// Version two requires a nonempty sorted unique local-owner roster and well-formed rows assigned to that roster.
     ///
+    /// ´claim:export:registry-v2-validates-roster-and-rows´
     /// ´test:unit:registry-v2-validates-roster-and-rows´
     #[test]
     fn registry_v2_validates_roster_and_rows() {
@@ -1013,6 +1015,7 @@ mod registry_v2_tests {
     /// # Panics
     /// Panics only if a fixed duplicate witness does not produce the expected refusal.
     ///
+    /// ´claim:export:registry-v2-uniqueness-is-scoped-to-owner´
     /// ´test:unit:registry-v2-uniqueness-is-scoped-to-owner´
     #[test]
     fn registry_v2_uniqueness_is_scoped_to_owner() {
@@ -1032,11 +1035,12 @@ mod registry_v2_tests {
         assert!(VersionedRegistryDocument::parse(&distinct).is_ok());
     }
 
-    /// Rendering orders rows by local owner and label and round-trips stably.
+    /// Rendering orders rows by local owner and round-trips stably.
     ///
     /// # Panics
     /// Panics only if a fixed registry cannot be parsed, rendered, or ordered.
     ///
+    /// ´claim:export:registry-v2-render-is-deterministic-by-owner-then-label´
     /// ´test:unit:registry-v2-render-is-deterministic-by-owner-then-label´
     #[test]
     fn registry_v2_render_is_deterministic_by_owner_then_label() {
@@ -1066,6 +1070,7 @@ mod registry_v2_tests {
     /// # Panics
     /// Panics only if the fixed version-one registry cannot be parsed.
     ///
+    /// ´claim:export:registry-v1-render-bytes-stay-stable´
     /// ´test:unit:registry-v1-render-bytes-stay-stable´
     #[test]
     fn registry_v1_render_bytes_stay_stable() {
@@ -1083,6 +1088,7 @@ mod registry_v2_tests {
     /// # Panics
     /// Panics only if the fixed report values cannot be serialized.
     ///
+    /// ´claim:export:export-reports-keep-their-versioned-fields´
     /// ´test:unit:export-reports-keep-their-versioned-fields´
     #[test]
     fn export_reports_keep_their_versioned_fields() {

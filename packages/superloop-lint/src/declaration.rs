@@ -817,6 +817,7 @@ mod refused_fixture {
 
     /// Refused selections decode equivalently and reject invalid declared forms.
     ///
+    /// ´claim:declaration:configuration-table´
     /// ´test:unit:configuration-table´
     #[test]
     fn configuration_table() {
@@ -2353,6 +2354,9 @@ mod tests {
     use crate::pattern::BytePath;
     use crate::program::{MarkNumbered, PrefixBound};
 
+    /// A TOML citation path uses only tagged key, index and each segments and begins with a key.
+    /// ´claim:declaration:decodes-only-closed-toml-citation-segments´
+    /// ´test:unit:decodes-only-closed-toml-citation-segments´
     #[test]
     fn decodes_only_closed_toml_citation_segments() {
         let value: toml::Table = toml::from_str(
@@ -2395,6 +2399,9 @@ mod tests {
         }
     }
 
+    /// A named TOML citation set entry is deployed by an owner's literal-file include row.
+    /// ´claim:declaration:decodes-data-citation-deployment´
+    /// ´test:unit:decodes-data-citation-deployment´
     #[test]
     fn decodes_data_citation_deployment() {
         let document = decode(

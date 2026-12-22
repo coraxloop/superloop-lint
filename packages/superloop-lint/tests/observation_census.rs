@@ -3,6 +3,13 @@
 
 //! Production witnesses for the Meson census.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`census_library_result_and_visit_count_are_observed`] | observation | Library census retains its result and explicit visit count. |
+//! | [`census_cli_publishes_one_record_and_marks_missing_list`] | observation | Census CLI records one result and a missing-list refusal. |
+
 #[path = "support/observation_fixtures.rs"]
 mod fixtures;
 #[allow(dead_code)]
@@ -11,10 +18,13 @@ mod observation;
 
 use superloop_lint::observation::{Counter, Entry, FailureClass, record_operation};
 
-/// A library census preserves its result and records the explicit visit count.
+/// Library census retains its result and explicit visit count.
+///
 ///
 /// # Panics
 /// Panics only if the fixed fixture or census observation differs.
+///
+/// ´claim:observation:census-library-result-and-visit-count-are-observed´
 /// ´test:integration:census-library-result-and-visit-count-are-observed´
 #[test]
 fn census_library_result_and_visit_count_are_observed() {
@@ -76,10 +86,13 @@ fn census_library_result_and_visit_count_are_observed() {
     assert_eq!(stage.failures[&FailureClass::Configuration], 1);
 }
 
-/// The census CLI publishes one record and classifies a missing list.
+/// Census CLI records one result and a missing-list refusal.
+///
 ///
 /// # Panics
 /// Panics only if the fixed CLI fixture violates its output contract.
+///
+/// ´claim:observation:census-cli-publishes-one-record-and-marks-missing-list´
 /// ´test:integration:census-cli-publishes-one-record-and-marks-missing-list´
 #[test]
 fn census_cli_publishes_one_record_and_marks_missing_list() {

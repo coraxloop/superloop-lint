@@ -3,6 +3,13 @@
 
 //! Production witnesses for informational commands.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`inspect_library_calls_keep_results_and_enter_their_stage`] | observation | Inspection library calls keep results and enter their stages. |
+//! | [`inspect_cli_variants_publish_one_record_and_their_stage`] | observation | Inspection CLI variants each publish one record. |
+
 #[path = "support/observation_fixtures.rs"]
 mod fixtures;
 #[allow(dead_code)]
@@ -11,10 +18,13 @@ mod observation;
 
 use superloop_lint::observation::{Entry, record_operation};
 
-/// Inspection library calls keep their results while entering their stages.
+/// Inspection library calls keep results and enter their stages.
+///
 ///
 /// # Panics
 /// Panics only if the fixed inspection fixture or result differs.
+///
+/// ´claim:observation:inspect-library-calls-keep-results-and-enter-their-stage´
 /// ´test:integration:inspect-library-calls-keep-results-and-enter-their-stage´
 #[test]
 fn inspect_library_calls_keep_results_and_enter_their_stage() {
@@ -75,10 +85,13 @@ fn inspect_library_calls_keep_results_and_enter_their_stage() {
     );
 }
 
-/// Every inspection CLI variant publishes one record and its own stage.
+/// Inspection CLI variants each publish one record.
+///
 ///
 /// # Panics
 /// Panics only if the fixed CLI fixtures violate their output contract.
+///
+/// ´claim:observation:inspect-cli-variants-publish-one-record-and-their-stage´
 /// ´test:integration:inspect-cli-variants-publish-one-record-and-their-stage´
 #[test]
 fn inspect_cli_variants_publish_one_record_and_their_stage() {

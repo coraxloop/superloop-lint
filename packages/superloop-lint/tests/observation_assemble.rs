@@ -3,16 +3,26 @@
 
 //! Assembly observation witnesses.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`verify_and_write_keep_the_same_publication`] | observation | Assembly verify and write retain bytes. |
+//! | [`one_failed_write_keeps_the_other_publication`] | observation | One assembly write failure preserves the other. |
+
 #[path = "support/observation_fixtures.rs"]
 mod fixtures;
 #[path = "support/observation.rs"]
 #[allow(dead_code)]
 mod observation;
 
-/// Assembly verify and write retain equivalent published bytes.
+/// Assembly verify and write retain bytes.
+///
 ///
 /// # Panics
 /// Panics if the controlled fixture changes its result or record.
+///
+/// ´claim:observation:verify-and-write-keep-the-same-publication´
 /// ´test:integration:verify-and-write-keep-the-same-publication´
 #[test]
 fn verify_and_write_keep_the_same_publication() {
@@ -62,10 +72,13 @@ fn verify_and_write_keep_the_same_publication() {
     assert_eq!(std::fs::read(target).expect("repeated bytes"), bytes);
 }
 
-/// One failed assembly write leaves the other publication intact.
+/// One assembly write failure preserves the other.
+///
 ///
 /// # Panics
 /// Panics if the controlled partial failure changes its result or record.
+///
+/// ´claim:observation:one-failed-write-keeps-the-other-publication´
 /// ´test:integration:one-failed-write-keeps-the-other-publication´
 #[test]
 fn one_failed_write_keeps_the_other_publication() {

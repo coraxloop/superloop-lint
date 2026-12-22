@@ -4,8 +4,6 @@
 
 |Test|Area|Claim|
 |----|----|-----|
-|(`test:integration:prepared-check-keeps-observation-out-of-results`)|integration|Capturing a prepared check preserves its complete library report and the CLI publishes a separate observation.|
-|(`test:integration:refused-patterns-end-to-end`)|refused|Check reports a selected word, append records one counted allowance, and check then passes with the finding tolerated.|
 |(`test:integration:runtime-fixture-executes-after-publication`)|identity|A published reader fixture executes through the production command.|
 |(`test:integration:python-runtime-is-evidence-beside-stable-build-identity`)|identity|Build reports retain the reader process's runtime and change only that member when the same reader protocol reports another implementation version.|
 |(`test:integration:mixed-python-readers-refuse-before-publication`)|identity|An invocation observing different Python readers refuses rather than publishing a verdict that attributes both readings to one interpreter.|
@@ -28,10 +26,10 @@
 |(`test:integration:python-repair-table-respects-place-endings-and-owner-scope`)|fix|A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners.|
 |(`test:integration:python-candidate-rejection-preserves-site-outcomes-and-continues`)|fix|Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode.|
 |(`test:integration:an-export-round-trips-through-the-import-loader`)|cli|Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation.|
-|(`test:integration:prefixed-export-publishes-all-and-selected-local-owners`)|cli|Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry.|
-|(`test:integration:prefixed-registry-import-resolves-renamed-and-overridden-citations`)|cli|A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner.|
+|(`test:integration:prefixed-export-publishes-all-and-selected-local-owners`)|cli|Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton.|
+|(`test:integration:prefixed-registry-import-resolves-renamed-and-overridden-citations`)|cli|A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias.|
 |(`test:integration:export-selection-and-import-alias-refusals-leave-no-partial-result`)|cli|Bare unprefixed export, imported or unknown selections, and an invalid rename refuse without an output or partial plan.|
-|(`test:integration:import-attribution-guards-refuse-conflicting-rows`)|cli|Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning.|
+|(`test:integration:import-attribution-guards-refuse-conflicting-rows`)|cli|Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning. Import guards refuse conflicting names, roles, and incompatible row forms before planning.|
 |(`test:integration:an-exported-code-font-title-round-trips`)|cli|A code-formatted title exports its words and the published row is accepted by the same registry reader used by an importing corpus.|
 |(`test:integration:export-refuses-a-head-with-no-words`)|cli|Export refuses a mint whose heading has no words and leaves its requested output absent, naming the label, file, and invalid field.|
 |(`test:integration:two-exports-over-one-tree-are-byte-identical`)|cli|Two exports of one immutable tree have identical bytes, including the source header.|
@@ -67,6 +65,9 @@
 |(`test:integration:the-check-command-reports-elapsed-micros`)|cli|The check command reports its wall time in the result object, matching the other judging commands that decide a corpus verdict.|
 |(`test:integration:the-check-command-exits-nonzero-on-findings`)|cli|A tree with findings exits with the documented failure code and still emits its report, so a caller learns both that the run failed and precisely what failed from the same invocation.|
 |(`test:integration:a-fixture-package-tree-checks-and-then-fixes-clean`)|cli|Check, sweep, and check again leaves a tree clean and settled: the first check counts what is missing, wrong and already right; the sweep inserts, repairs and leaves alone exactly those; the second check passes; the author's own line survives with the label indented to match; and a further sweep changes nothing.|
+|(`test:integration:generated-allowance-cli-converges-after-repair`)|cli|Append admits current typed findings; repair exposes unused capacity; write removes it and a repeated write preserves bytes. A generated allowance covers current debt and lowers after its repair.|
+|(`test:integration:burn-selector-refusals-exit-usage`)|cli|Selectors without a maintenance mode and unknown selected owners exit with usage status. Maintenance selectors require a mode and name an admitted pair.|
+|(`test:integration:append-admits-spdx-path-without-remaining-failure`)|cli|An unrestricted append admits a newly found SPDX path and exits without a remaining failure.|
 |(`test:integration:the-fix-command-writes-nothing-on-a-dry-run`)|fix|cites (`claim:fix:a-dry-run-counts-what-it-would-do-and-writes-nothing`)|
 |(`test:integration:the-fix-command-refuses-a-dirty-tree`)|cli|The sweep refuses to run over a tree carrying uncommitted changes and writes nothing, so its edits always arrive as a diff a reviewer can read against a clean baseline.|
 |(`test:integration:a-fixture-notice-tree-checks-and-then-fixes-clean`)|cli|cites (`claim:cli:check-then-sweep-then-check-leaves-a-tree-clean-and-settled`)|
@@ -78,44 +79,11 @@
 |(`test:integration:the-burn-command-emits-json-and-writes-nothing-by-default`)|cli|The burn command reports and writes nothing unless asked: every adopted family is registered at its census, none is rewritten, and the trees excluded from each census are named in the report rather than left to be remembered.|
 |(`test:integration:kept-and-owed-counts-sum-across-families`)|cli|A family with kept and unkept rows retains their full registered count while reporting the two parts, and the check report sums each part across two families.|
 |(`test:integration:the-burn-write-lowers-nothing-from-an-empty-declaration-and-keeps-growth`)|cli|A lowering write over empty declared lists has no ceiling to lower: growth in two files remains a finding for each file, and only append may record it. The declaration and the rest of the tree retain their bytes.|
-|(`test:integration:generated-allowance-cli-converges-after-repair`)|cli|Append admits current typed findings; repair exposes unused capacity; write removes it and a repeated write preserves bytes.|
-|(`test:integration:burn-selector-refusals-exit-usage`)|cli|Selectors without a maintenance mode and unknown selected owners exit with usage status.|
-|(`test:integration:append-admits-spdx-path-without-remaining-failure`)|cli|An unrestricted append admits a newly found SPDX path and exits without a remaining failure.|
 |(`test:integration:the-burn-command-reports-elapsed-micros`)|cli|The burn command reports its wall time in the result object, matching the judging commands that decide a corpus verdict.|
 |(`test:integration:the-external-document-in-public-pack-mode-is-honored-and-its-path-reported`)|burn|Public-pack mode reads the outside-tree document when the declared local document is absent, reports the supplied path and external source kind, and uses its modes to find public occurrences with their file and line while preserving the policy-local exclusion.|
 |(`test:integration:two-runs-over-the-same-tree-produce-payload-identical-reports`)|report|Two superloop-pack checks over the same immutable tree and verifier input emit identical JSON payloads after eliding the wall-time field, so neither filesystem order nor value matching introduces report drift.|
 |(`test:integration:check-observation-covers-admission-and-publication`)|observation|A completed direct check records entry, work and publication.|
 |(`test:integration:check-observation-survives-filters-and-configuration-refusal`)|observation|Tracing filters cannot hide the final observation on configuration refusal.|
-|(`test:integration:every-admitted-selector-emits-one-root`)|observation|Every admitted selector freezes one schema-2 root, including refusals.|
-|(`test:integration:formatter-build-report-is-stable`)|observation|Formatter build bytes omit nested timing and preserve stamp eligibility.|
-|(`test:integration:formatter-direct-and-refusal-observation`)|observation|Direct formatting and refusals keep their results and observation classes.|
-|(`test:integration:formatter-write-and-file-findings`)|observation|Formatter writes and per-file findings retain counters and effects.|
-|(`test:integration:formatter-command-refusal-classes`)|observation|Formatter command refusals name their causes.|
-|(`test:integration:project-preview-write-and-convergence`)|observation|Project preview, write and convergence retain their effects.|
-|(`test:integration:project-refusal-retains-one-observation`)|observation|Project refusal publishes one record before project work.|
-|(`test:integration:project-publication-failure-is-classified-once`)|observation|Project publication failure keeps one root refusal.|
-|(`test:integration:fix-preview-observes-reads-and-writes-nothing`)|observation|Fix preview reads without mutation.|
-|(`test:integration:fix-mutation-preserves-unobserved-bytes`)|observation|Observed fix mutation matches the plain sweep.|
-|(`test:integration:fix-dirty-admission-refuses-before-publication`)|observation|Dirty fix admission refuses before publication.|
-|(`test:integration:fix-partial-failure-keeps-earlier-write`)|observation|A later fix failure leaves an earlier successful write.|
-|(`test:integration:census-library-result-and-visit-count-are-observed`)|observation|Library census retains its result and explicit visit count.|
-|(`test:integration:census-cli-publishes-one-record-and-marks-missing-list`)|observation|Census CLI records one result and a missing-list refusal.|
-|(`test:integration:export-library-result-and-refusal-are-observed`)|observation|Library export retains its result and refusal stage.|
-|(`test:integration:export-cli-publishes-one-record-and-marks-unknown-owner`)|observation|Export CLI records one result and an unknown-owner refusal.|
-|(`test:integration:inspect-library-calls-keep-results-and-enter-their-stage`)|observation|Inspection library calls keep results and enter their stages.|
-|(`test:integration:inspect-cli-variants-publish-one-record-and-their-stage`)|observation|Inspection CLI variants each publish one record.|
-|(`test:integration:destination-publication-preserves-changes-and-counts`)|observation|Publication keeps effects and successful destination counts.|
-|(`test:integration:destination-write-prefix-and-error-preserve-primitive-behavior`)|observation|A write prefix and later error keep primitive effects.|
-|(`test:integration:destination-publication-error-preserves-primitive-error`)|observation|Publication errors keep primitive identity and effects.|
-|(`test:integration:reader-counts-each-acquisition`)|observation|Repeated acquisitions count separately.|
-|(`test:integration:reader-counts-invalid-utf8-read-failure`)|observation|A failed read counts once.|
-|(`test:integration:reader-probe-reaches-selected-python`)|observation|Python readiness enters the probe stage; shared Rust facts produce one actual parse attempt or failure per source.|
-|(`test:integration:verification-has-completed-work-without-lowering`)|observation|Burn verification does not lower lists.|
-|(`test:integration:write-and-refused-maintenance-preserve-effects`)|observation|Burn write and refusal retain effects.|
-|(`test:integration:failed-maintenance-publication-discloses-possible-write`)|observation|A failed JSON publication warns that its list write may have succeeded.|
-|(`test:integration:append-reports-incomplete-observation-without-changing-lists`)|observation|Incomplete append reports evaluation failure and preserves list bytes.|
-|(`test:integration:verify-and-write-keep-the-same-publication`)|observation|Assembly verify and write retain bytes.|
-|(`test:integration:one-failed-write-keeps-the-other-publication`)|observation|One assembly write failure preserves the other.|
 |(`test:integration:a-clean-build-check-publishes-stable-report-bytes`)|cli|A clean build check publishes stable report bytes and an empty, refreshed stamp.|
 |(`test:integration:a-failing-build-check-never-stamps-success`)|cli|A completed check with findings writes a report but never a success stamp.|
 |(`test:integration:a-nonempty-build-stamp-is-preserved-and-refused`)|cli|A stamp carrying foreign bytes is preserved and refused.|
@@ -161,6 +129,7 @@
 |(`test:integration:traversal-failure-aborts-before-any-file-is-formatted`)|fmt|An unreadable directory aborts discovery before either formatter mode enters its per-file loop, so even an earlier reflowable file remains unchanged and no report is emitted. On uid 0 the test returns early because mode bits cannot make the directory unreadable.|
 |(`test:integration:leaves-block-quotes-byte-identical-in-check-and-write-modes`)|fmt|Formatter check mode reports no changes or rejections for ordinary, multi-paragraph, and list-item block quotes, and write mode leaves the fixture byte-identical.|
 |(`test:integration:leaves-reference-links-and-loose-lists-byte-identical-in-check-and-write-modes`)|fmt|Formatter check mode reports no changes or rejections for shortcut, collapsed, full-reference and image references beside loose, nested and quoted lists, and write mode leaves the fixture byte-identical.|
+|(`test:integration:reflowing-one-list-item-keeps-accepted-neighbors-unchanged`)|fmt|Reflowing one item leaves accepted neighboring items byte-identical and a second write changes nothing.|
 |(`test:integration:write-mode-records-a-rejection-and-formats-the-remaining-file`)|fmt|Formatter write mode records a guard rejection for one file of a directory, formats the other, and reports both in one object with the findings status, so one unsafe source no longer costs the tree its formatting.|
 |(`test:integration:the-graph-census-accepts-an-equal-declaration`)|cli|Equal declared and tracked sets pass the audit.|
 |(`test:integration:the-graph-census-refuses-an-omitted-tracked-path`)|cli|A tracked path omitted from Meson's lists is a missing graph path.|
@@ -173,4 +142,36 @@
 |(`test:integration:the-graph-census-refuses-unmatched-required-contract-patterns`)|cli|A required pattern without a tracked regular match is refused at its contract path.|
 |(`test:integration:the-graph-census-refuses-invalid-required-contract-patterns`)|cli|Stars outside the last component and multiple stars in one pattern are refused.|
 |(`test:integration:the-graph-census-refuses-invalid-required-contracts`)|cli|Malformed TOML, missing row fields and unknown contract keys are refused.|
+|(`test:integration:verify-and-write-keep-the-same-publication`)|observation|Assembly verify and write retain bytes.|
+|(`test:integration:one-failed-write-keeps-the-other-publication`)|observation|One assembly write failure preserves the other.|
+|(`test:integration:verification-has-completed-work-without-lowering`)|observation|Burn verification does not lower lists.|
+|(`test:integration:write-and-refused-maintenance-preserve-effects`)|observation|Burn write and refusal retain effects.|
+|(`test:integration:failed-maintenance-publication-discloses-possible-write`)|observation|A failed JSON publication warns that its list write may have succeeded. A lost stdout result says that the list may already have moved.|
+|(`test:integration:append-reports-incomplete-observation-without-changing-lists`)|observation|Incomplete append reports evaluation failure and preserves list bytes. A malformed participating source leaves its allowance list untouched.|
+|(`test:integration:census-library-result-and-visit-count-are-observed`)|observation|Library census retains its result and explicit visit count.|
+|(`test:integration:census-cli-publishes-one-record-and-marks-missing-list`)|observation|Census CLI records one result and a missing-list refusal.|
+|(`test:integration:prepared-check-keeps-observation-out-of-results`)|integration|Capturing a prepared check preserves its complete library report and the CLI publishes a separate observation. Capturing a prepared check preserves its complete library report and the CLI still publishes a separate observation. A prepared check has the same result with and without observation capture.|
+|(`test:integration:every-admitted-selector-emits-one-root`)|integration|Every admitted selector freezes one schema-2 root, including refusals.|
+|(`test:integration:reader-counts-each-acquisition`)|observation|Repeated acquisitions count separately. Two distinct source acquisitions contribute twice to the logical read count.|
+|(`test:integration:reader-counts-invalid-utf8-read-failure`)|observation|A failed read counts once. A tracked Markdown file with invalid UTF-8 is one failed logical acquisition.|
+|(`test:integration:reader-probe-reaches-selected-python`)|observation|Python readiness enters the probe stage; shared Rust facts produce one actual parse attempt or failure per source. A selected Python source runs the readiness probe before the command. Shared Rust facts parse the current source once, including a failed parse.|
+|(`test:integration:destination-publication-preserves-changes-and-counts`)|observation|Publication keeps effects and successful destination counts. Compare unchanged, changed and mode-only publication with the original primitive.|
+|(`test:integration:destination-write-prefix-and-error-preserve-primitive-behavior`)|observation|A write prefix and later error keep primitive effects. A failed write retains its error while earlier successful calls remain counted.|
+|(`test:integration:destination-publication-error-preserves-primitive-error`)|observation|Publication errors keep primitive identity and effects.|
+|(`test:integration:export-library-result-and-refusal-are-observed`)|observation|Library export retains its result and refusal stage.|
+|(`test:integration:export-cli-publishes-one-record-and-marks-unknown-owner`)|observation|Export CLI records one result and an unknown-owner refusal.|
+|(`test:integration:fix-preview-observes-reads-and-writes-nothing`)|observation|Fix preview reads without mutation.|
+|(`test:integration:fix-mutation-preserves-unobserved-bytes`)|observation|Observed fix mutation matches the plain sweep. An observed command writes exactly the bytes of a direct library sweep.|
+|(`test:integration:fix-dirty-admission-refuses-before-publication`)|observation|Dirty fix admission refuses before publication.|
+|(`test:integration:fix-partial-failure-keeps-earlier-write`)|observation|A later fix failure leaves an earlier successful write. A successful earlier write remains when a later tracked source is a directory.|
+|(`test:integration:formatter-build-report-is-stable`)|fmt|Formatter build bytes omit nested timing and preserve stamp eligibility. Repeated build reports have identical complete bytes and omit nested timers.|
+|(`test:integration:formatter-direct-and-refusal-observation`)|fmt|Direct formatting and refusals keep their results and observation classes. Direct timers remain, and a traversal refusal is classified. Direct formatter output retains timers and traversal failure is observed.|
+|(`test:integration:formatter-write-and-file-findings`)|fmt|Formatter writes and per-file findings retain counters and effects. Write work and per-file findings have the expected stages and outcomes. A write run records its write stage while per-file findings complete.|
+|(`test:integration:formatter-command-refusal-classes`)|fmt|Argument, mutation and publication failures carry their own classes. Formatter command refusals name their causes. Command-stopping formatter failures retain their origin class.|
+|(`test:integration:inspect-library-calls-keep-results-and-enter-their-stage`)|observation|Inspection library calls keep results and enter their stages.|
+|(`test:integration:inspect-cli-variants-publish-one-record-and-their-stage`)|observation|Inspection CLI variants each publish one record.|
+|(`test:integration:project-preview-write-and-convergence`)|integration|Project preview, write and convergence retain their effects. Project observation records its own stages and reads while generated bytes converge.|
+|(`test:integration:project-refusal-retains-one-observation`)|integration|Configuration refusal before project work has one classified root and no project stages. Project refusal publishes one record before project work.|
+|(`test:integration:project-publication-failure-is-classified-once`)|integration|A failed project stdout write retains its exit and one publication refusal. Project publication failure keeps one root refusal. A failed stdout publication keeps the selected exit and one publication refusal.|
 |(`test:integration:publication-classification-is-optional-and-complete`)|integration|A missing manifest is inert; a declared set judges unknown files and dead rows.|
+|(`test:integration:refused-patterns-end-to-end`)|refused|Check reports a selected word, append records one counted allowance, and check then passes with the finding tolerated. Check and maintenance preserve typed refusal counts through the command surface.|

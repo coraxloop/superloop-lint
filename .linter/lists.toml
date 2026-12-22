@@ -15,3 +15,12 @@ allowances = []
 
 [SUPERLOOPLINT."projection.constant-pins-current"]
 allowances = []
+
+[SUPERLOOPLINT."profile.tests-conform"]
+allowances = []
+
+[SUPERLOOPLINT."projection.test-indexes-current"]
+allowances = []
+
+[SUPERLOOPLINT."projection.test-matrices-current"]
+allowances = []

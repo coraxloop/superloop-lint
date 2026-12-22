@@ -3,6 +3,47 @@
 
 //! Selected TOML values are one authored citation carrier.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`malformed_selected_toml_counts_read_and_parse_failure`] |  | — |
+//! | [`two_rows_acquire_one_toml_source_twice`] |  | — |
+//! | [`own_owner_values_are_selected_without_touching_metadata`] |  | — |
+//! | [`check_resolves_an_own_owner_data_citation`] |  | — |
+//! | [`data_citation_resolves_without_a_minted_source_graph_edge`] |  | — |
+//! | [`export_and_reverse_lookup_include_toml_without_changing_graph_counts`] |  | — |
+//! | [`included_toml_citation_resolves_an_unpublished_definition_for_public_cut`] |  | — |
+//! | [`imported_address_resolves_target_and_reports_root_policy_reach`] |  | — |
+//! | [`dependency_harvest_includes_a_declared_toml_import`] |  | — |
+//! | [`unknown_owner_and_missing_label_keep_resolution_findings`] |  | — |
+//! | [`moved_owner_repair_uses_toml_address_spelling`] |  | — |
+//! | [`imported_address_without_declared_reach_is_refused`] |  | — |
+//! | [`root_toml_citation_to_a_member_is_refused_as_prose_reach`] |  | — |
+//! | [`imported_moved_label_repair_is_blocked_by_prose_reach`] |  | — |
+//! | [`moved_label_repair_prefers_an_admissible_owner`] |  | — |
+//! | [`malformed_selected_values_and_missing_keys_are_findings`] |  | — |
+//! | [`non_string_values_and_nested_array_paths_are_checked`] |  | — |
+//! | [`mixed_shape_wildcard_and_missing_index_raise_findings`] |  | — |
+//! | [`unselected_metadata_of_every_toml_type_remains_data`] |  | — |
+//! | [`malformed_source_and_empty_citation_values_fail_without_scanning_metadata`] |  | — |
+//! | [`selected_file_read_failure_keeps_the_io_reason`] |  | — |
+//! | [`owner_mismatch_is_a_finding_before_value_decoding`] |  | — |
+//! | [`declaration_findings_belong_to_the_declaring_owner`] |  | — |
+//! | [`empty_array_and_absent_file_have_distinct_findings`] |  | — |
+//! | [`absent_file_points_to_the_loaded_declaration_member`] |  | — |
+//! | [`declaration_row_spans_distinguish_repeated_patterns_and_basic_strings`] |  | — |
+//! | [`ignored_file_is_not_treated_as_an_absent_file`] |  | — |
+//! | [`quoted_dotted_keys_inline_tables_and_unicode_keep_concrete_locations`] |  | — |
+//! | [`wildcard_selection_does_not_invent_deleted_elements`] |  | — |
+//! | [`overlapping_declarations_deduplicate_values_and_keep_both_selectors`] |  | — |
+//! | [`invalid_literal_path_and_general_pattern_refuse_configuration`] |  | — |
+//! | [`set_only_declaration_loads_but_unactivated_owner_section_refuses`] |  | — |
+//! | [`typed_allowance_tolerates_one_bad_data_value`] |  | — |
+//! | [`family_deployed_data_citation_allowance_stays_unavailable`] |  | — |
+//! | [`stale_endpoint_allowance_keeps_the_resolution_finding_visible`] |  | — |
+//! | [`nested_toml_spans_locate_values_and_keep_quoted_keys_whole`] |  | — |
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -462,6 +503,8 @@ mod tests {
     ///
     /// # Panics
     /// Panics only if the fixed source or its captured counters differ.
+    ///
+    /// ´test:unit:malformed-selected-toml-counts-read-and-parse-failure´
     #[test]
     fn malformed_selected_toml_counts_read_and_parse_failure() {
         use crate::observation::{Entry, Profile, WorkCounter as Counter, record_operation};
@@ -492,6 +535,8 @@ mod tests {
     ///
     /// # Panics
     /// Panics only if the fixed declaration or logical read counts differ.
+    ///
+    /// ´test:unit:two-rows-acquire-one-toml-source-twice´
     #[test]
     fn two_rows_acquire_one_toml_source_twice() {
         use crate::observation::{Entry, Profile, WorkCounter as Counter, record_operation};
@@ -614,6 +659,7 @@ mod tests {
         root
     }
 
+    /// ´test:unit:own-owner-values-are-selected-without-touching-metadata´
     #[test]
     fn own_owner_values_are_selected_without_touching_metadata() {
         let root = fixture(
@@ -628,6 +674,7 @@ mod tests {
         assert_eq!(findings.len(), 0, "{findings:?}");
     }
 
+    /// ´test:unit:check-resolves-an-own-owner-data-citation´
     #[test]
     fn check_resolves_an_own_owner_data_citation() {
         let root = fixture(
@@ -646,6 +693,7 @@ mod tests {
         assert!(report.findings.is_empty(), "{:#?}", report.findings);
     }
 
+    /// ´test:unit:data-citation-resolves-without-a-minted-source-graph-edge´
     #[test]
     fn data_citation_resolves_without_a_minted_source_graph_edge() {
         let root = fixture(
@@ -675,6 +723,7 @@ mod tests {
         assert_eq!(analysis.graph().edge_count(), 0);
     }
 
+    /// ´test:unit:export-and-reverse-lookup-include-toml-without-changing-graph-counts´
     #[test]
     fn export_and_reverse_lookup_include_toml_without_changing_graph_counts() {
         let root = fixture(
@@ -714,6 +763,7 @@ mod tests {
         }));
     }
 
+    /// ´test:unit:included-toml-citation-resolves-an-unpublished-definition-for-public-cut´
     #[test]
     fn included_toml_citation_resolves_an_unpublished_definition_for_public_cut() {
         let root = fixture(
@@ -773,6 +823,7 @@ mod tests {
         )));
     }
 
+    /// ´test:unit:imported-address-resolves-target-and-reports-root-policy-reach´
     #[test]
     fn imported_address_resolves_target_and_reports_root_policy_reach() {
         let root = cross_owner_fixture();
@@ -796,6 +847,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:dependency-harvest-includes-a-declared-toml-import´
     #[test]
     fn dependency_harvest_includes_a_declared_toml_import() {
         let root = cross_owner_fixture();
@@ -808,6 +860,7 @@ mod tests {
         }));
     }
 
+    /// ´test:unit:unknown-owner-and-missing-label-keep-resolution-findings´
     #[test]
     fn unknown_owner_and_missing_label_keep_resolution_findings() {
         for owner in ["UNKNOWN", "UNKNOWN-DESIGN"] {
@@ -840,6 +893,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:moved-owner-repair-uses-toml-address-spelling´
     #[test]
     fn moved_owner_repair_uses_toml_address_spelling() {
         let root = cross_owner_fixture();
@@ -868,6 +922,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:imported-address-without-declared-reach-is-refused´
     #[test]
     fn imported_address_without_declared_reach_is_refused() {
         let root = cross_owner_fixture();
@@ -892,6 +947,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:root-toml-citation-to-a-member-is-refused-as-prose-reach´
     #[test]
     fn root_toml_citation_to_a_member_is_refused_as_prose_reach() {
         let root = cross_owner_fixture();
@@ -1002,6 +1058,7 @@ mod tests {
         root
     }
 
+    /// ´test:unit:imported-moved-label-repair-is-blocked-by-prose-reach´
     #[test]
     fn imported_moved_label_repair_is_blocked_by_prose_reach() {
         let root = imported_moved_fixture();
@@ -1010,6 +1067,7 @@ mod tests {
             Finding::UnresolvedCitationBlockedImport { minting_owner, .. } if minting_owner == "MEMBER")), "{:#?}", report.findings);
     }
 
+    /// ´test:unit:moved-label-repair-prefers-an-admissible-owner´
     #[test]
     fn moved_label_repair_prefers_an_admissible_owner() {
         let root = imported_moved_fixture();
@@ -1045,6 +1103,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:malformed-selected-values-and-missing-keys-are-findings´
     #[test]
     fn malformed_selected_values_and_missing_keys_are_findings() {
         let root = fixture(
@@ -1072,6 +1131,7 @@ mod tests {
             Finding::DataCitationMissingKey { location, .. } if location.line() == 2)));
     }
 
+    /// ´test:unit:non-string-values-and-nested-array-paths-are-checked´
     #[test]
     fn non_string_values_and_nested_array_paths_are_checked() {
         let root = fixture(
@@ -1098,6 +1158,7 @@ mod tests {
         assert_eq!(findings.len(), 0, "{findings:?}");
     }
 
+    /// ´test:unit:mixed-shape-wildcard-and-missing-index-raise-findings´
     #[test]
     fn mixed_shape_wildcard_and_missing_index_raise_findings() {
         let root = fixture(
@@ -1119,6 +1180,7 @@ mod tests {
             Finding::DataCitationBadValue { value, .. } if value.contains("no selected index"))));
     }
 
+    /// ´test:unit:unselected-metadata-of-every-toml-type-remains-data´
     #[test]
     fn unselected_metadata_of_every_toml_type_remains_data() {
         let root = fixture(
@@ -1131,6 +1193,7 @@ mod tests {
         assert!(findings.is_empty(), "{findings:?}");
     }
 
+    /// ´test:unit:malformed-source-and-empty-citation-values-fail-without-scanning-metadata´
     #[test]
     fn malformed_source_and_empty_citation_values_fail_without_scanning_metadata() {
         let root = fixture(
@@ -1156,6 +1219,7 @@ mod tests {
             Finding::DataCitationBadValue { value, location, .. } if value.starts_with("malformed TOML source:") && location.line() >= 2)));
     }
 
+    /// ´test:unit:selected-file-read-failure-keeps-the-io-reason´
     #[test]
     fn selected_file_read_failure_keeps_the_io_reason() {
         let root = fixture(
@@ -1173,6 +1237,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:owner-mismatch-is-a-finding-before-value-decoding´
     #[test]
     fn owner_mismatch_is_a_finding_before_value_decoding() {
         let root = cross_owner_fixture();
@@ -1192,6 +1257,7 @@ mod tests {
             Finding::DataCitationOwnerMismatch { actual, .. } if actual.as_deref() == Some("GENERIC"))));
     }
 
+    /// ´test:unit:declaration-findings-belong-to-the-declaring-owner´
     #[test]
     fn declaration_findings_belong_to_the_declaring_owner() {
         let root = cross_owner_fixture();
@@ -1212,6 +1278,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:empty-array-and-absent-file-have-distinct-findings´
     #[test]
     fn empty_array_and_absent_file_have_distinct_findings() {
         let root = fixture(
@@ -1238,6 +1305,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:absent-file-points-to-the-loaded-declaration-member´
     #[test]
     fn absent_file_points_to_the_loaded_declaration_member() {
         let root = fixture(
@@ -1257,6 +1325,7 @@ mod tests {
                 if location.path() == std::path::Path::new(".linter/policy-other.toml") && location.line() > 1)));
     }
 
+    /// ´test:unit:declaration-row-spans-distinguish-repeated-patterns-and-basic-strings´
     #[test]
     fn declaration_row_spans_distinguish_repeated_patterns_and_basic_strings() {
         let root = fixture("edges = []\n", "docs/missing.toml", "[{ key = 'edges' }]");
@@ -1277,6 +1346,7 @@ mod tests {
         assert!(offsets.iter().all(|offset| *offset > 0));
     }
 
+    /// ´test:unit:ignored-file-is-not-treated-as-an-absent-file´
     #[test]
     fn ignored_file_is_not_treated_as_an_absent_file() {
         let root = fixture(
@@ -1304,6 +1374,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:quoted-dotted-keys-inline-tables-and-unicode-keep-concrete-locations´
     #[test]
     fn quoted_dotted_keys_inline_tables_and_unicode_keep_concrete_locations() {
         let root = fixture(
@@ -1323,6 +1394,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:wildcard-selection-does-not-invent-deleted-elements´
     #[test]
     fn wildcard_selection_does_not_invent_deleted_elements() {
         let root = fixture(
@@ -1343,6 +1415,7 @@ mod tests {
         assert_eq!(findings.len(), 0, "{findings:?}");
     }
 
+    /// ´test:unit:overlapping-declarations-deduplicate-values-and-keep-both-selectors´
     #[test]
     fn overlapping_declarations_deduplicate_values_and_keep_both_selectors() {
         let root = fixture(
@@ -1363,6 +1436,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:invalid-literal-path-and-general-pattern-refuse-configuration´
     #[test]
     fn invalid_literal_path_and_general_pattern_refuse_configuration() {
         let root = fixture("edges = []\n", "docs/edges.toml", "[]");
@@ -1441,6 +1515,7 @@ mod tests {
         );
     }
 
+    /// ´test:unit:set-only-declaration-loads-but-unactivated-owner-section-refuses´
     #[test]
     fn set_only_declaration_loads_but_unactivated_owner_section_refuses() {
         let root = fixture("edges = []\n", "docs/edges.toml", "[{ key = 'edges' }]");
@@ -1472,6 +1547,7 @@ mod tests {
         }));
     }
 
+    /// ´test:unit:typed-allowance-tolerates-one-bad-data-value´
     #[test]
     fn typed_allowance_tolerates_one_bad_data_value() {
         let root = fixture(
@@ -1503,6 +1579,7 @@ mod tests {
         ) && reported.tolerated));
     }
 
+    /// ´test:unit:family-deployed-data-citation-allowance-stays-unavailable´
     #[test]
     fn family_deployed_data_citation_allowance_stays_unavailable() {
         let root = fixture(
@@ -1554,6 +1631,7 @@ mod tests {
         assert_eq!(fs::read(&path).expect("after"), before);
     }
 
+    /// ´test:unit:stale-endpoint-allowance-keeps-the-resolution-finding-visible´
     #[test]
     fn stale_endpoint_allowance_keeps_the_resolution_finding_visible() {
         let root = cross_owner_fixture();
@@ -1596,6 +1674,7 @@ mod tests {
         ) && reported.tolerated));
     }
 
+    /// ´test:unit:nested-toml-spans-locate-values-and-keep-quoted-keys-whole´
     #[test]
     fn nested_toml_spans_locate_values_and_keep_quoted_keys_whole() {
         let text = "title = 'é'\n[\"a.b\"]\nedges = [{ endpoint = 'ROOT::req:site:one' }]\n";

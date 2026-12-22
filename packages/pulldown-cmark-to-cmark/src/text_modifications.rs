@@ -1,4 +1,10 @@
 // Modified from upstream pulldown-cmark-to-cmark for the superloop-tools Markdown formatter; see the package README for the changes.
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`happens_in_the_entire_string`] |  | — |
+
 use pulldown_cmark::LinkType;
 use std::fmt::{self, Write};
 

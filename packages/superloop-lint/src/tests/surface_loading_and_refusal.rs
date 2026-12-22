@@ -7,7 +7,10 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`refused_configuration_table`] | snapshot | A refused selection needs its singleton list and own declared prerequisite. |
+//! | [`typed_allowance_decoder_refuses_malformed_subjects`] | snapshot | Typed allowance rows reject unknown kinds, missing or invalid fields, unsorted label sets, and family keys. Typed allowance decoding identifies the exact malformed field and rejects family-keyed rows that check cannot attribute. |
+//! | [`refused_configuration_table`] | snapshot | Owner selection uses a named entry and a singleton list; a family-keyed substitute refuses. A refused selection needs its singleton list and own declared prerequisite. |
+//! | [`two_owner_name_prefixes_refuse`] |  | — |
+//! | [`missing_empty_and_nontext_owner_name_prefixes_refuse`] |  | — |
 //! | [`missing_local_partition_passes_only_in_public_pack_mode`] | snapshot | An activated burn family whose declared local value document is absent loads only when public-pack mode supplies a non-empty outside-tree document, preserving absence as an explicit mode rather than a fallback. |
 //! | [`missing_local_partition_refuses_in_normal_mode`] | snapshot | Normal mode refuses the same absent local burn document by its declared repository-relative path, so extracting a pack cannot weaken an estate checkout implicitly. |
 //! | [`pack_only_activation_selects_the_private_census`] | snapshot | An explicitly pack-only policy reads no private values in normal mode and still requires a non-empty outside document when checking a public pack. |
@@ -41,7 +44,6 @@
 //! | [`an_exact_duplicate_row_refuses_the_snapshot`] | snapshot | A row written twice adds no set and hides which of the two a reader is looking at, so an exact duplicate is a schema defect in every relation the snapshot carries. The partition is now guarded by its names as the exclusion set always was, and the two rules meet rather than replace each other: one name over two rows refuses before their reaches are compared, and two names over one reach is still one row written twice. A row naming no region refuses in the surface's own words, because a reader who wrote the nameless spelling was writing what was lawful before the ruling. |
 //! | [`every_pair_carries_one_list_in_its_own_codec`] | snapshot | Every activated pair has exactly one list, in the codec its policy selects. A pair with no list, a list at a pair nothing activates, and a list written in the other codec are three ways of failing that, and each refuses. |
 //! | [`a_row_identity_and_ceiling_are_held_to_their_forms`] | snapshot | A row's identity and its ceiling are held to their forms: a non-canonical fingerprint, a path display that does not decode, and a ceiling that is not a positive integer are each refused rather than repaired. |
-//! | [`typed_allowance_decoder_refuses_malformed_subjects`] | snapshot | Typed allowance rows reject unknown kinds, missing or invalid fields, unsorted label sets, and family keys. |
 //! | [`a_path_count_row_is_filed_under_its_own_owner`] | snapshot | A path-count row is filed under the owner the inclusion relation attributes its file to, and a row filed elsewhere is a defect of the snapshot rather than a disagreement with the tree — so it is refused without the tree being consulted at all. |
 //! | [`a_refusal_carries_every_defect_it_found`] | snapshot | Every refusal a snapshot carries is collected rather than only the first, because a caller repairing a declaration wants the whole list and a second run to learn there is more is a poor way to find out. |
 //! | [`the_scenario_document_declares_the_range_the_matrix_numbered`] | snapshot | The scenario document's set declares exactly the marked ordinal the retired matrix numbered: the mark, and one through ninety-one inclusive. The claim is equivalence with the value the compiled constant carried, because a payload that moved when it was written down would be a new bound rather than the same one relocated. |
@@ -54,8 +56,13 @@
 
 use tempfile::TempDir;
 
+/// Typed allowance rows reject unknown kinds, missing or invalid fields, unsorted label sets, and family keys.
+///
 /// Typed allowance decoding identifies the exact malformed field and rejects
 /// family-keyed rows that check cannot attribute.
+///
+/// ´claim:snapshot:typed-allowance-decoder-refuses-malformed-subjects´
+/// ´test:crate:typed-allowance-decoder-refuses-malformed-subjects´
 #[test]
 fn typed_allowance_decoder_refuses_malformed_subjects() {
     let cases = [
@@ -106,8 +113,11 @@ fn typed_allowance_decoder_refuses_malformed_subjects() {
     }
 }
 
+/// Owner selection uses a named entry and a singleton list; a family-keyed substitute refuses.
+///
 /// A refused selection needs its singleton list and own declared prerequisite.
 ///
+/// ´claim:snapshot:refused-configuration-table´
 /// ´test:crate:refused-configuration-table´
 #[test]
 fn refused_configuration_table() {
@@ -607,6 +617,54 @@ const OWNER_NAMES_DOCUMENT: &str = "namespace = \"class.linter.policy.owner.name
         [owners.PROJECTC]\n\
         crate-name = \"fixture-project-c\"\n\
         package-directory = \"packages/project-c\"\n";
+
+/// A present naming document cannot leave prefix selection ambiguous.
+///
+/// ´test:crate:two-owner-name-prefixes-refuse´
+#[test]
+fn two_owner_name_prefixes_refuse() {
+    let root = complete();
+    write_document(
+        &root,
+        "policy-owner-names.toml",
+        "namespace = \"class.linter.policy.owner.names\"\nversion = [1, 0, 0]\n[set.name-prefix-ignore]\nfirst = \"a-\"\nsecond = \"b-\"\n",
+    );
+    assert!(refusals(&root).iter().any(|refusal| matches!(
+        refusal,
+        Refusal::Declaration { document, message }
+            if document == "policy-owner-names.toml"
+                && message.contains("exactly one text entry")
+    )));
+}
+
+/// A present owner-name document needs one usable text prefix entry.
+///
+/// ´test:crate:missing-empty-and-nontext-owner-name-prefixes-refuse´
+#[test]
+fn missing_empty_and_nontext_owner_name_prefixes_refuse() {
+    for body in [
+        "",
+        "[set.name-prefix-ignore]\n",
+        "[set.name-prefix-ignore]\nentry = 7\n",
+    ] {
+        let root = complete();
+        write_document(
+            &root,
+            "policy-owner-names.toml",
+            &format!(
+                "namespace = \"class.linter.policy.owner.names\"\nversion = [1, 0, 0]\n{body}"
+            ),
+        );
+        assert!(
+            refusals(&root).iter().any(|refusal| matches!(
+                refusal,
+                Refusal::Declaration { document, .. }
+                    if document == "policy-owner-names.toml"
+            )),
+            "body: {body}"
+        );
+    }
+}
 
 /// Write one further instance document into a complete declaration.
 fn write_document(root: &TempDir, file: &str, text: &str) {

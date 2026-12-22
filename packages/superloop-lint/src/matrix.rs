@@ -297,14 +297,15 @@ pub fn folders(
     subscription: &Subscription<'_>,
 ) -> (Vec<MatrixFolder>, Vec<Finding>) {
     let mut found = Vec::new();
-    let findings = Vec::new();
+    let mut findings = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut underivable = BTreeSet::new();
 
     for package in packages {
-        let Some(prefix) = names.and_then(|names| names.derive(package.name())) else {
-            continue;
-        };
-        let prefix = prefix.as_str().to_lowercase();
+        let prefix = names.map_or_else(
+            || crate::roster::derive_owner("", package.name()),
+            |names| names.derive(package.name()),
+        );
 
         let mut paths = Vec::new();
 
@@ -325,7 +326,26 @@ pub fn folders(
                 continue;
             };
 
-            let Some(label) = derive_matrix(&prefix, package.directory(), &directory, level) else {
+            if !subscription.governs(&directory.join(README)) {
+                continue;
+            }
+
+            let Some(prefix) = &prefix else {
+                if underivable.insert(package.name().to_owned()) {
+                    findings.push(Finding::UnderivablePackageName {
+                        owner: package.name().to_owned(),
+                        package: package.name().to_owned(),
+                        directory: package.directory().display().to_string(),
+                    });
+                }
+                continue;
+            };
+            let Some(label) = derive_matrix(
+                &prefix.as_str().to_lowercase(),
+                package.directory(),
+                &directory,
+                level,
+            ) else {
                 continue;
             };
 
@@ -335,10 +355,6 @@ pub fn folders(
                 level,
                 label,
             };
-
-            if !subscription.governs(&folder.readme()) {
-                continue;
-            }
 
             found.push(folder);
         }
@@ -357,16 +373,14 @@ pub fn planned_folders(
     subscription: &Subscription<'_>,
 ) -> (Vec<MatrixFolder>, Vec<Finding>) {
     let mut found = Vec::new();
-    let findings = Vec::new();
+    let mut findings = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut underivable = BTreeSet::new();
 
     for source in sources {
         if crate::python::is_python(source.path()) {
             continue;
         }
-        let Some(prefix) = names.and_then(|names| names.derive(source.package())) else {
-            continue;
-        };
         let Some(directory) = source.path().parent().map(Path::to_path_buf) else {
             continue;
         };
@@ -376,6 +390,22 @@ pub fn planned_folders(
         }
 
         let Some(level) = classify(source.package_directory(), &directory) else {
+            continue;
+        };
+        if !subscription.governs(&directory.join(README)) {
+            continue;
+        }
+        let Some(prefix) = names.map_or_else(
+            || crate::roster::derive_owner("", source.package()),
+            |names| names.derive(source.package()),
+        ) else {
+            if underivable.insert(source.package().to_owned()) {
+                findings.push(Finding::UnderivablePackageName {
+                    owner: source.owner().to_owned(),
+                    package: source.package().to_owned(),
+                    directory: source.package_directory().display().to_string(),
+                });
+            }
             continue;
         };
         let Some(label) = derive_matrix(
@@ -393,9 +423,7 @@ pub fn planned_folders(
             label,
         };
 
-        if subscription.governs(&folder.readme()) {
-            found.push(folder);
-        }
+        found.push(folder);
     }
 
     found.sort_by(|left, right| left.directory.cmp(&right.directory));

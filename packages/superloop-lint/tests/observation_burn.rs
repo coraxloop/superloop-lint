@@ -3,16 +3,28 @@
 
 //! Burn observation witnesses.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`verification_has_completed_work_without_lowering`] | observation | Burn verification does not lower lists. |
+//! | [`write_and_refused_maintenance_preserve_effects`] | observation | Burn write and refusal retain effects. |
+//! | [`failed_maintenance_publication_discloses_possible_write`] | observation | A failed JSON publication warns that its list write may have succeeded. A lost stdout result says that the list may already have moved. |
+//! | [`append_reports_incomplete_observation_without_changing_lists`] | observation | Incomplete append reports evaluation failure and preserves list bytes. A malformed participating source leaves its allowance list untouched. |
+
 #[path = "support/observation_fixtures.rs"]
 mod fixtures;
 #[path = "support/observation.rs"]
 #[allow(dead_code)]
 mod observation;
 
-/// Burn verification enters its declared stages without lowering.
+/// Burn verification does not lower lists.
+///
 ///
 /// # Panics
 /// Panics if the controlled fixture changes its observation contract.
+///
+/// ´claim:observation:verification-has-completed-work-without-lowering´
 /// ´test:integration:verification-has-completed-work-without-lowering´
 #[test]
 fn verification_has_completed_work_without_lowering() {
@@ -35,10 +47,13 @@ fn verification_has_completed_work_without_lowering() {
     assert_eq!(census["outcomes"]["completed"], census["invocations"]);
 }
 
-/// Burn maintenance writes and selector refusals retain their effects.
+/// Burn write and refusal retain effects.
+///
 ///
 /// # Panics
 /// Panics if the controlled fixture changes its result or record.
+///
+/// ´claim:observation:write-and-refused-maintenance-preserve-effects´
 /// ´test:integration:write-and-refused-maintenance-preserve-effects´
 #[test]
 fn write_and_refused_maintenance_preserve_effects() {
@@ -87,8 +102,11 @@ fn write_and_refused_maintenance_preserve_effects() {
     assert_eq!(refused.stdout, Vec::<u8>::new());
 }
 
+/// A failed JSON publication warns that its list write may have succeeded.
+///
 /// A lost stdout result says that the list may already have moved.
 ///
+/// ´claim:observation:failed-maintenance-publication-discloses-possible-write´
 /// ´test:integration:failed-maintenance-publication-discloses-possible-write´
 #[cfg(target_os = "linux")]
 #[test]
@@ -109,10 +127,14 @@ fn failed_maintenance_publication_discloses_possible_write() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("list file may already have changed"));
 }
 
+/// Incomplete append reports evaluation failure and preserves list bytes.
+///
 /// A malformed participating source leaves its allowance list untouched.
 ///
 /// # Panics
 /// Panics if the controlled partial failure changes its result or record.
+///
+/// ´claim:observation:append-reports-incomplete-observation-without-changing-lists´
 /// ´test:integration:append-reports-incomplete-observation-without-changing-lists´
 #[test]
 fn append_reports_incomplete_observation_without_changing_lists() {

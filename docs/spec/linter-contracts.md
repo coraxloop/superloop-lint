@@ -10,6 +10,8 @@ Production decisions must not depend on a compiled repository owner, sibling pac
 
 Before corpus work, load every required core declaration and every active parameter declaration, parse each envelope before its content, and cross-validate the entire set. Missing or malformed declarations, unknown vocabulary and an absent required list refuse the command. No partial load or per-file default supplies missing authority. Physical configuration membership comes from declared snapshot inputs rather than an unrelated tracked-file assumption. Formatting explicit paths is outside policy preflight because it forms no repository verdict.
 
+The owner-names document is optional because package names from the manifest supply the naming input, so its absence removes no authority and means no prefix stripping.
+
 The kind registry's runtime authority is the declared environment relation. Built-in syntax knowledge does not duplicate repository extensions. The synchronization seam compares declarations with their consumers and reports disagreement; it never repairs policy by silently copying compiled values into data.
 
 **Rule (Declaration grammar)** · `rule:lintcontracts:declarations`

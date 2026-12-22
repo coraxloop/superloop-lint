@@ -13,6 +13,10 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`prepared_facts_share_demand_and_isolate_extraction`] | plan | Overlapping Rust facts share one parse, while test-only demand, package identity and extraction failure remain independent. Overlapping test and constant demand shares one parse; test-only fallback, package identity and independent extraction remain complete. Shared demand parses once, while an unplanned constant request remains complete. A test walker failure does not erase independently extracted constants. |
+//! | [`matrix_activation_without_owner_names_plans_folders`] |  | — |
+//! | [`one_owner_plans_matrices_for_multiple_packages`] |  | — |
+//! | [`underivable_package_name_reports_a_matrix_finding`] |  | — |
 //! | [`a_refused_record_is_named_in_the_reversible_display`] | plan | A refused record is the path a reader most needs exactly: the reversible display preserves its bytes, while lossy text `docs/../opaque�.md` names a file the repository does not carry. |
 //! | [`materializes_both_universe_kinds_without_following_links`] | plan | The declared universe kind alone selects tracked or as-written enumeration, and the as-written walk treats a symbolic link as one entry rather than following it. |
 //! | [`a_tracked_exclusive_universe_holds_the_checkout_to_version_control`] | plan | A tracked-exclusive corpus keeps the tracked base, reports a missing tracked path and an untracked checkout path, and lets a declared ignore row remove an untracked path without tallying it or walking version control's own store. An absent or untracked lock counts no ignore; a tracked lock counts one. |
@@ -36,7 +40,6 @@
 //! | [`plan_dependencies_match_the_current_constructor`] | plan | Compiled dependency templates preserve the retiring verifier's exact findings, while their stored schedule places declared prerequisites before the pairs that require them. |
 //! | [`label_plan_matches_the_current_carrier_and_observations`] | plan | The activated-owner label projection agrees source-for-source and observation-for-observation with the retiring carrier under declared ownership: DEMO names the owner even though the crate is example-demo. |
 //! | [`profile_plan_matches_the_current_census_sources_and_observations`] | plan | The finite test, to-do, constant, commentary, and matrix projections agree row-for-row with the analyzer-owned source walks they replace. |
-//! | [`prepared_facts_share_demand_and_isolate_extraction`] | plan | Overlapping test and constant demand shares one parse; test-only fallback, package identity and independent extraction remain complete. |
 //! | [`content_plan_matches_the_three_current_policy_selections`] | plan | SPDX constitutive inclusion and the interchange and file-path diagnostic glosses preserve every governed row, selection finding, and named exclusion. |
 //! | [`migration_and_publication_runs_match_the_current_programs`] | plan | Burn surfaces, ratchet rows, census observations, publication rows, assembled bytes, and assembly findings agree with the retiring paths. |
 
@@ -2204,11 +2207,16 @@ mod tests {
     use crate::universe::{IgnoreRow, UniverseKind};
     use crate::workspace::Package;
 
+    /// Overlapping Rust facts share one parse, while test-only demand, package identity and extraction failure remain independent.
+    /// Overlapping test and constant demand shares one parse; test-only fallback, package identity and independent extraction remain complete.
+    ///
     /// Shared demand parses once, while an unplanned constant request remains complete.
     /// A test walker failure does not erase independently extracted constants.
     ///
     /// # Panics
     /// Panics only if the fixed source facts or their parse counts change.
+    ///
+    /// ´claim:plan:prepared-facts-share-demand-and-isolate-extraction´
     /// ´test:unit:prepared-facts-share-demand-and-isolate-extraction´
     #[test]
     fn prepared_facts_share_demand_and_isolate_extraction() {
@@ -2498,6 +2506,98 @@ mod tests {
 
         crate::test_support::track_all(root.path());
         root
+    }
+
+    /// An activated matrix policy plans the package's folders without an
+    /// optional prefix-stripping document.
+    ///
+    /// ´test:unit:matrix-activation-without-owner-names-plans-folders´
+    #[test]
+    fn matrix_activation_without_owner_names_plans_folders() {
+        let root = execution_fixture();
+        fs::remove_file(root.path().join(".linter/policy-owner-names.toml"))
+            .expect("remove optional naming document");
+        let plan = ExecutionPlan::compile(root.path(), crate::snapshot::configuration(root.path()))
+            .expect("activated plan");
+        let subscription = plan
+            .activations()
+            .subscription(crate::subscribe::TEST_MATRICES_POLICY);
+        let (folders, findings) =
+            crate::matrix::planned_folders(plan.profiles().sources(), None, &subscription);
+        let (legacy, legacy_findings) = crate::matrix::folders(
+            plan.workspace().packages(),
+            None,
+            plan.topology().corpus(),
+            &subscription,
+        );
+        assert!(findings.is_empty(), "{findings:?}");
+        assert_eq!(folders, legacy);
+        assert_eq!(findings, legacy_findings);
+        assert!(
+            folders
+                .iter()
+                .any(|folder| folder.readme().ends_with("packages/demo/src/README.md"))
+        );
+    }
+
+    /// One policy owner can publish matrices for several workspace packages
+    /// without a prefix-stripping document.
+    ///
+    /// ´test:unit:one-owner-plans-matrices-for-multiple-packages´
+    #[test]
+    fn one_owner_plans_matrices_for_multiple_packages() {
+        let sources = [
+            super::ProfileSource {
+                package: "superloop-lint".to_owned(),
+                owner: "SUPERLOOPLINT".to_owned(),
+                package_directory: PathBuf::from("packages/superloop-lint"),
+                path: PathBuf::from("packages/superloop-lint/src/lib.rs"),
+            },
+            super::ProfileSource {
+                package: "superloop-publication-profile".to_owned(),
+                owner: "SUPERLOOPLINT".to_owned(),
+                package_directory: PathBuf::from("packages/superloop-publication-profile"),
+                path: PathBuf::from("packages/superloop-publication-profile/src/lib.rs"),
+            },
+        ];
+        let (folders, findings) = crate::matrix::planned_folders(
+            &sources,
+            None,
+            &crate::subscribe::Subscription::fictional_all(),
+        );
+        assert!(findings.is_empty(), "{findings:?}");
+        assert_eq!(folders.len(), 2);
+        assert_ne!(folders[0].label(), folders[1].label());
+    }
+
+    /// A governed package whose name cannot become a label owner reports the
+    /// gap instead of making the activated matrix policy look clean.
+    ///
+    /// ´test:unit:underivable-package-name-reports-a-matrix-finding´
+    #[test]
+    fn underivable_package_name_reports_a_matrix_finding() {
+        let sources = [super::ProfileSource {
+            package: "my_crate".to_owned(),
+            owner: "PROJECTA".to_owned(),
+            package_directory: PathBuf::from("packages/my_crate"),
+            path: PathBuf::from("packages/my_crate/src/lib.rs"),
+        }];
+        let (folders, findings) = crate::matrix::planned_folders(
+            &sources,
+            None,
+            &crate::subscribe::Subscription::fictional_all(),
+        );
+        assert_eq!(folders.len(), 0);
+        assert_eq!(findings.len(), 1);
+        assert!(matches!(
+            &findings[0],
+            crate::finding::Finding::UnderivablePackageName { package, owner, .. }
+                if package == "my_crate" && owner == "PROJECTA"
+        ));
+        assert_eq!(
+            crate::application::EmittingPolicy::new(Path::new(".")).of(&findings[0]),
+            Some(crate::subscribe::TEST_MATRICES_POLICY)
+        );
     }
 
     /// A refused record is the path a reader most needs exactly: the reversible

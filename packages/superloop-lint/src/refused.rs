@@ -7,8 +7,8 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`recognizer_table`] | refused | Selected lexical forms retain exact subjects and exclude documented false positives. |
-//! | [`carrier_table`] | refused | Participating prose, code text and destinations preserve their carrier boundaries. |
+//! | [`recognizer_table`] | refused | Selected structural and declared lexical forms report their exact subjects; documented false negatives remain empty. |
+//! | [`carrier_table`] | refused | Participating Markdown regions and destinations yield findings while display and label spans do not. Participating prose, code text and destinations preserve their carrier boundaries. |
 
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -584,8 +584,10 @@ mod tests {
         }
     }
 
-    /// Selected lexical forms retain exact subjects and exclude documented false positives.
+    /// Selected structural and declared lexical forms report their exact subjects; documented false negatives remain empty.
     ///
+    ///
+    /// ´claim:refused:recognizer-table´
     /// ´test:unit:recognizer-table´
     #[test]
     fn recognizer_table() {
@@ -802,8 +804,11 @@ mod tests {
         }
     }
 
+    /// Participating Markdown regions and destinations yield findings while display and label spans do not.
+    ///
     /// Participating prose, code text and destinations preserve their carrier boundaries.
     ///
+    /// ´claim:refused:carrier-table´
     /// ´test:unit:carrier-table´
     #[test]
     fn carrier_table() {

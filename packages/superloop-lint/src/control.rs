@@ -18,8 +18,8 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`missing_maintenance_route_is_incomplete`] | control | An absent maintenance route explains its unavailability without treating it as observed zero. An absent route is unavailable, explained, and does not fabricate zero. |
 //! | [`a_zero_allowance_ceiling_drops_its_row`] | control | A zero allowance ceiling is not a row the loader can read. The permissive reader drops it and names its fingerprint in the encoding anomaly. |
-//! | [`missing_maintenance_route_is_incomplete`] | control | An absent maintenance route explains its unavailability without treating it as observed zero. |
 //! | [`a_negative_allowance_ceiling_drops_its_row`] | control | A negative allowance ceiling is dropped with an encoding anomaly that names its fingerprint. |
 //! | [`unsupported_fingerprint_rows_keep_their_repair_diagnostics`] | control | An unsupported allowance remains readable while its diagnostic gives the authored repair or explains the absent roster producer. |
 //! | [`fingerprint_observation_is_limited_to_admissible_policies`] | control | Recognition names every admitting fingerprint policy and excludes freshness and roster policies despite their shared list codec. |
@@ -508,6 +508,7 @@ const fn evaluation_failure(finding: &Finding) -> bool {
         | Finding::MissingTrackedPath { .. }
         | Finding::UnaccountedPath { .. }
         | Finding::MultiplyAccountedPath { .. }
+        | Finding::UnderivablePackageName { .. }
         | Finding::MissingPolicyDependency { .. }
         | Finding::SpdxMultiplyIncluded { .. }
         | Finding::SpdxUngovernedPath { .. }
@@ -2215,8 +2216,11 @@ mod tests {
     use super::{Identity, Pair, PathCount, Rows, allowances, path_counts, render_lists};
     use crate::pattern::BytePath;
 
+    /// An absent maintenance route explains its unavailability without treating it as observed zero.
+    ///
     /// An absent route is unavailable, explained, and does not fabricate zero.
     ///
+    /// ´claim:control:missing-maintenance-route-is-incomplete´
     /// ´test:unit:missing-maintenance-route-is-incomplete´
     #[test]
     fn missing_maintenance_route_is_incomplete() {

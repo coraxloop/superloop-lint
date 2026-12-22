@@ -47,6 +47,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`crate_root_index_is_not_bootstrapped`] |  | — |
 //! | [`renders_the_records_displayed_index`] | projection | An in-file index renders as a titled table of three columns, one row per covered test, naming the test as a documentation link and carrying its area and the author's own gloss. The reader of the source meets the statements its tests establish before meeting the tests. |
 //! | [`renders_a_citing_test_as_its_citation`] | projection | A citing test renders as the citation itself rather than as a copy of the statement, so a reader scanning the table sees at once that the statement is established elsewhere and exactly where — and the citation is a real one, in the code syntax of the surface it stands on, so the checker resolves it against the claim it names. The word naming the relation stays outside the parenthesis, which hugs the label alone. |
 //! | [`renders_an_unclaimed_test_with_a_placeholder`] | projection | A test with no claim yet renders with an empty area and a placeholder rather than a blank cell, so a reader sees that the statement is unwritten rather than that the generator lost it. |
@@ -67,6 +68,7 @@
 //! | [`writes_an_index_into_a_source_with_no_documentation`] | projection | A source with no module documentation at all gains the index at its top, with a blank line between the index and the code, so the result is a well-formed source rather than a table pressed against a function. |
 //! | [`writes_nothing_over_a_current_index`] | projection | cites (´claim:projection:projection-settles-after-one-pass´) |
 //! | [`writes_an_index_after_a_license_header`] | projection | A licence header stays the first thing in the file and the index follows it, so the legal notice tooling expects at the top is never displaced, and the placement settles on the first pass. |
+//! | [`bootstraps_after_module_docs_below_license`] |  | — |
 //! | [`rewrites_a_misplaced_index_after_a_license_header`] | projection | An index left above a licence header by an earlier bootstrap is moved below it, and the repositioned source then settles: rewriting repairs the misplacement rather than perpetuating it. |
 //! | [`keeps_the_index_first_when_the_source_opens_with_an_attribute`] | projection | It is the licence header and only the licence header that the index yields to: a source opening with an inner attribute and no header still takes the index first. |
 
@@ -284,7 +286,7 @@ pub struct IndexAnalysis {
     pub sources_covered: usize,
     /// How many of them carry one.
     pub indexed: usize,
-    /// How many carry none, which the bootstrap sweep will write.
+    /// How many carry none; the writer leaves absent crate-root indexes absent.
     pub unindexed: usize,
     /// How many carry one that is not what their labels say it is.
     pub stale: usize,
@@ -452,6 +454,16 @@ pub fn write_index(text: &str, assets: &[&CoveredAsset]) -> Option<String> {
         return Some(lines.join("\n"));
     }
 
+    // Rustdoc does not compile cfg(test) functions into the crate-root page,
+    // so generated intra-doc links cannot resolve there. Leave every absent
+    // crate-root index absent; existing root indexes keep their established bytes.
+    if assets
+        .first()
+        .is_some_and(|asset| asset.test().path().ends_with("src/lib.rs"))
+    {
+        return None;
+    }
+
     let (at, written) = bootstrap(&lines, assets);
     let _inserted: Vec<String> = lines.splice(at..at, written).collect();
 
@@ -467,9 +479,12 @@ pub fn write_index(text: &str, assets: &[&CoveredAsset]) -> Option<String> {
 /// way the index stands in the module documentation, which is where the
 /// convention puts it.
 fn bootstrap(lines: &[String], assets: &[&CoveredAsset]) -> (usize, Vec<String>) {
+    let line_refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let header_end = license_header_end(&line_refs);
     let doc_lines: Vec<usize> = lines
         .iter()
         .enumerate()
+        .skip(header_end)
         .take_while(|(_index, line)| doc_content(line).is_some() || line.trim().is_empty())
         .filter(|(_index, line)| doc_content(line).is_some())
         .map(|(index, _line)| index)
@@ -481,8 +496,7 @@ fn bootstrap(lines: &[String], assets: &[&CoveredAsset]) -> (usize, Vec<String>)
             // leading license header, separated from what follows by one
             // blank line. A source with no header gains it at line zero,
             // unchanged from before.
-            let line_refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-            let at = license_header_end(&line_refs);
+            let at = header_end;
 
             let mut written = region(assets, "");
 
@@ -541,6 +555,22 @@ mod tests {
         let borrowed: Vec<&CoveredAsset> = assets.iter().collect();
 
         region(&borrowed, "")
+    }
+
+    /// An absent crate root index stays absent because its test links would
+    /// have no targets on the published Rustdoc page.
+    ///
+    /// ´test:unit:crate-root-index-is-not-bootstrapped´
+    #[test]
+    fn crate_root_index_is_not_bootstrapped() {
+        let text = minting().replace("test:crate:", "test:unit:");
+        let packages = vec![Package::new("example-demo", "packages/demo")];
+        let tests = scan_source("example-demo", Path::new("packages/demo/src/lib.rs"), &text)
+            .expect("a Rust source");
+        let (assets, findings) = cover(&packages, &Census::from_tests(tests, 1));
+        assert!(findings.is_empty(), "{findings:?}");
+        let borrowed: Vec<&CoveredAsset> = assets.iter().collect();
+        assert!(write_index(&text, &borrowed).is_none());
     }
 
     /// One test minting a claim, with a gloss.
@@ -1062,6 +1092,29 @@ mod tests {
             write_index(&rewritten, &borrowed_again),
             None,
             "a second run changes nothing"
+        );
+    }
+
+    /// A license header does not hide module documentation from bootstrap;
+    /// the index follows the description readers meet first.
+    ///
+    /// ´test:unit:bootstraps-after-module-docs-below-license´
+    #[test]
+    fn bootstraps_after_module_docs_below_license() {
+        let text = format!(
+            "{}//! A module description.\n//!\n\n{}",
+            license_header(),
+            minting()
+        );
+        let assets = assets_of(&text);
+        let borrowed: Vec<&CoveredAsset> = assets.iter().collect();
+        let rewritten = write_index(&text, &borrowed).expect("an index write");
+        assert!(
+            rewritten.starts_with(&format!(
+                "{}//! A module description.\n//!\n//!\n//! # Test index\n",
+                license_header()
+            )),
+            "{rewritten}"
         );
     }
 

@@ -31,7 +31,6 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`dense_ordinary_spans_keep_their_block_and_mint`] | prose | Discarded ordinary spans still contribute to block text while a retained mint keeps its source location. |
 //! | [`reads_a_heading_mint_and_a_prose_citation`] | prose | In prose the same label reads as a mint at a heading and as a citation where it stands parenthesised in a sentence, so one document establishes a statement and refers back to it in the notation a reader already knows, and neither is a defect. |
 //! | [`fenced_blocks_do_not_participate`] | prose | A region that does not participate yields no occurrences and no findings: what stands in it is a token shown rather than a statement made. A fenced block is such a region, so a document may exhibit both mints and citations without making either. |
 //! | [`indented_code_blocks_do_not_participate`] | prose | cites (´claim:prose:a-non-participating-region-yields-neither-occurrence-nor-finding´) |
@@ -44,6 +43,7 @@
 //! | [`prose_warns_on_near_miss_spans`] | occurrence | cites (´claim:occurrence:a-span-one-repair-from-a-label-is-a-named-near-miss´) |
 //! | [`warns_on_an_undelimited_bracket_import`] | occurrence | A parenthesis directly wrapping bracketed import-shaped text with no span delimiters is warned on rather than left inert: the author wrote the exact bytes an imported citation means, minus the marks that would make it one, and no span reader would otherwise ever see it. The warning changes nothing about the text's status as text, and a correctly delimited import beside it still resolves as itself. |
 //! | [`plain_code_spans_are_text`] | prose | Ordinary technical writing stays ordinary: a command line and a file name in code font are text, yielding neither occurrences nor findings, so adopting the calculus does not change how documentation is written. |
+//! | [`dense_ordinary_spans_keep_their_block_and_mint`] | prose | Dense ordinary spans keep block text while a mint keeps its source offset. Discarded ordinary spans still contribute to block text while a retained mint keeps its source location. |
 //! | [`collects_ordinary_code_words_without_collecting_a_mint`] | prose | An ordinary code span contributes words to a candidate head block, while the mint span remains an occurrence outside its text. |
 //! | [`collects_display_span_words_in_a_head_block`] | prose | A doubled-delimiter span displays text without making an occurrence; its interior is still part of the authored block name. |
 //! | [`omits_near_miss_and_import_shaped_spans_from_block_text`] | prose | Near misses and import-shaped spans stay outside a block's text even while an ordinary code span beside them contributes its words. |
@@ -803,6 +803,9 @@ mod tests {
         assert_eq!(scan.findings(), []);
     }
 
+    /// Dense ordinary spans keep block text while a mint keeps its source offset.
+    /// Discarded ordinary spans still contribute to block text while a retained mint keeps its source location.
+    /// ´claim:prose:dense-ordinary-spans-keep-their-block-and-mint´
     /// ´test:unit:dense-ordinary-spans-keep-their-block-and-mint´
     #[test]
     fn dense_ordinary_spans_keep_their_block_and_mint() {

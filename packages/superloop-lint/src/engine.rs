@@ -56,6 +56,12 @@
 //! is the point — a rule that named kinds would have to be revised by every
 //! profile added after it.
 //!
+
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`resolution_counts_citations_without_mint_probes`] |  | — |
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -1106,6 +1112,8 @@ mod counter_tests {
     ///
     /// # Panics
     /// Panics only if the fixed graph result or its counters differ.
+    ///
+    /// ´test:unit:resolution-counts-citations-without-mint-probes´
     #[test]
     fn resolution_counts_citations_without_mint_probes() {
         const PROFILE: Profile = Profile {

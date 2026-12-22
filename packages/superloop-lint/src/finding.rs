@@ -23,7 +23,9 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`indexed_locations_preserve_byte_and_character_positions`] | finding | A paired index gives the same clamped byte offsets and character columns as the retained constructor, including interior Unicode bytes and final newlines. |
+//! | [`indexed_locations_preserve_byte_and_character_positions`] | finding | A paired index agrees with the retained constructor on clamping, line starts, and byte or character columns. A paired index gives the same clamped byte offsets and character columns as the retained constructor, including interior Unicode bytes and final newlines. |
+//! | [`allowance_subject_table_covers_distinct_kinds`] | finding | Distinct finding kinds produce their declared readable subject fields. Subject fields are selected by kind rather than by source location. |
+//! | [`allowance_subject_uses_kind_label_and_far_owner_across_files`] | finding | A crossing allowance uses kind, parsed label and far owner, independent of source file. |
 //! | [`a_location_names_its_path_in_the_reversible_display`] | finding | A location prints and serializes the same reversible path a list accepts, while its byte path preserves a literal percent that decoding the native name would misread. |
 //! | [`counts_lines_and_columns_from_one`] | report | A location counts lines and columns from one, the way an editor does, so a reported position can be typed straight into one: the first byte of a source is line one column one, and the count restarts at each newline. |
 //! | [`counts_columns_in_characters`] | report | Columns are counted in characters rather than bytes, so an accented letter earlier in the line does not push the reported column past where the reader's cursor actually sits. |
@@ -31,8 +33,6 @@
 //! | [`near_misses_are_warnings_and_the_rest_are_failures`] | report | The severity split falls in one place: a near miss and the three reports of an activation that reaches nothing are warnings, and every other finding is a failure. A span that merely looks like a label therefore cannot fail a run, and neither can a report of what an activation reached, while anything the calculus actually rejects always does. |
 //! | [`traversal_failures_do_not_duplicate_message_keys_when_flattened`] | report | A flattened traversal-failure finding emits one JSON `message` key: the generic human sentence carries that name, while the finding's own cause uses a distinct key strict JSON consumers can parse. |
 //! | [`python_label_message_preserves_structured_identity`] | report | A literal JSON baseline pins the missing-label finding's serialized fields while the Python message names its site, label and repair command. |
-//! | [`allowance_subject_uses_kind_label_and_far_owner_across_files`] | finding | A crossing allowance uses kind, parsed label and far owner, independent of source file. |
-//! | [`allowance_subject_table_covers_distinct_kinds`] | finding | Distinct finding kinds produce their declared readable subject fields. |
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -714,6 +714,15 @@ pub enum Finding {
         transformed: String,
         /// Where the asset stands.
         location: Location,
+    },
+    /// An activated matrix cannot derive a valid owner from a package name.
+    UnderivablePackageName {
+        /// The owner of the governed package.
+        owner: String,
+        /// The workspace package that cannot name its matrices.
+        package: String,
+        /// The package directory whose matrices were skipped.
+        directory: String,
     },
     /// An environment head carries no mint, so its environment has no name.
     MintlessHead {
@@ -1893,6 +1902,7 @@ impl Finding {
             Self::BurnListGrowth { location, .. }
             | Self::MissingPolicyDependency { location, .. } => location.as_ref(),
             Self::TraversalFailure { .. }
+            | Self::UnderivablePackageName { .. }
             | Self::InactiveProseOwner { .. }
             | Self::NothingGoverned { .. }
             | Self::UngovernedActivation { .. }
@@ -1989,6 +1999,7 @@ impl Finding {
             Self::OrphanLegacyLabel { .. } => "orphan_legacy_label",
             Self::UnfixableStandardPlace { .. } => "unfixable_standard_place",
             Self::UnderivableAssetName { .. } => "underivable_asset_name",
+            Self::UnderivablePackageName { .. } => "underivable_package_name",
             Self::MintlessHead { .. } => "mintless_head",
             Self::HeadlessMint { .. } => "headless_mint",
             Self::UncataloguedHead { .. } => "uncatalogued_head",
@@ -2430,6 +2441,12 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{location}: the identifier of {asset} of owner {owner} transforms to `{transformed}`, which is no label name"
+            ),
+            Self::UnderivablePackageName {
+                package, directory, ..
+            } => write!(
+                formatter,
+                "{directory}: package `{package}` derives no owner name for its test matrices; rename it or declare a prefix-ignore entry that leaves a letter-led name without underscores"
             ),
             Self::MintlessHead { head, location } => {
                 write!(
@@ -3042,6 +3059,9 @@ mod tests {
     use crate::pattern::BytePath;
     use crate::report::ReportedFinding;
 
+    /// A paired index agrees with the retained constructor on clamping, line starts, and byte or character columns.
+    /// A paired index gives the same clamped byte offsets and character columns as the retained constructor, including interior Unicode bytes and final newlines.
+    /// ´claim:finding:indexed-locations-preserve-byte-and-character-positions´
     /// ´test:unit:indexed-locations-preserve-byte-and-character-positions´
     #[test]
     fn indexed_locations_preserve_byte_and_character_positions() {
@@ -3066,8 +3086,11 @@ mod tests {
         );
     }
 
+    /// Distinct finding kinds produce their declared readable subject fields.
+    ///
     /// Subject fields are selected by kind rather than by source location.
     ///
+    /// ´claim:finding:allowance-subject-table-covers-distinct-kinds´
     /// ´test:unit:allowance-subject-table-covers-distinct-kinds´
     #[test]
     fn allowance_subject_table_covers_distinct_kinds() {

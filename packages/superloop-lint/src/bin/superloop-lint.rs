@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Torrust project contributors
 
-//! # Test index
-//!
-//! | Test | Area | Claim |
-//! |------|------|-------|
-//! | [`selected_exit_codes_match_the_command_contract`] | observation | CLI exit mapping is limited to the four established statuses. |
-//! | [`terminal_help_and_version_keep_their_contracts`] | observation | Help and version parse to successful control records; terminal refusal has its declared kind. |
-//! | [`failed_observation_delivery_keeps_the_selected_exit`] | observation | Secondary stderr delivery does not change the selected semantic exit. |
-//! | [`panic_and_terminal_records_keep_identity`] | identity | Panic and terminal refusal records retain the process identity without exposing a panic payload. |
-//! | [`unavailable_running_image_is_named_without_refusing`] | identity | A missing running-image handle is a named absence, never an execution prerequisite. |
-
 //! Command-line entrypoint for the label-calculus linter.
 //!
 //! # Output contract
@@ -89,6 +79,16 @@
 //! of a tracker column. Either command exits 0 however long its listings are; 1 and 2
 //! keep their shared meanings, so a caller can still tell "the report is in your
 //! hands" from "the command did not run".
+
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`selected_exit_codes_match_the_command_contract`] | observation | CLI exit mapping is limited to the four established statuses. |
+//! | [`terminal_help_and_version_keep_their_contracts`] | observation | Help and version parse to successful control records; terminal refusal has its declared kind. |
+//! | [`failed_observation_delivery_keeps_the_selected_exit`] | observation | Secondary stderr delivery does not change the selected semantic exit. |
+//! | [`panic_and_terminal_records_keep_identity`] | identity | Panic and terminal refusal records retain the process identity without exposing a panic payload. |
+//! | [`unavailable_running_image_is_named_without_refusing`] | identity | A missing running-image handle is a named absence, never an execution prerequisite. |
 
 #[path = "superloop-lint/commands/mod.rs"]
 mod commands;

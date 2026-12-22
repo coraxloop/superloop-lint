@@ -7,6 +7,17 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`empty_family_allowance_checks_and_writes_unchanged`] | control | An empty family-keyed allowance table grants no capacity, passes check, and leaves list bytes unchanged in write maintenance. |
+//! | [`generated_path_count_moves_in_one_direction_at_a_time`] | control | Generated append raises path counts and write lowers them without changing an idempotent append. |
+//! | [`incomplete_fingerprint_observation_preserves_its_rows`] | control | An evaluation failure keeps legacy allowance rows untouched and explains why. |
+//! | [`unsupported_observer_keeps_rows_with_explanation`] | control | Unsupported reference migration observation leaves rows in place and explains its incomplete coverage. A reference migration without a generated observer retains its declared rows. |
+//! | [`unsupported_allowance_row_explains_manual_removal`] | control | An unsupported allowance row remains in place with a manual-removal explanation and no failure. |
+//! | [`generated_profile_allowance_uses_the_emitted_subject`] | control | The generator records the parsed profile label and audit reads the resulting typed row. |
+//! | [`typed_subject_raises_and_partially_lowers`] | control | A typed citation row rises from one occurrence to two and lowers back to one. A typed subject is raised and lowered by its observed occurrence count. |
+//! | [`analysis_tolerance_stays_aligned_beside_unused_capacity`] | control | A tolerated analysis citation keeps its flag beside an unused allowance row. |
+//! | [`maintenance_marks_legacy_allowance_stale`] | control | A complete observation treats a legacy digest as stale despite current typed findings. A legacy digest is stale even when the current finding has a typed subject. |
+//! | [`capacity_finding_keeps_neighbor_tolerance_aligned`] | control | A repaired typed row produces untolerated capacity while the surviving profile finding stays tolerated. |
+//! | [`generated_selectors_and_audit_leave_unselected_bytes_alone`] | control | Exact selectors constrain writes, and audit reports without moving the list. |
 //! | [`reach_uses_the_declaration_owner_and_unknown_producers_stay_unknown`] | control | A reach finding's subject is not its repairing owner, and a shared profile variant needs explicit producer context to become admissible. |
 //! | [`a_rendered_list_loads_back_unchanged`] | control | A list the writer renders is a list the loader reads back unchanged, so a maintained declaration stays a declaration rather than becoming something only the writer can read. The rows come back in decoded byte-path order whatever order they were written in. |
 //! | [`a_kept_reason_round_trips_through_a_rendered_list`] | control | A kept reason is read as the row's own text and rendered after its ceiling with TOML escaping, so a rewritten list carries the same reason back into the decoded row. |
@@ -15,16 +26,6 @@
 //! | [`the_lowering_writer_never_raises_a_ceiling`] | control | The lowering writer lowers a ceiling to what the census now finds and removes a row whose occurrences are gone, and it never raises one: growth passes the other door or none. |
 //! | [`a_kept_row_still_ratchets_in_both_directions`] | control | Marking a row kept changes no ratchet judgment: an observation above its ceiling raises growth, and one below its ceiling raises a stale entry. |
 //! | [`lowering_preserves_a_kept_reason`] | control | Lowering a kept row moves its ceiling to the census and writes its reason beside the new ceiling. |
-//! | [`generated_path_count_moves_in_one_direction_at_a_time`] | control | Generated append raises path counts and write lowers them without changing an idempotent append. |
-//! | [`capacity_finding_keeps_neighbor_tolerance_aligned`] | control | A repaired typed row produces untolerated capacity while the surviving profile finding stays tolerated. |
-//! | [`unsupported_observer_keeps_rows_with_explanation`] | control | Unsupported reference migration observation leaves rows in place and explains its incomplete coverage. |
-//! | [`typed_subject_raises_and_partially_lowers`] | control | A typed citation row rises from one occurrence to two and lowers back to one. |
-//! | [`analysis_tolerance_stays_aligned_beside_unused_capacity`] | control | A tolerated analysis citation keeps its flag beside an unused allowance row. |
-//! | [`unsupported_allowance_row_explains_manual_removal`] | control | An unsupported allowance row remains in place with a manual-removal explanation and no failure. |
-//! | [`maintenance_marks_legacy_allowance_stale`] | control | A complete observation treats a legacy digest as stale despite current typed findings. |
-//! | [`incomplete_fingerprint_observation_preserves_its_rows`] | control | An evaluation failure keeps legacy allowance rows untouched and explains why. |
-//! | [`generated_profile_allowance_uses_the_emitted_subject`] | control | The generator records the parsed profile label and audit reads the resulting typed row. |
-//! | [`generated_selectors_and_audit_leave_unselected_bytes_alone`] | control | Exact owner and policy selectors limit generated changes; audit changes no list bytes and unknown selectors refuse. |
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -183,8 +184,10 @@ fn label_tree() -> TempDir {
     root
 }
 
-/// An empty family allowance table grants nothing and leaves maintenance bytes intact.
+/// An empty family-keyed allowance table grants no capacity, passes check, and leaves list bytes unchanged in write maintenance.
 ///
+///
+/// ´claim:control:empty-family-allowance-checks-and-writes-unchanged´
 /// ´test:crate:empty-family-allowance-checks-and-writes-unchanged´
 #[test]
 fn empty_family_allowance_checks_and_writes_unchanged() {
@@ -478,8 +481,11 @@ fn incomplete_fingerprint_observation_preserves_its_rows() {
     );
 }
 
+/// Unsupported reference migration observation leaves rows in place and explains its incomplete coverage.
+///
 /// A reference migration without a generated observer retains its declared rows.
 ///
+/// ´claim:control:unsupported-observer-keeps-rows-with-explanation´
 /// ´test:crate:unsupported-observer-keeps-rows-with-explanation´
 #[test]
 fn unsupported_observer_keeps_rows_with_explanation() {
@@ -503,8 +509,10 @@ fn unsupported_observer_keeps_rows_with_explanation() {
     assert_eq!(std::fs::read(&lists).expect("lists after"), before);
 }
 
-/// Unsupported allowance rows remain visible for reviewed manual removal.
+/// An unsupported allowance row remains in place with a manual-removal explanation and no failure.
 ///
+///
+/// ´claim:control:unsupported-allowance-row-explains-manual-removal´
 /// ´test:crate:unsupported-allowance-row-explains-manual-removal´
 #[test]
 fn unsupported_allowance_row_explains_manual_removal() {
@@ -639,8 +647,11 @@ fn citation_tree() -> TempDir {
     root
 }
 
+/// A typed citation row rises from one occurrence to two and lowers back to one.
+///
 /// A typed subject is raised and lowered by its observed occurrence count.
 ///
+/// ´claim:control:typed-subject-raises-and-partially-lowers´
 /// ´test:crate:typed-subject-raises-and-partially-lowers´
 #[test]
 fn typed_subject_raises_and_partially_lowers() {
@@ -686,8 +697,10 @@ fn typed_subject_raises_and_partially_lowers() {
     assert_eq!(lowered["failures"], 0, "{lowered}");
 }
 
-/// A tolerated analysis finding keeps its flag beside an unused carrier row.
+/// A tolerated analysis citation keeps its flag beside an unused allowance row.
 ///
+///
+/// ´claim:control:analysis-tolerance-stays-aligned-beside-unused-capacity´
 /// ´test:crate:analysis-tolerance-stays-aligned-beside-unused-capacity´
 #[test]
 fn analysis_tolerance_stays_aligned_beside_unused_capacity() {
@@ -732,8 +745,11 @@ fn analysis_tolerance_stays_aligned_beside_unused_capacity() {
     );
 }
 
+/// A complete observation treats a legacy digest as stale despite current typed findings.
+///
 /// A legacy digest is stale even when the current finding has a typed subject.
 ///
+/// ´claim:control:maintenance-marks-legacy-allowance-stale´
 /// ´test:crate:maintenance-marks-legacy-allowance-stale´
 #[test]
 fn maintenance_marks_legacy_allowance_stale() {
@@ -762,8 +778,10 @@ fn maintenance_marks_legacy_allowance_stale() {
     );
 }
 
-/// A repaired row does not move the tolerance bit of a surviving profile finding.
+/// A repaired typed row produces untolerated capacity while the surviving profile finding stays tolerated.
 ///
+///
+/// ´claim:control:capacity-finding-keeps-neighbor-tolerance-aligned´
 /// ´test:crate:capacity-finding-keeps-neighbor-tolerance-aligned´
 #[test]
 fn capacity_finding_keeps_neighbor_tolerance_aligned() {

@@ -28,7 +28,7 @@
 //! | [`refuses_a_package_import_in_the_root_corpus_prose`] | layers | Repo-wide policy imports no package: the root corpus's prose carrying an import of a package prefix is refused even where the root's manifest reaches that package, because the rule is about the prose rather than about the crate. |
 //! | [`admits_an_imported_owner_in_the_root_corpus_prose_along_a_declared_row`] | layers | The root corpus's prose may cite an imported owner's published label when an explicit may-cite row takes on that owner; the registry resolves the citation and reach admits it. |
 //! | [`empty_imported_owner_remains_external_in_root_prose`] | layers | A version-two roster owner with no labels remains external to root prose and a missing label receives the ordinary unresolved result. |
-//! | [`imported_owner_override_and_rename_are_registered_effective_names`] | layers | An explicit rename wins over the import prefix, and the remaining local owner takes the override. |
+//! | [`imported_owner_override_and_rename_are_registered_effective_names`] | layers | An explicit rename wins over the import prefix, and the remaining local owner takes the override. Override and rename use the explicit source-owner roster, never a split alias. |
 //! | [`new_form_version_one_import_keeps_its_complete_owner`] | layers | A new-form import of version one retains its complete published owner when no override is given. |
 //! | [`import_override_refuses_unknown_keys_and_unregistered_aliases`] | layers | Unknown rename keys and effective owners absent from registration refuse the snapshot. |
 //! | [`refuses_an_unreached_imported_owner_in_the_root_corpus_prose`] | layers | Without a declared row, the same resolved root-prose citation of an imported owner raises an unreached-import finding, not a policy import. The declared root identity is PROJECTA; the undeclared index identity does not replace the declaration in the finding. |
@@ -1428,12 +1428,14 @@ fn admits_an_imported_owner_in_the_root_corpus_prose_along_a_declared_row() {
     assert_eq!(counts.violations, 0);
 }
 
-/// A version-two roster makes even an owner with no mints external to root prose.
+/// A version-two roster owner with no labels remains external to root prose and a missing label receives the ordinary unresolved result.
+///
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be written or loaded, or the
 /// empty imported owner is omitted from resolution membership.
 ///
+/// ´claim:layers:empty-imported-owner-remains-external-in-root-prose´
 /// ´test:crate:empty-imported-owner-remains-external-in-root-prose´
 #[test]
 fn empty_imported_owner_remains_external_in_root_prose() {
@@ -1468,12 +1470,15 @@ fn empty_imported_owner_remains_external_in_root_prose() {
     assert_eq!(counts.downward_imports, 1);
 }
 
+/// An explicit rename wins over the import prefix, and the remaining local owner takes the override.
+///
 /// Override and rename use the explicit source-owner roster, never a split alias.
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be written or loaded, or an
 /// effective owner differs from the declared override and rename.
 ///
+/// ´claim:layers:imported-owner-override-and-rename-are-registered-effective-names´
 /// ´test:crate:imported-owner-override-and-rename-are-registered-effective-names´
 #[test]
 fn imported_owner_override_and_rename_are_registered_effective_names() {
@@ -1496,12 +1501,14 @@ fn imported_owner_override_and_rename_are_registered_effective_names() {
     assert!(!snapshot.normalized_imports().contains_key("POINT-DESIGN"));
 }
 
-/// A new-form version-one import retains its complete published owner by default.
+/// A new-form import of version one retains its complete published owner when no override is given.
+///
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be written or loaded, or the
 /// singleton owner is omitted from the normalized import map.
 ///
+/// ´claim:layers:new-form-version-one-import-keeps-its-complete-owner´
 /// ´test:crate:new-form-version-one-import-keeps-its-complete-owner´
 #[test]
 fn new_form_version_one_import_keeps_its_complete_owner() {
@@ -1518,12 +1525,14 @@ fn new_form_version_one_import_keeps_its_complete_owner() {
     assert!(snapshot.normalized_imports().contains_key("GENERIC"));
 }
 
-/// Unknown rename keys and missing effective registrations refuse admission.
+/// Unknown rename keys and effective owners absent from registration refuse the snapshot.
+///
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be written or a malformed
 /// import is admitted without a named refusal.
 ///
+/// ´claim:layers:import-override-refuses-unknown-keys-and-unregistered-aliases´
 /// ´test:crate:import-override-refuses-unknown-keys-and-unregistered-aliases´
 #[test]
 fn import_override_refuses_unknown_keys_and_unregistered_aliases() {

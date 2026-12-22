@@ -31,7 +31,7 @@
 //! | [`an_archive_shaped_surface_governs_nothing_on_a_foreign_tree`] | report | A surface whose partition rows name another tree's paths governs nothing where it is run, and the report says so in the count rather than printing the silence of a corpus that was never reached. |
 //! | [`a_check_with_no_activation_reports_it_once`] | report | A declaration that activates no pair raises one warning saying so and naming that cause, because a run that routed nothing anywhere is not the clean verdict it would otherwise print, and a warning never spoils a clean verdict. |
 //! | [`a_copied_surface_that_attributes_nothing_names_its_cause`] | report | A surface whose activations stand and whose partition attributes no path to any of their owners raises the same warning under the other cause, which is the state a declaration copied from another repository is in until its rows are rewritten. |
-//! | [`an_activation_governing_nothing_beside_others_names_the_pair`] | report | An owner with no attributed path is named once with its affected policies when other owners govern a share; per-pair counts remain in the report. |
+//! | [`an_activation_governing_nothing_beside_others_names_the_pair`] | report | An owner with no attributed path is named once with its affected policies when other owners govern a share. Per-pair counts remain in the report. |
 
 use std::collections::BTreeSet;
 use std::path::Path;

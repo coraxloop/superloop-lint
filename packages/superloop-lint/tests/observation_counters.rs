@@ -3,16 +3,28 @@
 
 //! Reader counters record each complete acquisition at its owning stage.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`reader_counts_each_acquisition`] | observation | Repeated acquisitions count separately. Two distinct source acquisitions contribute twice to the logical read count. |
+//! | [`reader_counts_invalid_utf8_read_failure`] | observation | A failed read counts once. A tracked Markdown file with invalid UTF-8 is one failed logical acquisition. |
+//! | [`reader_probe_reaches_selected_python`] | observation | Python readiness enters the probe stage; shared Rust facts produce one actual parse attempt or failure per source. A selected Python source runs the readiness probe before the command. Shared Rust facts parse the current source once, including a failed parse. |
+
 #[path = "support/observation_fixtures.rs"]
 mod fixture;
 #[path = "support/observation.rs"]
 #[allow(dead_code)]
 mod observation;
 
+/// Repeated acquisitions count separately.
+///
 /// Two distinct source acquisitions contribute twice to the logical read count.
 ///
 /// # Panics
 /// Panics only if the fixed corpus cannot run or its reader counts differ.
+///
+/// ´claim:observation:reader-counts-each-acquisition´
 /// ´test:integration:reader-counts-each-acquisition´
 #[test]
 fn reader_counts_each_acquisition() {
@@ -52,10 +64,14 @@ fn reader_counts_each_acquisition() {
     assert_eq!(markdown, 2, "{payload}");
 }
 
+/// A failed read counts once.
+///
 /// A tracked Markdown file with invalid UTF-8 is one failed logical acquisition.
 ///
 /// # Panics
 /// Panics only if the fixed source or its read counter differs.
+///
+/// ´claim:observation:reader-counts-invalid-utf8-read-failure´
 /// ´test:integration:reader-counts-invalid-utf8-read-failure´
 #[test]
 fn reader_counts_invalid_utf8_read_failure() {
@@ -73,11 +89,15 @@ fn reader_counts_invalid_utf8_read_failure() {
     assert_eq!(failures, 1, "{payload}");
 }
 
+/// Python readiness enters the probe stage; shared Rust facts produce one actual parse attempt or failure per source.
+///
 /// A selected Python source runs the readiness probe before the command.
 /// Shared Rust facts parse the current source once, including a failed parse.
 ///
 /// # Panics
 /// Panics only if the fixed package or its reader probe counter differs.
+///
+/// ´claim:observation:reader-probe-reaches-selected-python´
 /// ´test:integration:reader-probe-reaches-selected-python´
 #[test]
 fn reader_probe_reaches_selected_python() {

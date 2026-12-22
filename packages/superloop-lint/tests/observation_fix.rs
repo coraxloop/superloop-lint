@@ -3,6 +3,15 @@
 
 //! Fix command observations and unchanged filesystem effects.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`fix_preview_observes_reads_and_writes_nothing`] | observation | Fix preview reads without mutation. |
+//! | [`fix_mutation_preserves_unobserved_bytes`] | observation | Observed fix mutation matches the plain sweep. An observed command writes exactly the bytes of a direct library sweep. |
+//! | [`fix_dirty_admission_refuses_before_publication`] | observation | Dirty fix admission refuses before publication. |
+//! | [`fix_partial_failure_keeps_earlier_write`] | observation | A later fix failure leaves an earlier successful write. A successful earlier write remains when a later tracked source is a directory. |
+
 #[path = "support/observation_fixtures.rs"]
 mod fixture;
 #[allow(dead_code)]
@@ -49,10 +58,13 @@ fn unobserved_sweep(root: &Path) {
     assert_eq!(outcome.files_changed, 2);
 }
 
-/// A preview measures originals and decisions without entering mutation.
+/// Fix preview reads without mutation.
+///
 ///
 /// # Panics
 /// Panics only if the fixed fixture violates the fix command contract.
+///
+/// ´claim:observation:fix-preview-observes-reads-and-writes-nothing´
 /// ´test:integration:fix-preview-observes-reads-and-writes-nothing´
 #[test]
 fn fix_preview_observes_reads_and_writes_nothing() {
@@ -89,10 +101,14 @@ fn fix_preview_observes_reads_and_writes_nothing() {
     );
 }
 
+/// Observed fix mutation matches the plain sweep.
+///
 /// An observed command writes exactly the bytes of a direct library sweep.
 ///
 /// # Panics
 /// Panics only if the fixed fixture violates the fix command contract.
+///
+/// ´claim:observation:fix-mutation-preserves-unobserved-bytes´
 /// ´test:integration:fix-mutation-preserves-unobserved-bytes´
 #[test]
 fn fix_mutation_preserves_unobserved_bytes() {
@@ -117,10 +133,13 @@ fn fix_mutation_preserves_unobserved_bytes() {
     assert_eq!(mutate["invocations"], 2);
 }
 
-/// Dirty write admission refuses at its stage and root before publication.
+/// Dirty fix admission refuses before publication.
+///
 ///
 /// # Panics
 /// Panics only if the fixed fixture violates the fix command contract.
+///
+/// ´claim:observation:fix-dirty-admission-refuses-before-publication´
 /// ´test:integration:fix-dirty-admission-refuses-before-publication´
 #[test]
 fn fix_dirty_admission_refuses_before_publication() {
@@ -144,10 +163,14 @@ fn fix_dirty_admission_refuses_before_publication() {
     assert_eq!(admission["failures"]["admission"], 1);
 }
 
+/// A later fix failure leaves an earlier successful write.
+///
 /// A successful earlier write remains when a later tracked source is a directory.
 ///
 /// # Panics
 /// Panics only if the fixed fixture violates the fix command contract.
+///
+/// ´claim:observation:fix-partial-failure-keeps-earlier-write´
 /// ´test:integration:fix-partial-failure-keeps-earlier-write´
 #[test]
 fn fix_partial_failure_keeps_earlier_write() {

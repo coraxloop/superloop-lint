@@ -40,10 +40,10 @@
 //! | [`python_repair_table_respects_place_endings_and_owner_scope`] | fix | A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners. |
 //! | [`python_candidate_rejection_preserves_site_outcomes_and_continues`] | fix | Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode. |
 //! | [`an_export_round_trips_through_the_import_loader`] | cli | Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation. |
-//! | [`prefixed_export_publishes_all_and_selected_local_owners`] | cli | Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. |
-//! | [`prefixed_registry_import_resolves_renamed_and_overridden_citations`] | cli | A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. |
+//! | [`prefixed_export_publishes_all_and_selected_local_owners`] | cli | Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton. |
+//! | [`prefixed_registry_import_resolves_renamed_and_overridden_citations`] | cli | A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias. |
 //! | [`export_selection_and_import_alias_refusals_leave_no_partial_result`] | cli | Bare unprefixed export, imported or unknown selections, and an invalid rename refuse without an output or partial plan. |
-//! | [`import_attribution_guards_refuse_conflicting_rows`] | cli | Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning. |
+//! | [`import_attribution_guards_refuse_conflicting_rows`] | cli | Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning. Import guards refuse conflicting names, roles, and incompatible row forms before planning. |
 //! | [`an_exported_code_font_title_round_trips`] | cli | A code-formatted title exports its words and the published row is accepted by the same registry reader used by an importing corpus. |
 //! | [`export_refuses_a_head_with_no_words`] | cli | Export refuses a mint whose heading has no words and leaves its requested output absent, naming the label, file, and invalid field. |
 //! | [`two_exports_over_one_tree_are_byte_identical`] | cli | Two exports of one immutable tree have identical bytes, including the source header. |
@@ -79,6 +79,9 @@
 //! | [`the_check_command_reports_elapsed_micros`] | cli | The check command reports its wall time in the result object, matching the other judging commands that decide a corpus verdict. |
 //! | [`the_check_command_exits_nonzero_on_findings`] | cli | A tree with findings exits with the documented failure code and still emits its report, so a caller learns both that the run failed and precisely what failed from the same invocation. |
 //! | [`a_fixture_package_tree_checks_and_then_fixes_clean`] | cli | Check, sweep, and check again leaves a tree clean and settled: the first check counts what is missing, wrong and already right; the sweep inserts, repairs and leaves alone exactly those; the second check passes; the author's own line survives with the label indented to match; and a further sweep changes nothing. |
+//! | [`generated_allowance_cli_converges_after_repair`] | cli | Append admits current typed findings; repair exposes unused capacity; write removes it and a repeated write preserves bytes. A generated allowance covers current debt and lowers after its repair. |
+//! | [`burn_selector_refusals_exit_usage`] | cli | Selectors without a maintenance mode and unknown selected owners exit with usage status. Maintenance selectors require a mode and name an admitted pair. |
+//! | [`append_admits_spdx_path_without_remaining_failure`] | cli | An unrestricted append admits a newly found SPDX path and exits without a remaining failure. |
 //! | [`the_fix_command_writes_nothing_on_a_dry_run`] | fix | cites (´claim:fix:a-dry-run-counts-what-it-would-do-and-writes-nothing´) |
 //! | [`the_fix_command_refuses_a_dirty_tree`] | cli | The sweep refuses to run over a tree carrying uncommitted changes and writes nothing, so its edits always arrive as a diff a reviewer can read against a clean baseline. |
 //! | [`a_fixture_notice_tree_checks_and_then_fixes_clean`] | cli | cites (´claim:cli:check-then-sweep-then-check-leaves-a-tree-clean-and-settled´) |
@@ -90,9 +93,6 @@
 //! | [`the_burn_command_emits_json_and_writes_nothing_by_default`] | cli | The burn command reports and writes nothing unless asked: every adopted family is registered at its census, none is rewritten, and the trees excluded from each census are named in the report rather than left to be remembered. |
 //! | [`kept_and_owed_counts_sum_across_families`] | cli | A family with kept and unkept rows retains their full registered count while reporting the two parts, and the check report sums each part across two families. |
 //! | [`the_burn_write_lowers_nothing_from_an_empty_declaration_and_keeps_growth`] | cli | A lowering write over empty declared lists has no ceiling to lower: growth in two files remains a finding for each file, and only append may record it. The declaration and the rest of the tree retain their bytes. |
-//! | [`generated_allowance_cli_converges_after_repair`] | cli | Append admits current typed findings; repair exposes unused capacity; write removes it and a repeated write preserves bytes. |
-//! | [`burn_selector_refusals_exit_usage`] | cli | Selectors without a maintenance mode and unknown selected owners exit with usage status. |
-//! | [`append_admits_spdx_path_without_remaining_failure`] | cli | An unrestricted append admits a newly found SPDX path and exits without a remaining failure. |
 //! | [`the_burn_command_reports_elapsed_micros`] | cli | The burn command reports its wall time in the result object, matching the judging commands that decide a corpus verdict. |
 //! | [`the_external_document_in_public_pack_mode_is_honored_and_its_path_reported`] | burn | Public-pack mode reads the outside-tree document when the declared local document is absent, reports the supplied path and external source kind, and uses its modes to find public occurrences with their file and line while preserving the policy-local exclusion. |
 //! | [`two_runs_over_the_same_tree_produce_payload_identical_reports`] | report | Two superloop-pack checks over the same immutable tree and verifier input emit identical JSON payloads after eliding the wall-time field, so neither filesystem order nor value matching introduces report drift. |
@@ -116,7 +116,7 @@
 //! | [`the_activation_reach_counts_a_missing_tracked_path`] | cli | A declared census surface counts both tracked paths before and after one leaves the checkout, while check reports the absent file once without calling the surface vacuous. |
 //! | [`characterizes_informational_bytes`] | harness | Each informational command refuses before dispatch over this deliberately undeclared fixture. |
 //! | [`characterizes_burn_bytes`] | harness | The burn report fixes its census rows and every surrounding report byte. |
-//! | [`characterizes_control_bytes`] | harness | Audit publishes repeatable JSON on stdout and leaves the list bytes unchanged. |
+//! | [`characterizes_control_bytes`] | harness | The control response file and stdout are one frozen byte sequence. |
 //! | [`characterizes_projection_bytes`] | harness | Projection fixes the report and every file the writer owns. |
 //! | [`the_project_command_reports_elapsed_micros`] | cli | The project command reports its wall time in the result object, matching the judging commands that decide a corpus verdict. |
 //! | [`characterizes_assembly_bytes`] | harness | Assembly fixes both its report and the generated publication. |
@@ -1606,11 +1606,14 @@ fn prefixed_export_fixture() -> (tempfile::TempDir, superloop_lint::RegistryDocu
     (root, document)
 }
 
+/// Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry.
+///
 /// A producer exports both local owners in one registry; selection retains a singleton.
 ///
 /// # Panics
 /// Panics only if the fixture cannot be built or an export is refused or malformed.
 ///
+/// ´claim:cli:prefixed-export-publishes-all-and-selected-local-owners´
 /// ´test:integration:prefixed-export-publishes-all-and-selected-local-owners´
 #[test]
 fn prefixed_export_publishes_all_and_selected_local_owners() {
@@ -1663,12 +1666,15 @@ fn prefixed_export_publishes_all_and_selected_local_owners() {
     assert!(!with_empty.labels.iter().any(|row| row.owner == "EMPTY"));
 }
 
+/// A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner.
+///
 /// A consumer resolves both aliases from one registry with direct reach per alias.
 ///
 /// # Panics
 /// Panics only if either fixture cannot be built or the imported citations fail
 /// to resolve through their registered effective owners.
 ///
+/// ´claim:cli:prefixed-registry-import-resolves-renamed-and-overridden-citations´
 /// ´test:integration:prefixed-registry-import-resolves-renamed-and-overridden-citations´
 #[test]
 fn prefixed_registry_import_resolves_renamed_and_overridden_citations() {
@@ -1758,11 +1764,13 @@ fn prefixed_registry_import_resolves_renamed_and_overridden_citations() {
     )));
 }
 
-/// Export selection and an invalid import refuse without publishing a result or plan.
+/// Bare unprefixed export, imported or unknown selections, and an invalid rename refuse without an output or partial plan.
+///
 ///
 /// # Panics
 /// Panics only if the fixtures cannot be built or a refusal unexpectedly succeeds.
 ///
+/// ´claim:cli:export-selection-and-import-alias-refusals-leave-no-partial-result´
 /// ´test:integration:export-selection-and-import-alias-refusals-leave-no-partial-result´
 #[test]
 fn export_selection_and_import_alias_refusals_leave_no_partial_result() {
@@ -1815,11 +1823,14 @@ fn export_selection_and_import_alias_refusals_leave_no_partial_result() {
     assert!(ExecutionPlan::compile(legacy.path(), loaded).is_err());
 }
 
+/// Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning.
+///
 /// Import guards refuse conflicting names, roles, and incompatible row forms before planning.
 ///
 /// # Panics
 /// Panics only if a temporary fixture cannot be built or a required refusal is absent.
 ///
+/// ´claim:cli:import-attribution-guards-refuse-conflicting-rows´
 /// ´test:integration:import-attribution-guards-refuse-conflicting-rows´
 #[test]
 #[expect(
@@ -4183,8 +4194,11 @@ fn a_fixture_package_tree_checks_and_then_fixes_clean() {
     assert_eq!(again["unchanged"], 3);
 }
 
+/// Append admits current typed findings; repair exposes unused capacity; write removes it and a repeated write preserves bytes.
+///
 /// A generated allowance covers current debt and lowers after its repair.
 ///
+/// ´claim:cli:generated-allowance-cli-converges-after-repair´
 /// ´test:integration:generated-allowance-cli-converges-after-repair´
 #[test]
 fn generated_allowance_cli_converges_after_repair() {
@@ -4243,8 +4257,11 @@ fn generated_allowance_cli_converges_after_repair() {
     assert_eq!(fs::read(lists).expect("repeat lists"), bytes);
 }
 
+/// Selectors without a maintenance mode and unknown selected owners exit with usage status.
+///
 /// Maintenance selectors require a mode and name an admitted pair.
 ///
+/// ´claim:cli:burn-selector-refusals-exit-usage´
 /// ´test:integration:burn-selector-refusals-exit-usage´
 #[test]
 fn burn_selector_refusals_exit_usage() {
@@ -4262,8 +4279,10 @@ fn burn_selector_refusals_exit_usage() {
     }
 }
 
-/// A broad append admits a newly found path-set defect in the same run.
+/// An unrestricted append admits a newly found SPDX path and exits without a remaining failure.
 ///
+///
+/// ´claim:cli:append-admits-spdx-path-without-remaining-failure´
 /// ´test:integration:append-admits-spdx-path-without-remaining-failure´
 #[test]
 fn append_admits_spdx_path_without_remaining_failure() {

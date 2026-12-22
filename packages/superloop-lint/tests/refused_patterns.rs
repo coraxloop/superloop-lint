@@ -3,6 +3,12 @@
 
 //! The refused-pattern policy through the published command surface.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`refused_patterns_end_to_end`] | refused | Check reports a selected word, append records one counted allowance, and check then passes with the finding tolerated. Check and maintenance preserve typed refusal counts through the command surface. |
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -64,8 +70,11 @@ fn run(root: &Path, args: &[&str]) -> (Option<i32>, serde_json::Value) {
     (output.status.code(), report)
 }
 
+/// Check reports a selected word, append records one counted allowance, and check then passes with the finding tolerated.
+///
 /// Check and maintenance preserve typed refusal counts through the command surface.
 ///
+/// ´claim:refused:refused-patterns-end-to-end´
 /// ´test:integration:refused-patterns-end-to-end´
 #[test]
 #[allow(clippy::too_many_lines)]

@@ -852,12 +852,13 @@ fn leaves_reference_links_and_loose_lists_byte_identical_in_check_and_write_mode
     assert_eq!(fs::read_to_string(&path).expect("read fixture"), before);
 }
 
-/// Reflowing one list item changes only that item; accepted neighboring items
-/// keep their bytes, and a second write changes nothing.
+/// Reflowing one item leaves accepted neighboring items byte-identical and a second write changes nothing.
+///
 ///
 /// # Panics
 /// Panics only if fixture IO fails or the formatter violates this criterion.
 ///
+/// ´claim:fmt:reflowing-one-list-item-keeps-accepted-neighbors-unchanged´
 /// ´test:integration:reflowing-one-list-item-keeps-accepted-neighbors-unchanged´
 #[test]
 fn reflowing_one_list_item_keeps_accepted_neighbors_unchanged() {

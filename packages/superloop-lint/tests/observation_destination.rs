@@ -3,6 +3,14 @@
 
 //! Destination adapters preserve primitive results and count completed work.
 
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`destination_publication_preserves_changes_and_counts`] | observation | Publication keeps effects and successful destination counts. Compare unchanged, changed and mode-only publication with the original primitive. |
+//! | [`destination_write_prefix_and_error_preserve_primitive_behavior`] | observation | A write prefix and later error keep primitive effects. A failed write retains its error while earlier successful calls remain counted. |
+//! | [`destination_publication_error_preserves_primitive_error`] | observation | Publication errors keep primitive identity and effects. |
+
 use superloop_file_publication::{PublicationMode, publish_file};
 use superloop_lint::observation::destination;
 use superloop_lint::observation::{Counter, Entry, Profile, record_operation};
@@ -26,6 +34,8 @@ fn count(
         .unwrap_or(0)
 }
 
+/// Publication keeps effects and successful destination counts.
+///
 /// Compare unchanged, changed and mode-only publication with the original primitive.
 ///
 /// # Panics
@@ -34,6 +44,8 @@ fn count(
 ///
 /// # Panics
 /// Panics only if the fixed publication fixture or count differs.
+///
+/// ´claim:observation:destination-publication-preserves-changes-and-counts´
 /// ´test:integration:destination-publication-preserves-changes-and-counts´
 #[test]
 fn destination_publication_preserves_changes_and_counts() {
@@ -107,6 +119,8 @@ fn destination_publication_preserves_changes_and_counts() {
     );
 }
 
+/// A write prefix and later error keep primitive effects.
+///
 /// A failed write retains its error while earlier successful calls remain counted.
 ///
 /// # Panics
@@ -115,6 +129,8 @@ fn destination_publication_preserves_changes_and_counts() {
 ///
 /// # Panics
 /// Panics only if the fixed filesystem effects or errors differ.
+///
+/// ´claim:observation:destination-write-prefix-and-error-preserve-primitive-behavior´
 /// ´test:integration:destination-write-prefix-and-error-preserve-primitive-behavior´
 #[test]
 fn destination_write_prefix_and_error_preserve_primitive_behavior() {
@@ -147,7 +163,8 @@ fn destination_write_prefix_and_error_preserve_primitive_behavior() {
     );
 }
 
-/// Publication errors retain the underlying I/O identity and add no successful writes.
+/// Publication errors keep primitive identity and effects.
+///
 ///
 /// # Panics
 /// Panics only if the directory publication fixture loses parity or counts.
@@ -155,6 +172,8 @@ fn destination_write_prefix_and_error_preserve_primitive_behavior() {
 ///
 /// # Panics
 /// Panics only if the fixed error or filesystem effects differ.
+///
+/// ´claim:observation:destination-publication-error-preserves-primitive-error´
 /// ´test:integration:destination-publication-error-preserves-primitive-error´
 #[test]
 fn destination_publication_error_preserves_primitive_error() {

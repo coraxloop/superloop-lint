@@ -1,7 +1,21 @@
+//! # Test index
+//!
+//! | Test | Area | Claim |
+//! |------|------|-------|
+//! | [`public_register_paths_are_explicit_and_safe`] |  | — |
+//! | [`scoped_public_set_isolates_the_source_tree`] |  | — |
+//! | [`scoped_public_set_refuses_incomplete_or_ambiguous_selection`] |  | — |
+//! | [`scoped_public_set_refuses_unsafe_paths_and_relocation_collisions`] |  | — |
+//! | [`scoped_public_set_refuses_invalid_scope_and_relocations`] |  | — |
+//! | [`scoped_public_set_refuses_reserved_and_public_paths`] |  | — |
+//! | [`scoped_public_set_refuses_redundant_rows_and_missing_member_manifests`] |  | — |
+//! | [`scoped_public_set_refuses_file_directory_collisions`] |  | — |
+
 /// Public register destinations are optional, explicit, relative and distinct from required inputs.
 ///
 /// # Panics
 /// Panics only if the manifest parser violates these fixture expectations.
+///
 /// ´test:integration:public-register-paths-are-explicit-and-safe´
 #[test]
 fn public_register_paths_are_explicit_and_safe() {
@@ -94,6 +108,7 @@ fn scoped_public_set_paths() -> Vec<String> {
 ///
 /// # Panics
 /// Panics only if the parser or selector violates the fixture expectations.
+///
 /// ´test:integration:scoped-public-set-isolates-the-source-tree´
 #[test]
 fn scoped_public_set_isolates_the_source_tree() {
@@ -118,6 +133,7 @@ fn scoped_public_set_isolates_the_source_tree() {
 ///
 /// # Panics
 /// Panics only if the selector omits an expected refusal.
+///
 /// ´test:integration:scoped-public-set-refuses-incomplete-or-ambiguous-selection´
 #[test]
 fn scoped_public_set_refuses_incomplete_or_ambiguous_selection() {
@@ -165,6 +181,7 @@ fn scoped_public_set_refuses_incomplete_or_ambiguous_selection() {
 ///
 /// # Panics
 /// Panics only if malformed declarations pass or a collision is missed.
+///
 /// ´test:integration:scoped-public-set-refuses-unsafe-paths-and-relocation-collisions´
 #[test]
 fn scoped_public_set_refuses_unsafe_paths_and_relocation_collisions() {
@@ -254,6 +271,7 @@ fn scoped_public_set_refuses_unsafe_paths_and_relocation_collisions() {
 ///
 /// # Panics
 /// Panics only if an invalid fixture mutation is accepted or misdiagnosed.
+///
 /// ´test:integration:scoped-public-set-refuses-invalid-scope-and-relocations´
 #[test]
 fn scoped_public_set_refuses_invalid_scope_and_relocations() {
@@ -322,6 +340,7 @@ fn scoped_public_set_refuses_invalid_scope_and_relocations() {
 ///
 /// # Panics
 /// Panics only if a forbidden declaration is accepted or misdiagnosed.
+///
 /// ´test:integration:scoped-public-set-refuses-reserved-and-public-paths´
 #[test]
 fn scoped_public_set_refuses_reserved_and_public_paths() {
@@ -405,6 +424,7 @@ fn scoped_public_set_refuses_reserved_and_public_paths() {
 ///
 /// # Panics
 /// Panics only if the scoped selector breaks its selection contract.
+///
 /// ´test:integration:scoped-public-set-refuses-redundant-rows-and-missing-member-manifests´
 #[test]
 fn scoped_public_set_refuses_redundant_rows_and_missing_member_manifests() {
@@ -459,6 +479,7 @@ fn scoped_public_set_refuses_redundant_rows_and_missing_member_manifests() {
 ///
 /// # Panics
 /// Panics only if the selector misses a destination collision.
+///
 /// ´test:integration:scoped-public-set-refuses-file-directory-collisions´
 #[test]
 fn scoped_public_set_refuses_file_directory_collisions() {

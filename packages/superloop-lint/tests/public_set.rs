@@ -5,7 +5,6 @@
 //! | Test | Area | Claim |
 //! |------|------|-------|
 //! | [`publication_classification_is_optional_and_complete`] | integration | A missing manifest is inert; a declared set judges unknown files and dead rows. |
-//! | [`tools_manifest_classifies_generated_provenance`] | integration | The tools manifest admits the generated provenance member without requiring it in the source checkout, and does not admit neighboring undeclared files. |
 
 use std::fs;
 use std::path::Path;
