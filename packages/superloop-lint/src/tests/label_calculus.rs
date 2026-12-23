@@ -190,7 +190,9 @@ file = "import.md"
     let duplicate = format!(
         "{text}\n[[labels]]\nlabel = \"def:fixture:withheld\"\nowner = \"EXAMPLE\"\npath_class = \"private/\"\n"
     );
-    assert!(crate::UnpublishedLabels::parse(&duplicate).is_err());
+    let duplicate_error = crate::UnpublishedLabels::parse(&duplicate).expect_err("duplicate row");
+    assert!(duplicate_error.contains("EXAMPLE"));
+    assert!(duplicate_error.contains("def:fixture:withheld"));
     assert!(crate::UnpublishedLabels::parse(&text.replace("private/", "../private/")).is_err());
     assert!(
         crate::UnpublishedLabels::parse(

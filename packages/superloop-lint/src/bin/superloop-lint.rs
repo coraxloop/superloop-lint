@@ -920,11 +920,14 @@ fn read_configuration(
 
 /// Preserve the named refusal in the message readers see without field expansion.
 fn emit_configuration_refusals(refusals: &[superloop_lint::Refusal]) {
-    for refusal in refusals {
+    for (root, refusal) in refusals.iter().flat_map(superloop_lint::Refusal::leaves) {
+        let message = refusal.render_at(&root);
+        let file = refusal.address(&root);
         tracing::error!(
+            file = file.as_deref(),
             kind = "the declared configuration is not a snapshot",
-            refusal = %refusal,
-            "{refusal}"
+            refusal = %message,
+            "{message}"
         );
     }
 }

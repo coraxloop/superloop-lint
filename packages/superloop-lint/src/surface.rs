@@ -18,6 +18,7 @@
 //! | [`retired_and_malformed_allowances_report_together`] |  | — |
 //! | [`typed_allowance_requires_exact_subject_fields`] |  | — |
 //! | [`empty_singleton_and_reserved_family_names_keep_their_shapes`] |  | — |
+//! | [`broken_families_keep_separate_defects`] | surface | Two independent family defects survive decoding as two results. |
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -223,31 +224,60 @@ struct RawListDocument {
     tables: BTreeMap<String, BTreeMap<String, toml::Value>>,
 }
 
-impl<'de> Deserialize<'de> for ListDocument {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let raw = RawListDocument::deserialize(deserializer)?;
+/// A list defect retains its table and its classification until the loader maps it.
+#[derive(Debug)]
+pub struct ListDecodeDefect {
+    pub owner: String,
+    pub policy: String,
+    pub family: Option<String>,
+    pub issue: ListIssue,
+}
+
+/// A malformed list value or a grouped retired allowance spelling.
+#[derive(Debug)]
+pub enum ListIssue {
+    Malformed(String),
+    RetiredAllowances(Vec<usize>),
+}
+
+pub const RETIRED_ALLOWANCES_REPAIR: &str = "fingerprint allowance rows are retired; delete all listed rows, then run superloop-lint burn --append and review the diff";
+
+impl ListDocument {
+    /// Decode independent list tables and return every shape defect.
+    pub fn decode(value: toml::Value) -> Result<Self, Vec<ListDecodeDefect>> {
+        let raw: RawListDocument = value.try_into().map_err(|error: toml::de::Error| {
+            vec![ListDecodeDefect {
+                owner: String::new(),
+                policy: String::new(),
+                family: None,
+                issue: ListIssue::Malformed(error.to_string().trim_end().to_owned()),
+            }]
+        })?;
         let mut tables = BTreeMap::new();
-        let mut errors = Vec::new();
+        let mut errors: Vec<ListDecodeDefect> = Vec::new();
         for (owner, policies) in raw.tables {
             let mut decoded: BTreeMap<String, ListEntry> = BTreeMap::new();
             for (policy, value) in policies {
-                match value.try_into() {
+                match ListEntry::decode(value) {
                     Ok(entry) => {
-                        decoded.insert(policy, entry);
+                        decoded.insert(policy.clone(), entry);
                     }
-                    Err(error) => errors.push(format!(
-                        "{owner} : {policy}: {}",
-                        error.to_string().trim_end()
-                    )),
+                    Err(defects) => {
+                        errors.extend(defects.into_iter().map(|(family, issue)| {
+                            ListDecodeDefect {
+                                owner: owner.clone(),
+                                policy: policy.clone(),
+                                family,
+                                issue,
+                            }
+                        }));
+                    }
                 }
             }
             tables.insert(owner, decoded);
         }
         if !errors.is_empty() {
-            return Err(D::Error::custom(errors.join("; ")));
+            return Err(errors);
         }
         Ok(Self {
             _namespace: raw.namespace,
@@ -266,29 +296,23 @@ pub enum ListEntry {
     Instanced(BTreeMap<String, ListTable>),
 }
 
-impl<'de> Deserialize<'de> for ListEntry {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let value = toml::Value::deserialize(deserializer)?;
+impl ListEntry {
+    fn decode(value: toml::Value) -> Result<Self, Vec<(Option<String>, ListIssue)>> {
         let Some(table) = value.as_table() else {
-            return Err(D::Error::custom(
-                "list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables",
-            ));
+            return Err(vec![(None, ListIssue::Malformed("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables".into()))]);
         };
-        if table.is_empty() || !table.values().all(toml::Value::is_table) {
-            decode_list_table(value)
-                .map(Self::Singleton)
-                .map_err(D::Error::custom)
-        } else {
+        let family_map = table.values().any(toml::Value::is_table)
+            && !["allowances", "path_counts", "paths"]
+                .iter()
+                .any(|key| table.get(*key).is_some_and(|value| !value.is_table()));
+        if family_map {
             let mut families = BTreeMap::new();
             let mut errors = Vec::new();
             for (name, family) in table {
                 let decoded = match decode_list_table(family.clone()) {
                     Ok(decoded) => decoded,
-                    Err(error) => {
-                        errors.push(format!("family {name}: {error}"));
+                    Err(issues) => {
+                        errors.extend(issues.into_iter().map(|issue| (Some(name.clone()), issue)));
                         continue;
                     }
                 };
@@ -297,26 +321,36 @@ impl<'de> Deserialize<'de> for ListEntry {
                     .as_ref()
                     .is_some_and(|rows| !rows.is_empty())
                 {
-                    errors.push(format!("family {name}: non-empty allowance rows require an owner-policy key without a family"));
+                    errors.push((
+                        Some(name.clone()),
+                        ListIssue::Malformed(
+                            "non-empty allowance rows require an owner-policy key without a family"
+                                .into(),
+                        ),
+                    ));
                     continue;
                 }
                 families.insert(name.clone(), decoded);
             }
             if !errors.is_empty() {
-                return Err(D::Error::custom(errors.join("; ")));
+                return Err(errors);
             }
             Ok(Self::Instanced(families))
+        } else {
+            decode_list_table(value)
+                .map(Self::Singleton)
+                .map_err(|issues| issues.into_iter().map(|issue| (None, issue)).collect())
         }
     }
 }
 
-fn decode_list_table(value: toml::Value) -> Result<ListTable, String> {
+fn decode_list_table(value: toml::Value) -> Result<ListTable, Vec<ListIssue>> {
     let Some(table) = value.as_table() else {
-        return Err("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables".into());
+        return Err(vec![ListIssue::Malformed("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables".into())]);
     };
+    let mut issues = Vec::new();
     if let Some(rows) = table.get("allowances").and_then(toml::Value::as_array) {
         let mut retired = Vec::new();
-        let mut malformed = Vec::new();
         for (index, row) in rows.iter().enumerate() {
             if row.get("fingerprint").is_some() {
                 retired.push(index + 1);
@@ -324,29 +358,21 @@ fn decode_list_table(value: toml::Value) -> Result<ListTable, String> {
             }
             let decoded: Result<AllowanceRow, toml::de::Error> = row.clone().try_into();
             if let Err(error) = decoded {
-                malformed.push(format!(
+                issues.push(ListIssue::Malformed(format!(
                     "allowances row {}: typed allowances require finding, its exact subject fields, and a positive maximum: {}",
                     index + 1,
                     error.to_string().trim_end()
-                ));
+                )));
             }
         }
         if !retired.is_empty() {
-            let rows = retired
-                .iter()
-                .map(usize::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            let noun = if retired.len() == 1 { "row" } else { "rows" };
-            malformed.insert(0, format!(
-                "allowances {noun} {rows}: fingerprint allowance rows are retired; delete the fingerprint rows, then run `burn --append` and review the diff"
-            ));
-        }
-        if !malformed.is_empty() {
-            return Err(malformed.join("; "));
+            issues.insert(0, ListIssue::RetiredAllowances(retired));
         }
     }
-    value.try_into().map_err(|error| format!("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables: {error}"))
+    if !issues.is_empty() {
+        return Err(issues);
+    }
+    value.try_into().map_err(|error: toml::de::Error| vec![ListIssue::Malformed(format!("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables: {}", error.to_string().trim_end()))])
 }
 
 /// One raw table retaining row order, duplicates, and undecoded identities.
@@ -516,30 +542,40 @@ pub struct PathCountRow {
 
 #[cfg(test)]
 mod list_diagnostic_tests {
-    use super::{DocumentAst, DocumentDefect, ListDocument};
+    use super::ListDocument;
+
+    fn decode(text: &str) -> Result<ListDocument, String> {
+        let value = toml::from_str::<toml::Value>(text).map_err(|error| error.to_string())?;
+        ListDocument::decode(value).map_err(|defects| {
+            defects
+                .into_iter()
+                .map(|defect| {
+                    let family = defect
+                        .family
+                        .map_or_else(String::new, |name| format!("family {name}: "));
+                    format!(
+                        "{} : {}: {family}{}",
+                        defect.owner,
+                        defect.policy,
+                        match defect.issue {
+                            super::ListIssue::Malformed(message) => message,
+                            super::ListIssue::RetiredAllowances(rows) =>
+                                format!("retired allowance rows {rows:?}"),
+                        }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+    }
 
     /// ´test:unit:malformed-allowance-names-row-and-required-shape´
     #[test]
     fn malformed_allowance_names_row_and_required_shape() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let path = directory.path().join("lists.toml");
-        std::fs::write(&path, "namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = \"one\" }]\n").expect("write list");
-        let error = DocumentAst::read(&path)
-            .deserialize::<ListDocument>()
-            .expect_err("malformed row");
-        let DocumentDefect::Malformed(message) = error else {
-            panic!("expected malformed list")
-        };
+        let message = decode("namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = \"one\" }]\n").expect_err("malformed row");
         assert!(message.contains("DOCS"), "{message}");
         assert!(message.contains("labels.mints-well-formed"), "{message}");
-        assert!(message.contains("row 1"), "{message}");
-        assert!(message.contains("delete the fingerprint rows"), "{message}");
-        assert!(
-            message.contains(
-                "delete the fingerprint rows, then run `burn --append` and review the diff"
-            ),
-            "{message}"
-        );
+        assert!(message.contains("retired allowance rows [1]"), "{message}");
     }
 
     /// One decoding pass names every retired row in a table.
@@ -547,14 +583,16 @@ mod list_diagnostic_tests {
     #[test]
     fn retired_allowance_rows_report_every_position() {
         let text = "[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }, { fingerprint = \"sha256:11\", maximum = 1 }]\n[DOCS.\"labels.mints-kind-conform\"]\nallowances = [{ fingerprint = \"sha256:22\", maximum = 1 }]\n";
-        let error = toml::from_str::<super::ListDocument>(text).expect_err("retired rows");
-        let message = error.to_string();
-        assert!(message.contains("allowances rows 1, 2"), "{message}");
+        let error = decode(text).expect_err("retired rows");
+        let message = error;
         assert!(
-            message.contains("labels.mints-kind-conform: allowances row 1"),
+            message.contains("retired allowance rows [1, 2]"),
             "{message}"
         );
-        assert!(message.contains("burn --append"), "{message}");
+        assert!(
+            message.contains("labels.mints-kind-conform: retired allowance rows [1]"),
+            "{message}"
+        );
     }
 
     /// A malformed typed row and a retired row are reported together without separator breaks.
@@ -562,12 +600,9 @@ mod list_diagnostic_tests {
     #[test]
     fn retired_and_malformed_allowances_report_together() {
         let text = "[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }, { finding = \"duplicate_mint\", maximum = 1 }]\n";
-        let error = toml::from_str::<super::ListDocument>(text).expect_err("both rows refuse");
-        let message = error.to_string();
-        assert!(
-            message.contains("allowances row 1: fingerprint"),
-            "{message}"
-        );
+        let error = decode(text).expect_err("both rows refuse");
+        let message = error;
+        assert!(message.contains("retired allowance rows [1]"), "{message}");
         assert!(message.contains("allowances row 2: typed"), "{message}");
         assert!(!message.contains("\n; "), "{message}");
     }
@@ -576,7 +611,7 @@ mod list_diagnostic_tests {
     #[test]
     fn typed_allowance_requires_exact_subject_fields() {
         let valid = "[DOCS.\"labels.citations-local-resolve\"]\nallowances = [{ finding = \"unresolved_citation_blocked_import\", label = \"rule:transport:framing\", target_owner = \"TRANSPORT\", maximum = 3 }]\n";
-        let document: ListDocument = toml::from_str(valid).expect("typed allowance");
+        let document: ListDocument = decode(valid).expect("typed allowance");
         let super::ListEntry::Singleton(table) =
             &document.tables["DOCS"]["labels.citations-local-resolve"]
         else {
@@ -587,38 +622,54 @@ mod list_diagnostic_tests {
             "unresolved_citation_blocked_import"
         );
         let surplus = valid.replace("maximum = 3", "path = \"docs/a.md\", maximum = 3");
-        let error = toml::from_str::<ListDocument>(&surplus).expect_err("surplus field");
-        assert!(error.to_string().contains("unexpected path"), "{error}");
+        let error = decode(&surplus).expect_err("surplus field");
+        assert!(error.contains("unexpected path"), "{error}");
     }
 
     /// ´test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes´
     #[test]
     fn empty_singleton_and_reserved_family_names_keep_their_shapes() {
         let empty: ListDocument =
-            toml::from_str("[DOCS.\"labels.mints-well-formed\"]\n").expect("empty singleton");
+            decode("[DOCS.\"labels.mints-well-formed\"]\n").expect("empty singleton");
         assert!(matches!(
             empty.tables["DOCS"]["labels.mints-well-formed"],
             super::ListEntry::Singleton(_)
         ));
-        let families: ListDocument = toml::from_str("[DOCS.\"legacy.todos\".paths]\npath_counts = []\n[DOCS.\"legacy.todos\".allowances]\npath_counts = []\n[DOCS.\"legacy.todos\".path_counts]\npath_counts = []\n").expect("reserved family names");
+        let families: ListDocument = decode("[DOCS.\"legacy.todos\".paths]\npath_counts = []\n[DOCS.\"legacy.todos\".allowances]\npath_counts = []\n[DOCS.\"legacy.todos\".path_counts]\npath_counts = []\n").expect("reserved family names");
         assert!(matches!(
             families.tables["DOCS"]["legacy.todos"],
             super::ListEntry::Instanced(_)
         ));
         let empty_allowance: ListDocument =
-            toml::from_str("[DOCS.\"labels.mints-well-formed\".sample]\nallowances = []\n")
+            decode("[DOCS.\"labels.mints-well-formed\".sample]\nallowances = []\n")
                 .expect("empty family allowance");
         assert!(matches!(
             empty_allowance.tables["DOCS"]["labels.mints-well-formed"],
             super::ListEntry::Instanced(_)
         ));
         let nonempty = "[DOCS.\"labels.mints-well-formed\".sample]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }]\n";
-        let error =
-            toml::from_str::<ListDocument>(nonempty).expect_err("nonempty family allowance");
-        let message = error.to_string();
+        let error = decode(nonempty).expect_err("nonempty family allowance");
+        let message = error;
         assert!(message.contains("DOCS"), "{message}");
         assert!(message.contains("labels.mints-well-formed"), "{message}");
         assert!(message.contains("family sample"), "{message}");
         assert!(message.contains("non-empty allowance rows"), "{message}");
+        let typo = decode("[DOCS.\"labels.mints-well-formed\"]\nallowance = []\n")
+            .expect_err("unknown singleton field");
+        assert!(typo.contains("allowance"), "{typo}");
+        assert!(!typo.contains("family allowance"), "{typo}");
+    }
+
+    /// Two independent family defects survive decoding as two results.
+    /// ´claim:surface:broken-families-keep-separate-defects´
+    /// ´test:unit:broken-families-keep-separate-defects´
+    #[test]
+    fn broken_families_keep_separate_defects() {
+        let text = "[DOCS.\"legacy.todos\".alpha]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }]\n[DOCS.\"legacy.todos\".beta]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }]\n";
+        let value = toml::from_str::<toml::Value>(text).expect("valid TOML");
+        let defects = ListDocument::decode(value).expect_err("family allowances refuse");
+        assert_eq!(defects.len(), 2);
+        assert_eq!(defects[0].family.as_deref(), Some("alpha"));
+        assert_eq!(defects[1].family.as_deref(), Some("beta"));
     }
 }

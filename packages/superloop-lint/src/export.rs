@@ -78,7 +78,10 @@ impl UnpublishedLabels {
                 || !superloop_publication_profile::safe_path(row.path_class.trim_end_matches('/'))
                 || !seen.insert((&row.owner, &row.label))
             {
-                return Err("invalid or duplicate unpublished-label entry".to_owned());
+                return Err(format!(
+                    "invalid or duplicate unpublished-label entry for owner {:?}, label {:?}",
+                    row.owner, row.label
+                ));
             }
         }
         Ok(document)

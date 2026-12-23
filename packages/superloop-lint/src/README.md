@@ -700,6 +700,7 @@
 |(`test:unit:retired-and-malformed-allowances-report-together`)||—|
 |(`test:unit:typed-allowance-requires-exact-subject-fields`)||—|
 |(`test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes`)||—|
+|(`test:unit:broken-families-keep-separate-defects`)|surface|Two independent family defects survive decoding as two results.|
 |(`test:unit:classifies-the-two-areas`)|todo|A notice's area is decided by where it stands: sources under a package's test trees are test notices and the rest of its sources are code notices, while a file belonging to neither — a build script beside the manifest — carries no notice area at all.|
 |(`test:unit:reads-a-marker-only-as-a-whole-word`)|todo|The marker heads a notice only as a whole word: a longer word that merely contains the spelling heads nothing, while the marker itself opens a notice and the words after it are its summary.|
 |(`test:unit:reads-a-marker-only-at-the-start-of-a-comment-line`)|todo|A notice is headed only where the marker opens its comment line, so prose that mentions notices in passing is prose rather than a backlog item — including the prose that documents this very rule.|

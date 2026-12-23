@@ -59,7 +59,7 @@ use crate::declaration::{
 use crate::finding::Location;
 use crate::interchange::{
     Parameters as InterchangeParameters, Section as InterchangeSection,
-    SectionRow as InterchangeRow, declared_refusal_from_parsed,
+    SectionRow as InterchangeRow, declared_defects_from_parsed,
 };
 use crate::label::Prefix;
 use crate::names::{Encoding, NamesParameters};
@@ -476,9 +476,23 @@ impl SnapshotMode {
 /// Every variant is a defect of the snapshot as a snapshot, which is the class
 /// that exits with the shared failure code and an empty stdout. A defect in how
 /// the snapshot describes the repository is not here — that is a finding.
+/// File fields hold member names relative to `.linter`; `file()` adds that
+/// directory for the printed address. `Unreadable` may name `.linter` itself.
+/// Command-line inputs retain their spelling.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "refusal", rename_all = "snake_case")]
 pub enum Refusal {
+    /// A nested corpus keeps its own defects and its root relative to its parent.
+    Nested {
+        /// The one-based nested row.
+        row: usize,
+        /// The owner named by that row.
+        owner: String,
+        /// The child root relative to its parent.
+        root: String,
+        /// Defects reported by the child.
+        refusals: Vec<Self>,
+    },
     /// One required declaration file does not stand.
     MissingFile {
         /// The file that is not there.
@@ -492,9 +506,16 @@ pub enum Refusal {
     /// A declared file could not be read.
     Unreadable {
         /// The file that could not be read.
-        file: &'static str,
+        file: String,
         /// What the filesystem said.
         error: String,
+    },
+    /// The authored unpublished-label register, or its path declaration, is defective.
+    Register {
+        /// Full root-relative address of the authored file to edit.
+        address: String,
+        /// The register or path defect.
+        message: String,
     },
     /// A declared file is not well-formed, which includes carrying a key the schema does not have.
     Malformed {
@@ -512,10 +533,16 @@ pub enum Refusal {
     Retired {
         /// The file the retired key stands in.
         file: &'static str,
+        /// The row relation, if the retired spelling belongs to rows.
+        relation: Option<&'static str>,
+        /// The table containing the rows, if any.
+        pair: Option<Pair>,
+        /// One-based row ordinals sharing one repair.
+        rows: Vec<usize>,
         /// The key as a retiring document spells it.
         key: &'static str,
         /// What carries the declaration under the ruling.
-        replacement: &'static str,
+        replacement: String,
     },
     /// A declared file's envelope is absent or defective, so the file has made no claim to read.
     ///
@@ -524,14 +551,15 @@ pub enum Refusal {
     /// envelope is malformed has not made a claim the loader can misread; it has
     /// made no claim, and there is nothing for satisfaction to hold of.
     Envelope {
-        /// The refusal text, which the envelope machinery owns because the
-        /// requirement is the record's rather than this module's.
-        text: String,
+        /// The declared member whose envelope failed.
+        file: String,
+        /// The precise envelope defect.
+        message: String,
     },
     /// A row names an owner the owner list does not register.
     UnknownOwner {
         /// The file the row stands in.
-        file: &'static str,
+        file: String,
         /// The owner the row named.
         owner: String,
     },
@@ -599,6 +627,8 @@ pub enum Refusal {
     },
     /// A set entry's text is outside the grammar its half holds a text to.
     MalformedText {
+        /// The policy document containing this set.
+        file: String,
         /// The half the set belongs to.
         half: &'static str,
         /// The name the entry stands under.
@@ -606,60 +636,17 @@ pub enum Refusal {
         /// The text as it stood.
         text: String,
     },
-    /// An owner holds the SPDX pair and no section, or a section and no pair.
-    ///
-    /// Pair-to-section equality is exact in both directions, exactly as
-    /// pair-to-table equality already is. A section for an owner holding no pair
-    /// declares a requirement nothing will ever read; a pair whose owner has no
-    /// section activates a verdict with no parameters to form it from.
-    UnpairedSection {
-        /// The owner the mismatch stands at.
+    /// An activation and the corresponding document section must stand together.
+    Unpaired {
+        /// The policy document, or policies.toml when no document declares the namespace.
+        file: String,
+        /// Owner of the activation or section.
         owner: String,
-        /// What stands, of the two.
-        found: &'static str,
-    },
-    /// An owner holds the envelope pair and no section, or a section and no pair.
-    ///
-    /// The fifth data-shape relation, and exact in both directions like the
-    /// fourth. A section for an owner holding no pair declares a governed set
-    /// nothing will ever read; a pair whose owner has no section activates a
-    /// verdict with no share to form it over.
-    UnpairedEnvelopeSection {
-        /// The owner the mismatch stands at.
-        owner: String,
-        /// What stands, of the two.
-        found: &'static str,
-    },
-    /// A path-name section and its owner's activation must stand together.
-    ///
-    /// Where the optional document stands, its sections and activations are
-    /// exactly equal: a section without a pair declares an encoding nobody
-    /// reads, and a pair without a section leaves the document silent where it
-    /// promised to answer. An absent document supplies UTF-8 to every pair.
-    UnpairedNamesSection {
-        /// The owner the mismatch stands at.
-        owner: String,
-        /// What stands, of the two.
-        found: &'static str,
-    },
-    /// An owner holds the file-path pair and no section, or a section and no pair.
-    ///
-    /// The seventh file's sections stand under the same exact relation the
-    /// interchange file's do, and the owner's shape ruling is what puts them
-    /// there: a policy document carries a per-owner section, so a section for an
-    /// owner holding no pair declares exceptions nothing reads, and a pair whose
-    /// owner has no section activates a verdict with no section to form it over.
-    UnpairedReferenceSection {
-        /// The owner the mismatch stands at.
-        owner: String,
-        /// What stands, of the two.
-        found: &'static str,
-    },
-    /// An owner holds the external-value burn pair and no section, or a section and no pair.
-    UnpairedBurnSection {
-        /// The owner the mismatch stands at.
-        owner: String,
-        /// What stands, of the two.
+        /// Activated policy.
+        policy: &'static str,
+        /// Namespace expected of the policy document.
+        namespace: &'static str,
+        /// Which side exists.
         found: &'static str,
     },
     /// The burn-value document selected by the snapshot does not stand.
@@ -740,11 +727,15 @@ pub enum Refusal {
     DuplicateNamespace {
         /// The namespace both claimed.
         namespace: String,
+        /// The first file claiming it.
+        first: String,
+        /// The second file claiming it.
+        second: String,
     },
     /// An owner answered a selection question with the other selection shape.
     MalformedSelection {
         /// The document the section stands in.
-        file: &'static str,
+        file: String,
         /// The owner whose section it is.
         owner: String,
         /// The set type the section stands over.
@@ -752,6 +743,8 @@ pub enum Refusal {
     },
     /// A declared path display does not decode canonically.
     MalformedPath {
+        /// The table containing the path.
+        pair: Pair,
         /// The display as it stood.
         path: String,
         /// Why it does not decode.
@@ -807,7 +800,112 @@ pub enum Refusal {
     },
 }
 
-impl fmt::Display for Refusal {
+impl Refusal {
+    /// Each independent defect with the root containing it.
+    #[must_use]
+    pub fn leaves(&self) -> Vec<(String, &Self)> {
+        fn collect<'a>(refusal: &'a Refusal, root: &str, leaves: &mut Vec<(String, &'a Refusal)>) {
+            match refusal {
+                Refusal::Nested {
+                    root: child,
+                    refusals,
+                    ..
+                } => {
+                    let next = if root.is_empty() {
+                        child.clone()
+                    } else {
+                        format!("{root}/{child}")
+                    };
+                    for refusal in refusals {
+                        collect(refusal, &next, leaves);
+                    }
+                }
+                _ => leaves.push((root.to_owned(), refusal)),
+            }
+        }
+        let mut leaves = Vec::new();
+        collect(self, "", &mut leaves);
+        leaves
+    }
+
+    /// The full address of this defect under the selected root.
+    #[must_use]
+    pub fn address(&self, root: &str) -> Option<String> {
+        self.file().map(|file| {
+            if root.is_empty() {
+                file
+            } else {
+                format!("{root}/{file}")
+            }
+        })
+    }
+
+    /// Render this defect at its nested root.
+    #[must_use]
+    pub fn render_at(&self, root: &str) -> String {
+        self.address(root).map_or_else(
+            || {
+                let corpus = if root.is_empty() { "CORPUS" } else { root };
+                format!(
+                    "{corpus}: no single file is at fault: {}",
+                    RefusalBody(self)
+                )
+            },
+            |file| format!("{file}: {}", RefusalBody(self)),
+        )
+    }
+
+    /// The declaration member to edit, relative to the selected root.
+    #[must_use]
+    pub fn file(&self) -> Option<String> {
+        let member = match self {
+            Self::Nested { .. }
+            | Self::MalformedOwner { .. }
+            | Self::ImportedPartition { .. }
+            | Self::ImportedPackage { .. }
+            | Self::ImportedRegistry { .. }
+            | Self::SelfReach { .. }
+            | Self::StructuralRootReach { .. } => Some(OWNERS_FILE.to_owned()),
+            Self::MissingFile { file }
+            | Self::Malformed { file, .. }
+            | Self::Retired { file, .. }
+            | Self::NamelessRow { file, .. }
+            | Self::MalformedRowName { file, .. }
+            | Self::UnknownPolicy { file, .. }
+            | Self::MalformedPolicy { file, .. }
+            | Self::MalformedPattern { file, .. }
+            | Self::DuplicateRow { file, .. } => Some((*file).to_owned()),
+            Self::Register { address, .. } => return Some(address.clone()),
+            Self::Unreadable { file, .. } if file == DIRECTORY => return Some(file.clone()),
+            Self::UnknownMember { name } => Some(name.clone()),
+            Self::Unreadable { file, .. }
+            | Self::Envelope { file, .. }
+            | Self::UnknownOwner { file, .. }
+            | Self::MalformedSelection { file, .. }
+            | Self::MalformedText { file, .. }
+            | Self::Unpaired { file, .. } => Some(file.clone()),
+            Self::DuplicateNamespace { .. } | Self::BurnInputInsideTree { .. } => None,
+            Self::MissingBurnDocument { path }
+            | Self::UnreadableBurnDocument { path, .. }
+            | Self::MalformedBurnDocument { path, .. }
+            | Self::EmptyBurnDocument { path } => return Some(path.clone()),
+            Self::MissingPolicyDependency { .. } => Some(POLICIES_FILE.to_owned()),
+            Self::Declaration { document, .. } => Some(document.clone()),
+            Self::MalformedPath { .. }
+            | Self::NonPositiveMaximum { .. }
+            | Self::UnpairedPolicy { .. }
+            | Self::OrphanList { .. }
+            | Self::WrongCodec { .. }
+            | Self::OwnerPathMismatch { .. } => Some(LISTS_FILE.to_owned()),
+            Self::MalformedEnvironment { .. } | Self::MalformedKind { .. } => {
+                Some(ENVIRONMENTS_FILE.to_owned())
+            }
+        }?;
+        Some(format!("{DIRECTORY}/{member}"))
+    }
+}
+
+impl Refusal {
     // One exhaustive arm per variant of the refusal taxonomy, each a single
     // write. Splitting the match would scatter the renderings across several
     // functions and make an unrendered variant easy to miss.
@@ -815,56 +913,74 @@ impl fmt::Display for Refusal {
         clippy::too_many_lines,
         reason = "one arm per variant of an exhaustive refusal taxonomy"
     )]
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt_body(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingFile { file } => write!(
+            Self::Nested {
+                row, owner, root, ..
+            } => write!(
                 formatter,
-                "{DIRECTORY}/{file}: the snapshot requires this file"
+                "nested row {row} (owner {owner}, root {root}) contains refused declarations"
             ),
-            Self::UnknownMember { name } => {
+            Self::MissingFile { .. } => write!(formatter, "the snapshot requires this file"),
+            Self::UnknownMember { .. } => {
                 write!(
                     formatter,
-                    "{DIRECTORY}/{name}: the declared surface is the required core, the shape document and enveloped policy documents, and this is none of them"
+                    "the declared surface is the required core, the shape document and enveloped policy documents, and this is none of them"
                 )
             }
-            Self::Unreadable { file, error } => write!(formatter, "{DIRECTORY}/{file}: {error}"),
-            Self::Malformed { file, message } => write!(formatter, "{DIRECTORY}/{file}: {message}"),
+            Self::Unreadable { error, .. } => write!(formatter, "{error}"),
+            Self::Register { message, .. }
+            | Self::Malformed { message, .. }
+            | Self::Envelope { message, .. }
+            | Self::Declaration { message, .. } => {
+                write!(formatter, "{message}")
+            }
             Self::Retired {
-                file,
                 key,
                 replacement,
+                relation,
+                pair,
+                rows,
+                ..
             } => {
-                write!(formatter, "{DIRECTORY}/{file}: {key}: {replacement}")
+                if let Some(relation) = relation {
+                    if let Some(pair) = pair {
+                        write!(formatter, "{pair}: ")?;
+                    }
+                    let ordinals = rows
+                        .iter()
+                        .map(usize::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let noun = if rows.len() == 1 { "row" } else { "rows" };
+                    if *relation == "imports" {
+                        write!(
+                            formatter,
+                            "imports {noun} {ordinals}: the `{key}` key is retired; {replacement}"
+                        )
+                    } else {
+                        write!(formatter, "{relation} {noun} {ordinals}: {replacement}")
+                    }
+                } else {
+                    write!(formatter, "{key}: {replacement}")
+                }
             }
-            Self::Envelope { text } => write!(formatter, "{text}"),
-            Self::UnknownOwner { file, owner } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{file}: {owner}: no such registered owner"
-                )
+            Self::UnknownOwner { owner, .. } => {
+                write!(formatter, "{owner}: no such registered owner")
             }
             Self::MalformedOwner { owner } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{OWNERS_FILE}: {owner}: not a well-formed owner prefix"
-                )
+                write!(formatter, "{owner}: not a well-formed owner prefix")
             }
             Self::ImportedPartition { owner } => {
                 if owner.contains(", ") {
-                    write!(
-                        formatter,
-                        "{DIRECTORY}/{OWNERS_FILE}: imported owners {owner} cannot take a partition"
-                    )
+                    write!(formatter, "imported owners {owner} cannot take a partition")
                 } else {
-                    write!(
-                        formatter,
-                        "{DIRECTORY}/{OWNERS_FILE}: imported owner {owner} cannot take a partition"
-                    )
+                    write!(formatter, "imported owner {owner} cannot take a partition")
                 }
             }
             Self::ImportedPackage { owner } => write!(
                 formatter,
-                "{DIRECTORY}/{OWNERS_FILE}: imported owner {owner} cannot name a package in this workspace"
+                "imported owner {owner} cannot name a package in this workspace"
             ),
             Self::ImportedRegistry {
                 owner,
@@ -872,133 +988,101 @@ impl fmt::Display for Refusal {
                 problem,
             } => {
                 if owner.is_empty() && registry.is_empty() {
-                    write!(formatter, "{DIRECTORY}/{OWNERS_FILE}: import: {problem}")
+                    write!(formatter, "import: {problem}")
                 } else if owner.is_empty() {
-                    write!(
-                        formatter,
-                        "{DIRECTORY}/{OWNERS_FILE}: import at {registry}: {problem}"
-                    )
+                    write!(formatter, "import at {registry}: {problem}")
                 } else if registry.is_empty() {
-                    write!(
-                        formatter,
-                        "{DIRECTORY}/{OWNERS_FILE}: import {owner}: {problem}"
-                    )
+                    write!(formatter, "import {owner}: {problem}")
                 } else {
-                    write!(
-                        formatter,
-                        "{DIRECTORY}/{OWNERS_FILE}: import {owner} at {registry}: {problem}"
-                    )
+                    write!(formatter, "import {owner} at {registry}: {problem}")
                 }
             }
             Self::SelfReach { owner } => {
                 write!(
                     formatter,
-                    "{DIRECTORY}/{OWNERS_FILE}: may_cite: {owner} : {owner}: an owner reaches itself by being itself, and the row is not written"
+                    "may_cite: {owner} : {owner}: an owner reaches itself by being itself, and the row is not written"
                 )
             }
             Self::StructuralRootReach { owner, root } => write!(
                 formatter,
-                "{DIRECTORY}/{OWNERS_FILE}: may_cite: {owner} : {root}: every owner reaches the crate-bearing root structurally, and the row is not written"
+                "may_cite: {owner} : {root}: every owner reaches the crate-bearing root structurally, and the row is not written"
             ),
-            Self::NamelessRow {
-                file,
-                relation,
-                row,
-            } => write!(
+            Self::NamelessRow { relation, row, .. } => write!(
                 formatter,
-                "{DIRECTORY}/{file}: {relation}: {row}: a row names the region it claims, and name is the word for it"
+                "{relation}: {row}: a row names the region it claims, and name is the word for it"
             ),
-            Self::MalformedRowName {
-                file,
-                relation,
-                name,
-            } => write!(
+            Self::MalformedRowName { relation, name, .. } => write!(
                 formatter,
-                "{DIRECTORY}/{file}: {relation}: {name}: not a well-formed declared name"
+                "{relation}: {name}: not a well-formed declared name"
             ),
-            Self::MalformedText { half, name, text } => {
+            Self::MalformedText {
+                half, name, text, ..
+            } => {
                 write!(
                     formatter,
-                    "{SPDX_NAMESPACE}: set.{half}: {name}: {text}: not a well-formed {half} text"
+                    "set.{half}: {name}: {text}: not a well-formed {half} text"
                 )
             }
-            Self::UnpairedSection { owner, found } => {
-                write!(
-                    formatter,
-                    "{SPDX_NAMESPACE}: {owner}: {found} stands without the other"
-                )
+            Self::Unpaired {
+                file,
+                owner,
+                policy,
+                namespace,
+                found,
+            } => {
+                if *found == "the section" {
+                    write!(
+                        formatter,
+                        "{owner} : {policy}: section in {namespace} has no activation; activate this policy or remove the section"
+                    )
+                } else if file == POLICIES_FILE {
+                    write!(
+                        formatter,
+                        "{owner} : {policy}: no document declares {namespace}; add it or remove this activation"
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "{owner} : {policy}: document {namespace} has no section for this owner; add the section or remove this activation"
+                    )
+                }
             }
-            Self::UnpairedEnvelopeSection { owner, found } => {
-                write!(
-                    formatter,
-                    "{INTERCHANGE_NAMESPACE}: {owner}: {found} stands without the other"
-                )
+            Self::MissingBurnDocument { .. } => {
+                write!(formatter, "the burn-value document is absent")
             }
-            Self::UnpairedNamesSection { owner, found } => {
-                write!(
-                    formatter,
-                    "{PATHS_NAMESPACE}: {owner}: {found} stands without the other"
-                )
+            Self::UnreadableBurnDocument { error, .. } => {
+                write!(formatter, "the burn-value document is unreadable: {error}")
             }
-            Self::UnpairedReferenceSection { owner, found } => {
-                write!(
-                    formatter,
-                    "{PATH_LINKING_NAMESPACE}: {owner}: {found} stands without the other"
-                )
+            Self::MalformedBurnDocument { message, .. } => {
+                write!(formatter, "the burn-value document is malformed: {message}")
             }
-            Self::UnpairedBurnSection { owner, found } => {
-                write!(
-                    formatter,
-                    "{PUBLIC_PACK_BURN_NAMESPACE}: {owner}: {found} stands without the other"
-                )
-            }
-            Self::MissingBurnDocument { path } => {
-                write!(formatter, "{path}: the burn-value document is absent")
-            }
-            Self::UnreadableBurnDocument { path, error } => {
-                write!(
-                    formatter,
-                    "{path}: the burn-value document is unreadable: {error}"
-                )
-            }
-            Self::MalformedBurnDocument { path, message } => {
-                write!(
-                    formatter,
-                    "{path}: the burn-value document is malformed: {message}"
-                )
-            }
-            Self::EmptyBurnDocument { path } => {
-                write!(
-                    formatter,
-                    "{path}: the burn-value document declares zero entries"
-                )
+            Self::EmptyBurnDocument { .. } => {
+                write!(formatter, "the burn-value document declares zero entries")
             }
             Self::BurnInputInsideTree { path } => {
                 write!(
                     formatter,
-                    "{path}: public-pack burn input must resolve outside the repository tree"
+                    "public-pack --burn-input {path:?} must resolve outside the repository tree"
                 )
             }
-            Self::Declaration { document, message } => {
-                write!(formatter, "{DIRECTORY}/{document}: {message}")
-            }
-            Self::DuplicateNamespace { namespace } => {
+            Self::DuplicateNamespace {
+                namespace,
+                first,
+                second,
+            } => {
                 write!(
                     formatter,
-                    "{DIRECTORY}: {namespace}: two documents stamp this namespace"
+                    "{namespace}: {first} and {second} both stamp this namespace"
                 )
             }
-            Self::MalformedSelection { file, owner, set } => {
+            Self::MalformedSelection { owner, set, .. } => {
                 write!(
                     formatter,
-                    "{file}: {owner}: {set}: a section of rows is wanted here and a singular reference stands"
+                    "{owner}: {set}: a section of rows is wanted here and a singular reference stands"
                 )
             }
-            Self::UnknownPolicy { file, policy } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{file}: {policy}: this binary catalogues no such policy"
-                )?;
+            Self::UnknownPolicy { policy, .. } => {
+                write!(formatter, "{policy}: this binary catalogues no such policy")?;
                 if policy
                     .split_ascii_whitespace()
                     .any(|word| word.starts_with("assembly."))
@@ -1016,53 +1100,39 @@ impl fmt::Display for Refusal {
                 "policy dependency: {requiring}: missing {} pair {required}",
                 scope.as_str()
             ),
-            Self::MalformedPolicy { file, policy } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{file}: {policy}: not a well-formed policy identifier"
-                )
+            Self::MalformedPolicy { policy, .. } => {
+                write!(formatter, "{policy}: not a well-formed policy identifier")
             }
             Self::MalformedPattern {
-                file,
-                pattern,
-                message,
+                pattern, message, ..
             } => {
-                write!(formatter, "{DIRECTORY}/{file}: {pattern}: {message}")
+                write!(formatter, "{pattern}: {message}")
             }
-            Self::MalformedPath { path, defect } => {
-                write!(formatter, "{DIRECTORY}/{LISTS_FILE}: {path}: {defect}")
+            Self::MalformedPath { pair, path, defect } => {
+                write!(formatter, "{pair}: {path}: {defect}")
             }
             Self::MalformedEnvironment { environment } => {
                 write!(
                     formatter,
-                    "{DIRECTORY}/{ENVIRONMENTS_FILE}: {environment}: not a well-formed environment name"
+                    "{environment}: not a well-formed environment name"
                 )
             }
             Self::MalformedKind { kind } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{ENVIRONMENTS_FILE}: {kind}: not a well-formed kind token"
-                )
+                write!(formatter, "{kind}: not a well-formed kind token")
             }
             Self::NonPositiveMaximum { row } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{LISTS_FILE}: {row}: a ceiling is a positive integer"
-                )
+                write!(formatter, "{row}: a ceiling is a positive integer")
             }
-            Self::DuplicateRow { file, row } => {
-                write!(formatter, "{DIRECTORY}/{file}: {row}: the row stands twice")
+            Self::DuplicateRow { row, .. } => {
+                write!(formatter, "{row}: the row stands twice")
             }
             Self::UnpairedPolicy { pair } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{LISTS_FILE}: {pair}: the activated pair carries no list"
-                )
+                write!(formatter, "{pair}: the activated pair carries no list")
             }
             Self::OrphanList { pair } => {
                 write!(
                     formatter,
-                    "{DIRECTORY}/{LISTS_FILE}: {pair}: a list stands at a pair nothing activates"
+                    "{pair}: a list stands at a pair nothing activates"
                 )
             }
             Self::WrongCodec {
@@ -1071,14 +1141,28 @@ impl fmt::Display for Refusal {
                 found,
             } => write!(
                 formatter,
-                "{DIRECTORY}/{LISTS_FILE}: {pair}: the policy selects `{}` and the table carries `{found}`",
+                "{pair}: the policy selects `{}` and the table carries `{found}`",
                 expected.field()
             ),
             Self::OwnerPathMismatch { pair, path } => write!(
                 formatter,
-                "{DIRECTORY}/{LISTS_FILE}: {pair}: {path}: the inclusion relation attributes this path elsewhere"
+                "{pair}: {path}: the inclusion relation attributes this path elsewhere"
             ),
         }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.render_at(""))
+    }
+}
+
+struct RefusalBody<'a>(&'a Refusal);
+
+impl fmt::Display for RefusalBody<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt_body(formatter)
     }
 }
 
@@ -1594,6 +1678,10 @@ impl Snapshot {
     }
 }
 
+fn source_document(document: &Declaration) -> String {
+    document.source_file().unwrap_or(POLICIES_FILE).to_owned()
+}
+
 fn refused_parameters(
     documents: &BTreeMap<String, Declaration>,
     registered: &BTreeSet<String>,
@@ -1613,7 +1701,7 @@ fn refused_parameters(
     for owner in &activated {
         if imports.contains_key(owner) {
             refusals.push(Refusal::Declaration {
-                document: NAMESPACE.to_owned(),
+                document: POLICIES_FILE.to_owned(),
                 message: format!("{owner}: imported owners cannot activate {POLICY}"),
             });
         }
@@ -1623,9 +1711,12 @@ fn refused_parameters(
             &BTreeSet::new(),
             &local_activated,
             refusals,
-            |owner, found| Refusal::Declaration {
-                document: NAMESPACE.to_owned(),
-                message: format!("{owner}: {found} stands without the other"),
+            |owner, found| Refusal::Unpaired {
+                file: POLICIES_FILE.to_owned(),
+                owner,
+                policy: POLICY,
+                namespace: NAMESPACE,
+                found,
             },
         );
         return selected;
@@ -1633,14 +1724,14 @@ fn refused_parameters(
     for (owner, section) in document.owners() {
         if !registered.contains(owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: "policy-refused.toml",
+                file: source_document(document),
                 owner: owner.clone(),
             });
             continue;
         }
         if imports.contains_key(owner) {
             refusals.push(Refusal::Declaration {
-                document: NAMESPACE.to_owned(),
+                document: source_document(document),
                 message: format!("{owner}: imported owners cannot declare {POLICY} selections"),
             });
             continue;
@@ -1654,7 +1745,7 @@ fn refused_parameters(
                 }
             }
             Some(Selection::Rows { .. }) | None => refusals.push(Refusal::Declaration {
-                document: NAMESPACE.to_owned(),
+                document: source_document(document),
                 message: format!("{owner}: refused: a singular use selection is required"),
             }),
         }
@@ -1666,9 +1757,12 @@ fn refused_parameters(
         .cloned()
         .collect();
     paired_sections(&declared, &local_activated, refusals, |owner, found| {
-        Refusal::Declaration {
-            document: NAMESPACE.to_owned(),
-            message: format!("{owner}: {found} stands without the other"),
+        Refusal::Unpaired {
+            file: source_document(document),
+            owner,
+            policy: POLICY,
+            namespace: NAMESPACE,
+            found,
         }
     });
     selected
@@ -1756,7 +1850,7 @@ fn configuration_with_mode_unobserved(root: &Path, mode: SnapshotMode) -> Config
         }
         Err(error) => {
             return Configuration::Refused(vec![Refusal::Unreadable {
-                file: "",
+                file: DIRECTORY.to_owned(),
                 error: error.to_string(),
             }]);
         }
@@ -1956,8 +2050,11 @@ fn declared_partition<'a>(raw: &'a RawOwners, refusals: &mut Vec<Refusal>) -> &'
     match (&raw.partitions, &raw.inclusions) {
         (_, Some(_)) => refusals.push(Refusal::Retired {
             file: OWNERS_FILE,
+            relation: None,
+            pair: None,
+            rows: Vec::new(),
             key: "inclusions",
-            replacement: "the relation divides the universe among owners exactly once, and partitions is the word for it",
+            replacement: "the relation divides the universe among owners exactly once, and partitions is the word for it".to_owned(),
         }),
         (Some(rows), None) => return rows,
         (None, None) => refusals.push(Refusal::Malformed {
@@ -2071,7 +2168,7 @@ fn read_ast_file<T: serde::de::DeserializeOwned>(
 ) -> Option<T> {
     let Some(document) = surface.document(file) else {
         refusals.push(Refusal::Unreadable {
-            file,
+            file: file.to_owned(),
             error: String::from("No such file or directory"),
         });
 
@@ -2081,7 +2178,10 @@ fn read_ast_file<T: serde::de::DeserializeOwned>(
     match document.deserialize() {
         Ok(value) => Some(value),
         Err(DocumentDefect::Unreadable(error)) => {
-            refusals.push(Refusal::Unreadable { file, error });
+            refusals.push(Refusal::Unreadable {
+                file: file.to_owned(),
+                error,
+            });
 
             None
         }
@@ -2100,7 +2200,7 @@ fn read_shape(surface: &SurfaceAst, refusals: &mut Vec<Refusal>) -> Option<Corpu
         Ok(text) => text,
         Err(DocumentDefect::Unreadable(error)) => {
             refusals.push(Refusal::Unreadable {
-                file: SHAPE_FILE,
+                file: SHAPE_FILE.to_owned(),
                 error,
             });
 
@@ -2165,20 +2265,29 @@ fn load(
     // does not identify it has made no claim any reader could check.
     let members = declared_members(directory);
     let surface = Arc::new(SurfaceAst::read(directory, members.iter().cloned()));
-    let envelopes: Vec<String> = surface
+    let envelopes: Vec<Refusal> = surface
         .documents()
-        .filter_map(|(file, document)| {
-            document.table().ok()?;
-
-            declared_refusal_from_parsed(file, document.text().ok()?)
+        .flat_map(|(file, document)| {
+            if document.table().is_err() {
+                return Vec::new();
+            }
+            document.text().map_or_else(
+                |_| Vec::new(),
+                |text| {
+                    declared_defects_from_parsed(text)
+                        .into_iter()
+                        .map(|message| Refusal::Envelope {
+                            file: file.to_owned(),
+                            message,
+                        })
+                        .collect()
+                },
+            )
         })
         .collect();
 
     if !envelopes.is_empty() {
-        return Err(envelopes
-            .into_iter()
-            .map(|text| Refusal::Envelope { text })
-            .collect());
+        return Err(envelopes);
     }
 
     let mut refusals = Vec::new();
@@ -2205,7 +2314,7 @@ fn load(
         Some(owner) if registered.contains(owner) => owner.clone(),
         Some(owner) => {
             refusals.push(Refusal::UnknownOwner {
-                file: OWNERS_FILE,
+                file: OWNERS_FILE.to_owned(),
                 owner: owner.clone(),
             });
             String::new()
@@ -2214,7 +2323,7 @@ fn load(
             refusals.push(Refusal::Malformed {
                 file: OWNERS_FILE,
                 message: String::from(
-                    "missing root owner declaration; add root_owner = \"OWNER\" at top level in .linter/owners.toml, replacing OWNER with a name in owners",
+                    "missing root owner declaration; add root_owner = \"OWNER\" at top level in this file, replacing OWNER with a name in owners",
                 ),
             });
             String::new()
@@ -2277,11 +2386,15 @@ fn load(
     let unpublished = raw_owners.unpublished.as_deref().and_then(|path| {
         match unpublished_rows(root, path, &registered) {
             Ok(document) => Some((PathBuf::from(path), document)),
-            Err(message) => {
-                refusals.push(Refusal::Malformed {
-                    file: OWNERS_FILE,
-                    message,
-                });
+            Err(defect) => {
+                let (address, message) = match defect {
+                    RegisterDefect::Path(message) => (
+                        format!("{DIRECTORY}/{OWNERS_FILE}"),
+                        format!("unpublished register {path:?}: {message}"),
+                    ),
+                    RegisterDefect::Content(message) => (path.to_owned(), message),
+                };
+                refusals.push(Refusal::Register { address, message });
                 None
             }
         }
@@ -2295,31 +2408,17 @@ fn load(
         &deferred,
         &mut refusals,
     );
-    let raw_lists: Option<crate::surface::ListDocument> = if deferred.is_empty() {
-        read_ast_file(&surface, LISTS_FILE, &mut refusals)
-    } else {
-        match catalogued_list_table(&surface, &deferred).and_then(|table| {
-            table
-                .try_into()
-                .map(Some)
-                .map_err(|error: toml::de::Error| error.to_string())
-        }) {
-            Ok(lists) => lists,
-            Err(message) => {
-                refusals.push(Refusal::Malformed {
-                    file: LISTS_FILE,
-                    message,
-                });
-                None
-            }
-        }
-    };
+    let raw_lists = read_list_document(&surface, &deferred, &mut refusals);
 
     // Every instance document is decoded before any of them is read, because the
     // relations between them are asked over the union rather than through a
     // privileged file, and a document found by its namespace has to be found
     // before it can be asked for (´rule:lintcontracts:isolation´).
+    let before_documents = refusals.len();
     let documents = declared_documents_from_ast(&surface, &members, &mut refusals);
+    if refusals.len() != before_documents {
+        return Err(refusals);
+    }
     if let Some(document) = documents.get(OWNER_NAMES_NAMESPACE) {
         let valid = document.set(NAME_PREFIX_IGNORE_SET).is_some_and(|set| {
             set.entries().len() == 1
@@ -2330,10 +2429,7 @@ fn load(
         });
         if !valid {
             refusals.push(Refusal::Declaration {
-                document: document
-                    .source_file()
-                    .unwrap_or("policy-owner-names.toml")
-                    .to_owned(),
+                document: source_document(document),
                 message: "name-prefix-ignore must contain exactly one text entry; delete the document or use one empty text entry for no prefix stripping".to_owned(),
             });
         }
@@ -2448,17 +2544,18 @@ fn compile_data_citation_rows(
         return compiled;
     }
     let Some(document) = documents.get("class.linter.policy.labels.data-citations") else {
-        refusals.push(Refusal::Malformed {
-            file: "policy-data-citations.toml",
-            message: "active labels.data-citations policy needs its declaration document"
-                .to_owned(),
-        });
+        for owner in active.iter().map(|pair| &pair.owner) {
+            refusals.push(Refusal::Unpaired {
+                file: POLICIES_FILE.to_owned(),
+                owner: owner.clone(),
+                policy: crate::subscribe::DATA_CITATIONS_POLICY,
+                namespace: "class.linter.policy.labels.data-citations",
+                found: "the activated pair",
+            });
+        }
         return compiled;
     };
-    let declaration_name = document
-        .source_file()
-        .unwrap_or("policy-data-citations.toml")
-        .to_owned();
+    let declaration_name = source_document(document);
     let declaration_path = Path::new(".linter").join(&declaration_name);
     let text = surface
         .document(&declaration_name)
@@ -2621,8 +2718,8 @@ fn declared_documents_from_ast(
             Ok(text) => text,
             Err(DocumentDefect::Unreadable(error)) => {
                 refusals.push(Refusal::Unreadable {
-                    file: "",
-                    error: format!("{name}: {error}"),
+                    file: name.clone(),
+                    error,
                 });
 
                 continue;
@@ -2654,6 +2751,10 @@ fn declared_documents_from_ast(
                 if documents.contains_key(declaration.namespace()) {
                     refusals.push(Refusal::DuplicateNamespace {
                         namespace: declaration.namespace().to_owned(),
+                        first: documents
+                            .get(declaration.namespace())
+                            .map_or_else(|| POLICIES_FILE.to_owned(), source_document),
+                        second: name.clone(),
                     });
 
                     continue;
@@ -2717,7 +2818,7 @@ fn paired_sections(
 /// all, so an owner declaring one where a section is wanted has answered a
 /// different question and refuses rather than being read as an empty list.
 fn selected_rows<'a>(
-    document: &'static str,
+    document: &str,
     owner: &str,
     set: &str,
     declaration: &'a OwnerDeclaration,
@@ -2727,7 +2828,7 @@ fn selected_rows<'a>(
         Some(Selection::Rows { admitted, exclude }) => Some((admitted, exclude)),
         Some(Selection::Entry(_)) => {
             refusals.push(Refusal::MalformedSelection {
-                file: document,
+                file: document.to_owned(),
                 owner: owner.to_owned(),
                 set: set.to_owned(),
             });
@@ -2755,7 +2856,13 @@ fn spdx_parameters(
 
     let Some(document) = documents.get(SPDX_NAMESPACE) else {
         paired_sections(&BTreeSet::new(), &activated, refusals, |owner, found| {
-            Refusal::UnpairedSection { owner, found }
+            Refusal::Unpaired {
+                file: POLICIES_FILE.to_owned(),
+                owner,
+                policy: SPDX_POLICY,
+                namespace: SPDX_NAMESPACE,
+                found,
+            }
         });
 
         return Parameters::new(BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
@@ -2769,7 +2876,7 @@ fn spdx_parameters(
     for (owner, declaration) in document.owners() {
         if !registered.contains(owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: SPDX_NAMESPACE,
+                file: source_document(document),
                 owner: owner.clone(),
             });
 
@@ -2782,9 +2889,13 @@ fn spdx_parameters(
                 Half::Copyright => COPYRIGHT_SET,
             };
 
-            let Some((admitted, exclude)) =
-                selected_rows(SPDX_NAMESPACE, owner, set, declaration, refusals)
-            else {
+            let Some((admitted, exclude)) = selected_rows(
+                &source_document(document),
+                owner,
+                set,
+                declaration,
+                refusals,
+            ) else {
                 return HalfSection::new(Vec::new(), Vec::new());
             };
 
@@ -2804,7 +2915,13 @@ fn spdx_parameters(
         .collect();
 
     paired_sections(&declared, &activated, refusals, |owner, found| {
-        Refusal::UnpairedSection { owner, found }
+        Refusal::Unpaired {
+            file: source_document(document),
+            owner,
+            policy: SPDX_POLICY,
+            namespace: SPDX_NAMESPACE,
+            found,
+        }
     });
 
     Parameters::new(identifiers, copyrights, sections)
@@ -2826,6 +2943,7 @@ fn spdx_set(
     for (name, entry) in declared.entries() {
         let SetEntry::Text(text) = entry else {
             refusals.push(Refusal::MalformedText {
+                file: source_document(document),
                 half: half.as_str(),
                 name: name.clone(),
                 text: String::from("a parameterized entry where this half holds a text"),
@@ -2841,6 +2959,7 @@ fn spdx_set(
 
         if !well_formed {
             refusals.push(Refusal::MalformedText {
+                file: source_document(document),
                 half: half.as_str(),
                 name: name.clone(),
                 text: text.clone(),
@@ -2897,7 +3016,13 @@ fn interchange_parameters(
 
     let Some(document) = documents.get(INTERCHANGE_NAMESPACE) else {
         paired_sections(&BTreeSet::new(), &activated, refusals, |owner, found| {
-            Refusal::UnpairedEnvelopeSection { owner, found }
+            Refusal::Unpaired {
+                file: POLICIES_FILE.to_owned(),
+                owner,
+                policy: INTERCHANGE_POLICY,
+                namespace: INTERCHANGE_NAMESPACE,
+                found,
+            }
         });
 
         return InterchangeParameters::default();
@@ -2908,7 +3033,7 @@ fn interchange_parameters(
     for (owner, declaration) in document.owners() {
         if !registered.contains(owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: INTERCHANGE_NAMESPACE,
+                file: source_document(document),
                 owner: owner.clone(),
             });
 
@@ -2916,7 +3041,7 @@ fn interchange_parameters(
         }
 
         let Some((include, exclude)) = selected_rows(
-            INTERCHANGE_NAMESPACE,
+            &source_document(document),
             owner,
             INTERCHANGE_SET,
             declaration,
@@ -2942,7 +3067,13 @@ fn interchange_parameters(
         .collect();
 
     paired_sections(&declared, &activated, refusals, |owner, found| {
-        Refusal::UnpairedEnvelopeSection { owner, found }
+        Refusal::Unpaired {
+            file: source_document(document),
+            owner,
+            policy: INTERCHANGE_POLICY,
+            namespace: INTERCHANGE_NAMESPACE,
+            found,
+        }
     });
 
     InterchangeParameters { sections }
@@ -2970,7 +3101,7 @@ fn names_parameters(
     for (owner, declaration) in document.owners() {
         if !registered.contains(owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: PATHS_NAMESPACE,
+                file: source_document(document),
                 owner: owner.clone(),
             });
             continue;
@@ -2982,7 +3113,7 @@ fn names_parameters(
                     encoding
                 } else {
                     refusals.push(Refusal::Declaration {
-                        document: PATHS_NAMESPACE.to_owned(),
+                        document: source_document(document),
                         message: format!(
                             "{owner}: encoding: {text}: not an encoding this policy reads"
                         ),
@@ -2993,7 +3124,7 @@ fn names_parameters(
             None => Encoding::default(),
             Some(OwnerDatum::Publication(_) | OwnerDatum::Fields(_)) => {
                 refusals.push(Refusal::Declaration {
-                    document: PATHS_NAMESPACE.to_owned(),
+                    document: source_document(document),
                     message: format!("{owner}: encoding: a text datum is required"),
                 });
                 continue;
@@ -3010,7 +3141,13 @@ fn names_parameters(
         .cloned()
         .collect();
     paired_sections(&declared, &activated, refusals, |owner, found| {
-        Refusal::UnpairedNamesSection { owner, found }
+        Refusal::Unpaired {
+            file: source_document(document),
+            owner,
+            policy: NAMES_POLICY,
+            namespace: PATHS_NAMESPACE,
+            found,
+        }
     });
 
     NamesParameters { encodings }
@@ -3053,7 +3190,13 @@ fn references_parameters(
 
     let Some(document) = documents.get(PATH_LINKING_NAMESPACE) else {
         paired_sections(&BTreeSet::new(), &activated, refusals, |owner, found| {
-            Refusal::UnpairedReferenceSection { owner, found }
+            Refusal::Unpaired {
+                file: POLICIES_FILE.to_owned(),
+                owner,
+                policy: REFERENCES_POLICY,
+                namespace: PATH_LINKING_NAMESPACE,
+                found,
+            }
         });
 
         return ReferenceParameters::default();
@@ -3064,7 +3207,7 @@ fn references_parameters(
     for (owner, declaration) in document.owners() {
         if !registered.contains(owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: PATH_LINKING_NAMESPACE,
+                file: source_document(document),
                 owner: owner.clone(),
             });
 
@@ -3072,7 +3215,7 @@ fn references_parameters(
         }
 
         let Some((include, exclude)) = selected_rows(
-            PATH_LINKING_NAMESPACE,
+            &source_document(document),
             owner,
             PATH_LINKING_SET,
             declaration,
@@ -3098,7 +3241,13 @@ fn references_parameters(
         .collect();
 
     paired_sections(&declared, &activated, refusals, |owner, found| {
-        Refusal::UnpairedReferenceSection { owner, found }
+        Refusal::Unpaired {
+            file: source_document(document),
+            owner,
+            policy: REFERENCES_POLICY,
+            namespace: PATH_LINKING_NAMESPACE,
+            found,
+        }
     });
 
     ReferenceParameters { sections }
@@ -3120,14 +3269,20 @@ fn external_burn_parameters(
     });
 
     paired_sections(&declared, &activated, refusals, |owner, found| {
-        Refusal::UnpairedBurnSection { owner, found }
+        Refusal::Unpaired {
+            file: document.map_or_else(|| POLICIES_FILE.to_owned(), source_document),
+            owner,
+            policy: PUBLIC_PACK_BURN_POLICY,
+            namespace: PUBLIC_PACK_BURN_NAMESPACE,
+            found,
+        }
     });
 
     let document = document?;
 
     if document.owners().len() > 1 {
         refusals.push(Refusal::Declaration {
-            document: PUBLIC_PACK_BURN_NAMESPACE.to_owned(),
+            document: source_document(document),
             message: String::from("two owners declare this burn family"),
         });
         return None;
@@ -3138,42 +3293,53 @@ fn external_burn_parameters(
     for (owner, declaration) in document.owners() {
         if !registered.contains(owner) {
             refusals.push(Refusal::Declaration {
-                document: PUBLIC_PACK_BURN_NAMESPACE.to_owned(),
+                document: source_document(document),
                 message: format!("{owner}: no such registered owner"),
             });
 
             continue;
         }
 
-        let Some(surface_datum) =
-            required_burn_datum(declaration, owner, BURN_SURFACE_DATUM, refusals)
-        else {
+        let Some(surface_datum) = required_burn_datum(
+            declaration,
+            owner,
+            BURN_SURFACE_DATUM,
+            &source_document(document),
+            refusals,
+        ) else {
             continue;
         };
-        let Some(values_path) = required_burn_text(declaration, owner, BURN_VALUES_DATUM, refusals)
-        else {
+        let Some(values_path) = required_burn_text(
+            declaration,
+            owner,
+            BURN_VALUES_DATUM,
+            &source_document(document),
+            refusals,
+        ) else {
             continue;
         };
-        let Some(pack_only) = burn_activation(declaration, owner, refusals) else {
+        let Some(pack_only) =
+            burn_activation(declaration, owner, &source_document(document), refusals)
+        else {
             continue;
         };
         if let Err(defect) = BytePath::decode(values_path) {
-            refusals.push(Refusal::MalformedBurnDocument {
-                path: values_path.to_owned(),
-                message: format!("the repository-relative path is malformed: {defect}"),
+            refusals.push(Refusal::Declaration {
+                document: source_document(document),
+                message: format!("owners.{owner}.values: {values_path:?}: the repository-relative path is malformed: {defect}"),
             });
             continue;
         }
 
         let surface = surface_places(
-            PUBLIC_PACK_BURN_NAMESPACE,
+            &source_document(document),
             owner,
             BURN_SURFACE_DATUM,
             Some(surface_datum),
             refusals,
         );
         let excluded = excluded_patterns(
-            PUBLIC_PACK_BURN_NAMESPACE,
+            &source_document(document),
             owner,
             BURN_EXCLUDE_DATUM,
             declaration.datum(BURN_EXCLUDE_DATUM),
@@ -3185,9 +3351,13 @@ fn external_burn_parameters(
         if pack_only && !mode.is_public_pack() {
             continue;
         }
-        let Some((values, source, source_kind)) =
-            effective_burn_values(root, values_path, mode, refusals)
-        else {
+        let Some((values, source, source_kind)) = effective_burn_values(
+            root,
+            values_path,
+            &source_document(document),
+            mode,
+            refusals,
+        ) else {
             continue;
         };
         let external = ExternalBurn::new(surface, excluded, values, source, source_kind);
@@ -3202,6 +3372,7 @@ fn external_burn_parameters(
 fn burn_activation(
     declaration: &OwnerDeclaration,
     owner: &str,
+    source_file: &str,
     refusals: &mut Vec<Refusal>,
 ) -> Option<bool> {
     let unknown: Vec<_> = declaration
@@ -3217,7 +3388,7 @@ fn burn_activation(
         .collect();
     if !unknown.is_empty() || !declaration.selections().is_empty() {
         refusals.push(Refusal::Declaration {
-            document: PUBLIC_PACK_BURN_NAMESPACE.to_owned(),
+            document: source_file.to_owned(),
             message: format!(
                 "owners.{owner}: unknown fields or selections in burn policy: {unknown:?}"
             ),
@@ -3229,7 +3400,7 @@ fn burn_activation(
         Some(OwnerDatum::Text(value)) if value == "public-pack" => Some(true),
         Some(_) => {
             refusals.push(Refusal::Declaration {
-                document: PUBLIC_PACK_BURN_NAMESPACE.to_owned(),
+                document: source_file.to_owned(),
                 message: format!("owners.{owner}.activation: expected the string public-pack"),
             });
             None
@@ -3242,13 +3413,14 @@ fn required_burn_datum<'a>(
     declaration: &'a OwnerDeclaration,
     owner: &str,
     key: &str,
+    source_file: &str,
     refusals: &mut Vec<Refusal>,
 ) -> Option<&'a OwnerDatum> {
     let datum = declaration.datum(key);
 
     if datum.is_none() {
         refusals.push(Refusal::Declaration {
-            document: PUBLIC_PACK_BURN_NAMESPACE.to_owned(),
+            document: source_file.to_owned(),
             message: format!("owners.{owner}.{key}: this burn policy requires the datum"),
         });
     }
@@ -3261,15 +3433,16 @@ fn required_burn_text<'a>(
     declaration: &'a OwnerDeclaration,
     owner: &str,
     key: &str,
+    source_file: &str,
     refusals: &mut Vec<Refusal>,
 ) -> Option<&'a str> {
-    let datum = required_burn_datum(declaration, owner, key, refusals)?;
+    let datum = required_burn_datum(declaration, owner, key, source_file, refusals)?;
 
     match datum {
         OwnerDatum::Text(text) => Some(text),
         OwnerDatum::Publication(_) | OwnerDatum::Fields(_) => {
             refusals.push(Refusal::Declaration {
-                document: PUBLIC_PACK_BURN_NAMESPACE.to_owned(),
+                document: source_file.to_owned(),
                 message: format!("owners.{owner}.{key}: a document path is a string"),
             });
 
@@ -3282,13 +3455,16 @@ fn required_burn_text<'a>(
 fn effective_burn_values(
     root: &Path,
     declared_path: &str,
+    source_file: &str,
     mode: &SnapshotMode,
     refusals: &mut Vec<Refusal>,
 ) -> Option<(Vec<crate::burn::BurnValue>, String, BurnSourceKind)> {
     if let Err(defect) = BytePath::decode(declared_path) {
-        refusals.push(Refusal::MalformedBurnDocument {
-            path: declared_path.to_owned(),
-            message: format!("the repository-relative path is malformed: {defect}"),
+        refusals.push(Refusal::Declaration {
+            document: source_file.to_owned(),
+            message: format!(
+                "values: {declared_path:?}: the repository-relative path is malformed: {defect}"
+            ),
         });
 
         return None;
@@ -3365,7 +3541,8 @@ fn read_external_burn_values(
 
             None
         }
-        (Ok(_), Ok(_)) => decode_burn_values(&source, display, BurnSourceKind::External, refusals),
+        (Ok(_), Ok(_)) => decode_burn_values(&source, display, BurnSourceKind::External, refusals)
+            .map(|(values, _, kind)| (values, path.to_string_lossy().into_owned(), kind)),
         (_, Err(error)) | (Err(error), _) => {
             refusals.push(Refusal::UnreadableBurnDocument {
                 path: display,
@@ -3429,17 +3606,34 @@ fn surface_parameters(
 
             if !registered.contains(owner) {
                 refusals.push(Refusal::Declaration {
-                    document: namespace.clone(),
+                    document: source_document(declaration),
                     message: format!("{owner}: no such registered owner"),
                 });
 
                 continue;
             }
 
-            let prose = surface_places(namespace, owner, PROSE_DATUM, prose, refusals);
-            let code = surface_places(namespace, owner, CODE_DATUM, code, refusals);
-            let excluded =
-                excluded_patterns(namespace, owner, BURN_EXCLUDE_DATUM, exclude, refusals);
+            let prose = surface_places(
+                &source_document(declaration),
+                owner,
+                PROSE_DATUM,
+                prose,
+                refusals,
+            );
+            let code = surface_places(
+                &source_document(declaration),
+                owner,
+                CODE_DATUM,
+                code,
+                refusals,
+            );
+            let excluded = excluded_patterns(
+                &source_document(declaration),
+                owner,
+                BURN_EXCLUDE_DATUM,
+                exclude,
+                refusals,
+            );
 
             if surfaces
                 .insert(
@@ -3449,7 +3643,7 @@ fn surface_parameters(
                 .is_some()
             {
                 refusals.push(Refusal::Declaration {
-                    document: namespace.clone(),
+                    document: source_document(declaration),
                     message: String::from("two owners declare this policy's surface"),
                 });
             }
@@ -3584,9 +3778,15 @@ fn imported_rows(
     let mut normalized: BTreeMap<String, NormalizedImport> = BTreeMap::new();
     for (index, row) in rows.iter().enumerate() {
         if let Some(owner) = &row.owner {
-            refusals.push(Refusal::Malformed {
+            let registry_literal = toml::Value::String(row.registry.clone()).to_string();
+            let owner_literal = toml::Value::String(owner.clone()).to_string();
+            refusals.push(Refusal::Retired {
                 file: OWNERS_FILE,
-                message: format!("imports row {} asserts owner `{owner}` with retired spelling; replace `{{ owner = \"{owner}\", registry = \"{}\" }}` with `{{ registry = \"{}\", renames = {{ {owner} = \"{owner}\" }} }}`. The identity rename keeps the old assertion that the registry exports {owner}; a bare registry row silently drops it. The new form also accepts version-two registries. Update any template that generates this file, and keep the owner's registration and `may_cite` edges. Before conversion, delete imported-owner policy activations, `non_participating` attachments, and their list tables.", index + 1, row.registry, row.registry),
+                relation: Some("imports"),
+                pair: None,
+                rows: vec![index + 1],
+                key: "owner",
+                replacement: format!("replace the row with {{ registry = {registry_literal}, renames = {{ {owner} = {owner_literal} }} }}. The rename key {owner} asserts that the exporting repository's registry exports {owner}. The new form also accepts version-two registries. Update any template that generates this file, and keep the owner's registration and `may_cite` edges. Before conversion, delete imported-owner policy activations, `non_participating` attachments, and their list tables."),
             });
             continue;
         }
@@ -3833,7 +4033,7 @@ fn owner_rows(
 
         if !registered.contains(&row.owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: OWNERS_FILE,
+                file: OWNERS_FILE.to_owned(),
                 owner: row.owner.clone(),
             });
 
@@ -3892,7 +4092,7 @@ fn reach_rows(
         for owner in [&row.owner, &row.target] {
             if !registered.contains(owner) {
                 refusals.push(Refusal::UnknownOwner {
-                    file: OWNERS_FILE,
+                    file: OWNERS_FILE.to_owned(),
                     owner: owner.clone(),
                 });
             }
@@ -4020,7 +4220,7 @@ fn activation_pairs(
     for row in rows {
         if !registered.contains(&row.owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: POLICIES_FILE,
+                file: POLICIES_FILE.to_owned(),
                 owner: row.owner.clone(),
             });
 
@@ -4123,20 +4323,81 @@ fn repository_programme(
     Ok(programme)
 }
 
-/// Validate only the outer shape of deferred lists, leaving their rows to their checker.
+/// Read lists, validating only the outer shape of deferred rows.
 ///
 /// # Errors
 /// Returns the document or shape refusal without decoding deferred row contents.
+fn read_list_document(
+    surface: &SurfaceAst,
+    deferred: &[DeferredPolicy],
+    refusals: &mut Vec<Refusal>,
+) -> Option<crate::surface::ListDocument> {
+    let table = read_ast_file::<toml::Table>(surface, LISTS_FILE, refusals)?;
+    let table = if deferred.is_empty() {
+        table
+    } else {
+        match catalogued_list_table(surface, deferred) {
+            Ok(table) => table,
+            Err(messages) => {
+                refusals.extend(messages.into_iter().map(|message| Refusal::Declaration {
+                    document: LISTS_FILE.to_owned(),
+                    message,
+                }));
+                return None;
+            }
+        }
+    };
+    match crate::surface::ListDocument::decode(toml::Value::Table(table)) {
+        Ok(lists) => Some(lists),
+        Err(defects) => {
+            for defect in defects {
+                match defect.issue {
+                    crate::surface::ListIssue::RetiredAllowances(rows) => {
+                        refusals.push(Refusal::Retired {
+                            file: LISTS_FILE,
+                            relation: Some("allowances"),
+                            pair: Some(Pair {
+                                owner: defect.owner,
+                                policy: defect.policy,
+                                family: defect.family,
+                            }),
+                            rows,
+                            key: "fingerprint",
+                            replacement: crate::surface::RETIRED_ALLOWANCES_REPAIR.to_owned(),
+                        });
+                    }
+                    crate::surface::ListIssue::Malformed(message) => {
+                        let context = if defect.owner.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{} : {}: ", defect.owner, defect.policy)
+                        };
+                        let family = defect
+                            .family
+                            .map_or_else(String::new, |name| format!("family {name}: "));
+                        refusals.push(Refusal::Declaration {
+                            document: LISTS_FILE.to_owned(),
+                            message: format!("{context}{family}{message}"),
+                        });
+                    }
+                }
+            }
+            None
+        }
+    }
+}
+
 pub fn catalogued_list_table(
     surface: &SurfaceAst,
     deferred: &[DeferredPolicy],
-) -> Result<toml::Table, String> {
+) -> Result<toml::Table, Vec<String>> {
     let mut table = surface
         .document(LISTS_FILE)
-        .ok_or_else(|| String::from("missing lists document"))?
+        .ok_or_else(|| vec![String::from("missing lists document")])?
         .table()
-        .map_err(str::to_owned)?
+        .map_err(|error| vec![error.to_owned()])?
         .clone();
+    let mut errors = Vec::new();
     for row in deferred {
         let owner = table
             .get_mut(&row.owner)
@@ -4154,13 +4415,17 @@ pub fn catalogued_list_table(
                     })
             });
         if !valid {
-            return Err(format!(
+            errors.push(format!(
                 "{} : {}: deferred list must be a table with path_counts or allowances rows",
                 row.owner, row.policy
             ));
         }
     }
-    Ok(table)
+    if errors.is_empty() {
+        Ok(table)
+    } else {
+        Err(errors)
+    }
 }
 
 /// The format prefix a ratchet key's middle component is relative to.
@@ -4269,7 +4534,7 @@ fn list_tables(
     for (owner, per_policy) in raw {
         if !registered.contains(owner) {
             refusals.push(Refusal::UnknownOwner {
-                file: LISTS_FILE,
+                file: LISTS_FILE.to_owned(),
                 owner: owner.clone(),
             });
 
@@ -4293,7 +4558,7 @@ fn list_tables(
             for (family, list) in lists {
                 if policy == "labels.refused-patterns" && family.is_some() {
                     refusals.push(Refusal::Declaration {
-                        document: format!("{DIRECTORY}/{LISTS_FILE}"),
+                        document: LISTS_FILE.to_owned(),
                         message: format!("{owner}.{policy}: family lists are unavailable; use the singleton allowance table"),
                     });
                     continue;
@@ -4467,6 +4732,7 @@ fn path_count_rows(
             Ok(path) => path,
             Err(defect) => {
                 refusals.push(Refusal::MalformedPath {
+                    pair: pair.clone(),
                     path: row.path.clone(),
                     defect,
                 });
@@ -4547,6 +4813,7 @@ fn path_rows(
             Ok(path) => path,
             Err(defect) => {
                 refusals.push(Refusal::MalformedPath {
+                    pair: pair.clone(),
                     path: row.clone(),
                     defect,
                 });
@@ -4659,34 +4926,16 @@ fn nested_corpora(
                 Configuration::Present(_) => {
                     nested.push(row.clone());
                 }
-                Configuration::Refused(child) => refusals.push(Refusal::Malformed {
-                    file: OWNERS_FILE,
-                    message: format!("nested[{}] (owner {}, root {}): root must hold a loadable .linter/ snapshot: {}", index + 1, row.owner, row.root, child.iter().map(ToString::to_string).map(|message| prefix_nested_declarations(&message, &row.root)).collect::<Vec<_>>().join("; ")),
+                Configuration::Refused(child) => refusals.push(Refusal::Nested {
+                    row: index + 1,
+                    owner: row.owner.clone(),
+                    root: row.root.clone(),
+                    refusals: child,
                 }),
             }
         }
     }
     nested
-}
-
-/// Prefix declaration locations, leaving registry values inside guidance untouched.
-fn prefix_nested_declarations(message: &str, root: &str) -> String {
-    message
-        .split(": ")
-        .map(|part| {
-            if part.contains(".linter/")
-                && std::path::Path::new(part)
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
-                && !part.contains(' ')
-            {
-                format!("{root}/{part}")
-            } else {
-                part.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(": ")
 }
 
 fn nested_directory(
@@ -4762,30 +5011,46 @@ const fn positive(maximum: i64) -> Option<u64> {
     }
 }
 
+enum RegisterDefect {
+    Path(String),
+    Content(String),
+}
+
 fn unpublished_rows(
     root: &Path,
     path: &str,
     registered: &BTreeSet<String>,
-) -> Result<crate::export::UnpublishedLabels, String> {
+) -> Result<crate::export::UnpublishedLabels, RegisterDefect> {
     if !superloop_publication_profile::safe_path(path) {
-        return Err("unpublished register path must stay under the repository root".to_owned());
+        return Err(RegisterDefect::Path(
+            "path must stay under the repository root".to_owned(),
+        ));
     }
-    let root = root.canonicalize().map_err(|error| error.to_string())?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| RegisterDefect::Path(error.to_string()))?;
     let resolved = root
         .join(path)
         .canonicalize()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| RegisterDefect::Path(error.to_string()))?;
     if !resolved.starts_with(&root) {
-        return Err("unpublished register leaves the repository root".to_owned());
+        return Err(RegisterDefect::Path(
+            "leaves the repository root".to_owned(),
+        ));
     }
-    let text = std::fs::read_to_string(resolved).map_err(|error| error.to_string())?;
-    let document = crate::export::UnpublishedLabels::parse(&text)?;
-    if document
+    let text = std::fs::read_to_string(resolved)
+        .map_err(|error| RegisterDefect::Content(error.to_string()))?;
+    let document =
+        crate::export::UnpublishedLabels::parse(&text).map_err(RegisterDefect::Content)?;
+    if let Some(row) = document
         .labels
         .iter()
-        .any(|row| !registered.contains(&row.owner))
+        .find(|row| !registered.contains(&row.owner))
     {
-        return Err("unpublished register names an unregistered owner".to_owned());
+        return Err(RegisterDefect::Content(format!(
+            "unpublished register owner {:?} for label {:?} is not registered",
+            row.owner, row.label
+        )));
     }
     Ok(document)
 }

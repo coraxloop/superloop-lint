@@ -130,6 +130,8 @@
 //! | [`nested_root_containment_uses_tracked_paths`] | cli | Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration. |
 //! | [`nested_retired_import_refuses_parent`] |  | — |
 //! | [`two_level_nested_import_rewrite_keeps_registry_path`] |  | — |
+//! | [`two_broken_list_families_have_two_records`] |  | — |
+//! | [`two_broken_deferred_lists_have_two_records`] |  | — |
 //! | [`deferred_list_rewrite_preserves_bytes_and_order`] | cli | Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position. |
 //! | [`deferred_family_replacements_are_disjoint`] | control | Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement. |
 //! | [`invalid_rendered_lists_are_refused_unchanged`] | control | An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables. |
@@ -1708,7 +1710,7 @@ fn retired_import_row_refuses_and_converted_tree_checks() {
         "imports row 1",
         "renames",
         "registry exports",
-        "silently drops",
+        "exporting repository's registry exports PROJECTA",
         "version-two registries",
         "template that generates this file",
         "registration and `may_cite` edges",
@@ -1750,7 +1752,7 @@ fn retired_fingerprint_row_refuses_check_and_maintenance() {
         assert!(message.contains(".linter/lists.toml"), "{message}");
         assert!(
             message.contains(
-                "delete the fingerprint rows, then run `burn --append` and review the diff"
+                "delete all listed rows, then run superloop-lint burn --append and review the diff"
             ),
             "{message}"
         );
@@ -6965,8 +6967,7 @@ fn nested_retired_import_refuses_parent() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let message = String::from_utf8_lossy(&output.stderr);
     assert!(
-        message.contains("nested[1]")
-            && message.contains("nested/.linter/owners.toml")
+        message.contains("nested/.linter/owners.toml")
             && message.contains("imports row 1")
             && message.contains("renames"),
         "{message}"
@@ -6974,10 +6975,11 @@ fn nested_retired_import_refuses_parent() {
     let refusals = loaded
         .refusals()
         .iter()
-        .map(ToString::to_string)
+        .flat_map(superloop_lint::Refusal::leaves)
+        .map(|(root, refusal)| refusal.render_at(&root))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(refusals.contains("replace `{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }` with `{ registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" } }`"), "{refusals}");
+    assert!(refusals.contains("replace the row with { registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" } }"), "{refusals}");
 }
 
 /// Two nested roots preserve their outside-in declaration path and the authored registry value.
@@ -6989,10 +6991,10 @@ fn two_level_nested_import_rewrite_keeps_registry_path() {
     let leaf = middle.join("child");
     declare(
         &leaf,
-        "root_owner = \"LOCAL\"\nowners = [\"LOCAL\", \"PROJECTA\"]\npartitions = [{ name = \"all\", owner = \"LOCAL\", pattern = '*VCHAR' }]\nimports = [{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }]\nmay_cite = []\n",
+        "root_owner = \"LOCAL\"\nowners = [\"LOCAL\", \"PROJECTA\"]\npartitions = [{ name = \"all\", owner = \"LOCAL\", pattern = '*VCHAR' }]\nimports = [{ owner = \"PROJECTA\", registry = \".linter/owners.toml\" }]\nmay_cite = []\n",
         FIXTURE_ENVIRONMENTS,
         "policies = [{ owner = \"LOCAL\", policy = \"labels.mints-well-formed\" }]\n",
-        "[LOCAL.\"labels.mints-well-formed\"]\nallowances = []\n",
+        "[LOCAL.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", maximum = 1 }]\n",
     );
     write(
         &leaf,
@@ -7017,14 +7019,105 @@ fn two_level_nested_import_rewrite_keeps_registry_path() {
     let refusals = configuration(root.path())
         .refusals()
         .iter()
-        .map(ToString::to_string)
+        .flat_map(superloop_lint::Refusal::leaves)
+        .map(|(root, refusal)| refusal.render_at(&root))
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
         refusals.contains("nested/child/.linter/owners.toml: imports row 1"),
         "{refusals}"
     );
-    assert!(refusals.contains("replace `{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }` with `{ registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" } }`"), "{refusals}");
+    assert!(refusals.contains("replace the row with { registry = \".linter/owners.toml\", renames = { PROJECTA = \"PROJECTA\" } }"), "{refusals}");
+    assert!(
+        refusals.contains(
+            "nested/child/.linter/lists.toml: LOCAL : labels.mints-well-formed: allowances row 1"
+        ),
+        "{refusals}"
+    );
+    let output = programme_command(root.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let records: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter(|record: &serde_json::Value| {
+            record["fields"]["kind"] == "the declared configuration is not a snapshot"
+        })
+        .collect();
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(
+        records[0]["fields"]["file"],
+        "nested/child/.linter/owners.toml"
+    );
+    assert_eq!(
+        records[1]["fields"]["file"],
+        "nested/child/.linter/lists.toml"
+    );
+}
+
+/// Two malformed families produce two addressed command records.
+/// ´test:integration:two-broken-list-families-have-two-records´
+#[test]
+fn two_broken_list_families_have_two_records() {
+    let rows = "[PROJECTA.\"labels.mints-well-formed\".alpha]\nallowances = [{ finding = \"duplicate_mint\", label = \"sec:fixture:one\", maximum = 1 }]\n[PROJECTA.\"labels.mints-well-formed\".beta]\nallowances = [{ finding = \"duplicate_mint\", label = \"sec:fixture:one\", maximum = 1 }]\n";
+    let root = programme_fixture("labels.mints-well-formed", None, rows);
+    let output = programme_command(root.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.stdout, Vec::<u8>::new());
+    let records = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|record| record["fields"]["kind"] == "the declared configuration is not a snapshot")
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 2, "{records:?}");
+    for (record, family) in records.iter().zip(["alpha", "beta"]) {
+        assert_eq!(record["fields"]["file"], ".linter/lists.toml");
+        assert!(
+            record["fields"]["message"]
+                .as_str()
+                .expect("message")
+                .contains(&format!("family {family}")),
+            "{record}"
+        );
+    }
+}
+
+/// Two deferred policy tables with bad shapes are reported independently.
+/// ´test:integration:two-broken-deferred-lists-have-two-records´
+#[test]
+fn two_broken_deferred_lists_have_two_records() {
+    let root = programme_fixture(LOCAL_POLICY, Some(LOCAL_PROGRAMME), "paths = []");
+    let policies = root.path().join(".linter/policies.toml");
+    let mut policy_text = fs::read_to_string(&policies).expect("policies");
+    let closing = policy_text.rfind(']').expect("activation array");
+    policy_text.insert_str(
+        closing,
+        ", { owner = \"PROJECTA\", policy = \"labels.upstream-fixture\", programme = { package = \"packages/local-lint\", binary = \"local-lint\" } }",
+    );
+    fs::write(policies, policy_text).expect("two activations");
+    let lists = root.path().join(".linter/lists.toml");
+    let mut list_text = fs::read_to_string(&lists).expect("lists");
+    list_text.push_str("\n[PROJECTA.\"labels.upstream-fixture\"]\npaths = []\n");
+    fs::write(lists, list_text).expect("two deferred lists");
+    let output = programme_command(root.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let records = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|record| record["fields"]["kind"] == "the declared configuration is not a snapshot")
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 2, "{records:?}");
+    for (record, policy) in records
+        .iter()
+        .zip([LOCAL_POLICY, "labels.upstream-fixture"])
+    {
+        assert_eq!(record["fields"]["file"], ".linter/lists.toml");
+        assert!(
+            record["fields"]["message"]
+                .as_str()
+                .expect("message")
+                .contains(policy)
+        );
+    }
 }
 
 /// Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position.

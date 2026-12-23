@@ -904,17 +904,23 @@ fn read_list_syntax(
         .bytes()
         .map_err(|error| format!("{}: {error}", path.display()))?
         .to_vec();
-    let text = document
+    document
         .text()
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let table =
         crate::snapshot::catalogued_list_table(context.surface(), context.deferred_policies())
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-    let raw: crate::surface::ListDocument =
-        table.try_into().map_err(|mut error: toml::de::Error| {
-            error.set_input(Some(text));
-            format!("{}: {error}", path.display())
-        })?;
+            .map_err(|_| {
+                format!(
+                    "{}: list syntax changed after snapshot admission",
+                    path.display()
+                )
+            })?;
+    let raw = crate::surface::ListDocument::decode(toml::Value::Table(table)).map_err(|_| {
+        format!(
+            "{}: list syntax changed after snapshot admission",
+            path.display()
+        )
+    })?;
     Ok((bytes, raw))
 }
 
@@ -989,15 +995,23 @@ fn read_lists(root: &Path, context: &impl ListContext) -> Result<Declared, Strin
                     (Codec::Fingerprint, Some(rows), None, None) => {
                         if !recognizes_fingerprints(&pair.policy) && !rows.is_empty() {
                             let repair = match pair.policy.as_str() {
-                                "assembly.publications-current" => "assemble --root ROOT --write",
-                                "owners.crate-names-conform" => {
-                                    "this policy does not emit roster findings"
+                                "assembly.publications-current" => {
+                                    "repair authored defects and run superloop-lint assemble --root ROOT --write"
                                 }
-                                _ => "project --root ROOT --write",
+                                "owners.crate-names-conform" => {
+                                    "this build reports no roster findings, so review and remove the allowance rows by hand"
+                                }
+                                _ => {
+                                    "repair authored defects and run superloop-lint project --root ROOT --write"
+                                }
                             };
                             found.push(Anomaly {
                                 code: "unsupported_allowance_row",
-                                message: format!("{pair}: this policy has no supported observer for allowance rows; repair authored defects with {repair}, or review and remove unsupported allowance rows by hand"),
+                                message: if pair.policy == "owners.crate-names-conform" {
+                                    format!("{pair}: {repair}")
+                                } else {
+                                    format!("{pair}: this policy has no supported observer for allowance rows; {repair}, or review and remove unsupported allowance rows by hand")
+                                },
                                 identity: None,
                             });
                         }
@@ -2091,6 +2105,7 @@ mod tests {
         struct Context {
             surface: crate::surface::SurfaceAst,
             pair: Pair,
+            program: &'static str,
         }
         impl super::ListContext for Context {
             fn surface(&self) -> &crate::surface::SurfaceAst {
@@ -2106,31 +2121,46 @@ mod tests {
                 &[]
             }
             fn program(&self, pair: &Pair) -> Option<&str> {
-                (pair == &self.pair).then_some("assembly.publications-current")
+                (pair == &self.pair).then_some(self.program)
             }
         }
         let root = tempfile::tempdir().expect("temporary root");
         let directory = root.path().join(".linter");
         std::fs::create_dir(&directory).expect("declarations");
-        std::fs::write(directory.join("lists.toml"), "namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[DOCS.\"assembly.publications-current\"]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }]\n").expect("list");
-        let context = Context {
-            surface: crate::surface::SurfaceAst::read(&directory, ["lists.toml".to_owned()]),
-            pair: Pair::singleton("DOCS", "assembly.publications-current"),
-        };
-        let declared = super::read_lists(root.path(), &context).expect("typed list");
-        let anomalies = &declared.anomalies[&context.pair];
-        assert!(
-            anomalies
-                .iter()
-                .any(|anomaly| anomaly.code == "unsupported_allowance_row"
-                    && anomaly.message.contains("no supported observer")
-                    && anomaly.message.contains("assemble --root ROOT --write")),
-            "{anomalies:?}"
-        );
-        assert_eq!(declared.dropped.len(), 0);
-        assert!(
-            matches!(declared.lists.get(&context.pair), Some(Rows::Allowances(rows)) if rows.len() == 1)
-        );
+        for (program, repair) in [
+            (
+                "assembly.publications-current",
+                "repair authored defects and run superloop-lint assemble --root ROOT --write",
+            ),
+            (
+                "projection.test-matrices-current",
+                "repair authored defects and run superloop-lint project --root ROOT --write",
+            ),
+            (
+                "owners.crate-names-conform",
+                "this build reports no roster findings, so review and remove the allowance rows by hand",
+            ),
+        ] {
+            std::fs::write(directory.join("lists.toml"), format!("namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[DOCS.\"{program}\"]\nallowances = [{{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }}]\n")).expect("list");
+            let context = Context {
+                surface: crate::surface::SurfaceAst::read(&directory, ["lists.toml".to_owned()]),
+                pair: Pair::singleton("DOCS", program),
+                program,
+            };
+            let declared = super::read_lists(root.path(), &context).expect("typed list");
+            let anomalies = &declared.anomalies[&context.pair];
+            assert!(
+                anomalies
+                    .iter()
+                    .any(|anomaly| anomaly.code == "unsupported_allowance_row"
+                        && anomaly.message.contains(repair)),
+                "{anomalies:?}"
+            );
+            assert_eq!(declared.dropped.len(), 0);
+            assert!(
+                matches!(declared.lists.get(&context.pair), Some(Rows::Allowances(rows)) if rows.len() == 1)
+            );
+        }
     }
 
     /// An absent maintenance route explains its unavailability without treating it as observed zero.

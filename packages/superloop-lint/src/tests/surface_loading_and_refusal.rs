@@ -11,13 +11,14 @@
 //! | [`refused_configuration_table`] | snapshot | Owner selection uses a named entry and a singleton list; a family-keyed substitute refuses. A refused selection needs its singleton list and own declared prerequisite. |
 //! | [`two_owner_name_prefixes_refuse`] |  | — |
 //! | [`missing_empty_and_nontext_owner_name_prefixes_refuse`] |  | — |
+//! | [`duplicate_namespace_names_both_members`] | snapshot | A duplicated namespace identifies both files without blaming either alone. |
 //! | [`missing_local_partition_passes_only_in_public_pack_mode`] | snapshot | An activated burn family whose declared local value document is absent loads only when public-pack mode supplies a non-empty outside-tree document, preserving absence as an explicit mode rather than a fallback. |
 //! | [`missing_local_partition_refuses_in_normal_mode`] | snapshot | Normal mode refuses the same absent local burn document by its declared repository-relative path, so extracting a pack cannot weaken an estate checkout implicitly. |
 //! | [`pack_only_activation_selects_the_private_census`] | snapshot | An explicitly pack-only policy reads no private values in normal mode and still requires a non-empty outside document when checking a public pack. |
 //! | [`pack_only_activation_refuses_invalid_declarations`] | snapshot | A mode selector cannot hide unknown fields, malformed paths, or invalid selectors in an otherwise dormant burn declaration. |
 //! | [`malformed_burn_document_refuses`] | snapshot | A selected burn document that is not the declared TOML schema refuses the entire snapshot with the document path named. |
 //! | [`empty_burn_document_refuses`] | snapshot | A selected burn document with zero entries refuses the entire snapshot, preventing an activated zero scan from passing vacuously. |
-//! | [`a_declared_file_carries_the_envelope_it_requires`] | snapshot | A declared file with an absent or defective envelope refuses the command before one declaration is interpreted. The requirement is unconditional and constitutional: it holds of the declared files because they are the configuration, not because the configuration says so, so it is checked before any activation is known. Every defect of the envelope earns one refusal and the same text, because what the loader reports is that the file made no claim rather than which way it failed to make one — a non-canonical input is no document at all, with nothing for satisfaction to hold of. A file that is not a well-formed document keeps the parser's own refusal, because the envelope joins the class a lexical error already occupies rather than absorbing it. |
+//! | [`a_declared_file_carries_the_envelope_it_requires`] | snapshot | A declared file with an absent or defective envelope refuses the command before one declaration is interpreted. Each envelope defect names its source file and its specific cause. A malformed TOML document retains the parser's refusal. |
 //! | [`an_absent_declaration_directory_refuses_with_every_missing_file`] | snapshot | A tree with no declaration directory refuses once with all five required document names in their declared order, so repairing one absence does not reveal another only on the next run. |
 //! | [`a_declaration_holding_only_shape_refuses_with_the_other_files`] | snapshot | A declaration directory holding only its shape document refuses once with the other four required document names in their declared order. |
 //! | [`the_declared_files_load_as_one_snapshot`] | snapshot | The declared files load as one snapshot, and the parsed value carries each declaration back: the owner list, the two pattern relations, the reach rows, the environment rows, the activated pairs and the list at each pair, together with the SPDX, envelope and file-path parameters. The claim is the whole surface loading at once rather than how many members it currently has. |
@@ -53,8 +54,29 @@
 //! | [`the_owner_name_document_declares_the_prefix_and_the_unbuilt_member`] | snapshot | The owner-name document declares the prefix every crate name is stripped of and the one registered crate the workspace does not build, which are the two values the compiled constants carried. The unbuilt member is recognised by what its table does not say: a crate name and a directory with no manifest key is what it is to be registered and not yet built. |
 //! | [`roots_the_partition_at_the_owner_whose_share_is_the_repository`] | snapshot | The root owner is explicitly declared independently of partition geography. A package-local fixture exercises this through the complete document loader. |
 //! | [`names_no_root_owner_where_the_partition_roots_two_or_none`] | snapshot | Root-file partitions and subtree-only partitions both refuse without an explicit root owner declaration. |
+//! | [`nested_no_file_refusal_names_corpus`] |  | — |
+//! | [`unreadable_policy_names_member`] |  | — |
+//! | [`broken_activated_policy_does_not_claim_absence`] |  | — |
+//! | [`unpublished_register_defects_name_the_authored_file`] |  | — |
+//! | [`duplicate_list_path_value_remains_body_text`] |  | — |
 
 use tempfile::TempDir;
+
+fn decode_list_test(text: &str) -> Result<crate::surface::ListDocument, String> {
+    let value = toml::from_str::<toml::Value>(text).map_err(|error| error.to_string())?;
+    crate::surface::ListDocument::decode(value).map_err(|defects| {
+        defects
+            .into_iter()
+            .map(|defect| match defect.issue {
+                crate::surface::ListIssue::Malformed(message) => message,
+                crate::surface::ListIssue::RetiredAllowances(rows) => {
+                    format!("retired allowance rows {rows:?}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
+}
 
 /// Typed allowance rows reject unknown kinds, missing or invalid fields, unsorted label sets, and family keys.
 ///
@@ -84,13 +106,12 @@ fn typed_allowance_decoder_refuses_malformed_subjects() {
         let text = format!(
             "[DOCS.\"labels.mints-well-formed\"]\nallowances = [{{ {fields}, maximum = 1 }}]\n"
         );
-        let error = toml::from_str::<crate::surface::ListDocument>(&text).expect_err(fields);
-        assert!(error.to_string().contains(expected), "{error}");
+        let error = decode_list_test(&text).expect_err(fields);
+        assert!(error.contains(expected), "{error}");
     }
     let family = "[DOCS.\"labels.mints-well-formed\".deployment]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }]\n";
-    let error =
-        toml::from_str::<crate::surface::ListDocument>(family).expect_err("family allowance");
-    assert!(error.to_string().contains("without a family"), "{error}");
+    let error = decode_list_test(family).expect_err("family allowance");
+    assert!(error.contains("without a family"), "{error}");
     let duplicate = "[PROJECTB.\"labels.mints-well-formed\"]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }, { finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 2 }]\n";
     let root = tree(OWNERS, ENVIRONMENTS, POLICIES, duplicate);
     assert!(
@@ -99,17 +120,14 @@ fn typed_allowance_decoder_refuses_malformed_subjects() {
             .any(|refusal| matches!(refusal, Refusal::DuplicateRow { .. }))
     );
     let valid_refused = "[DOCS.\"labels.refused-patterns\"]\nallowances = [{ finding = \"refused_pattern\", text = \"E0123\", pattern = \"compiler-code\", maximum = 1 }]\n";
-    assert!(toml::from_str::<crate::surface::ListDocument>(valid_refused).is_ok());
+    assert!(decode_list_test(valid_refused).is_ok());
     for fields in [
         "finding = \"refused_pattern\", text = \"E0123\", maximum = 1",
         "finding = \"refused_pattern\", text = \"E0123\", pattern = \"bad name\", maximum = 1",
         "finding = \"refused_word\", text = \"cargo\", pattern = \"compiler-code\", maximum = 1",
     ] {
         let row = format!("[DOCS.\"labels.refused-patterns\"]\nallowances = [{{ {fields} }}]\n");
-        assert!(
-            toml::from_str::<crate::surface::ListDocument>(&row).is_err(),
-            "{fields}"
-        );
+        assert!(decode_list_test(&row).is_err(), "{fields}");
     }
 }
 
@@ -264,10 +282,9 @@ fn refused_imported_owner_rows(document: &str) {
             "{version}: {selected:?}"
         );
         assert!(
-            !found.iter().any(|refusal| matches!(
-                refusal,
-                Refusal::Declaration { message, .. } if message.contains("stands without the other")
-            )),
+            !found
+                .iter()
+                .any(|refusal| matches!(refusal, Refusal::Unpaired { .. })),
             "{version}: {found:?}"
         );
     }
@@ -307,10 +324,9 @@ fn refused_selection_rows(root: &TempDir, document: &str, policies: &str, lists:
         document,
     )
     .expect("orphan selection");
-    assert!(refusals(&orphan_root).iter().any(|refusal| matches!(
-        refusal,
-        Refusal::Declaration { message, .. } if message.contains("PROJECTB") && message.contains("stands without")
-    )));
+    assert!(refusals(&orphan_root).iter().any(|refusal|
+        refusal.render_at("") == ".linter/policy-refused.toml: PROJECTB : labels.refused-patterns: section in class.linter.policy.labels.refused-patterns has no activation; activate this policy or remove the section"
+    ));
     let missing_dependency = policies.replace(
         "{ owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, ",
         "",
@@ -359,9 +375,6 @@ fn refused_selection_rows(root: &TempDir, document: &str, policies: &str, lists:
 }
 
 use crate::names::Encoding;
-use crate::snapshot::{
-    INTERCHANGE_NAMESPACE, PATH_LINKING_NAMESPACE, PATHS_NAMESPACE, SPDX_NAMESPACE,
-};
 use crate::{
     Configuration, DIRECTORY, ENVIRONMENTS_FILE, LISTS_FILE, OWNERS_FILE, POLICIES_FILE, Pair,
     Refusal, Rows, SHAPE_FILE, Snapshot, SnapshotMode, configuration, configuration_with_mode,
@@ -816,11 +829,42 @@ fn written(file: &'static str, text: &str) -> Vec<Refusal> {
 
 /// The one refusal a declared file with a defective envelope earns.
 fn envelope_refusal(file: &str) -> Vec<Refusal> {
-    vec![Refusal::Envelope {
-        text: format!(
-            "declared configuration: {file}: no envelope; a declared file carries the envelope it requires"
-        ),
-    }]
+    [
+        "no namespace key; a governed document names itself",
+        "no version key; a governed document stamps its schema",
+    ]
+    .into_iter()
+    .map(|message| Refusal::Envelope {
+        file: file.to_owned(),
+        message: message.to_owned(),
+    })
+    .collect()
+}
+
+/// A duplicated namespace identifies both files without blaming either alone.
+/// ´claim:snapshot:duplicate-namespace-names-both-members´
+/// ´test:crate:duplicate-namespace-names-both-members´
+#[test]
+fn duplicate_namespace_names_both_members() {
+    let root = complete();
+    std::fs::copy(
+        root.path().join(DIRECTORY).join(POLICY_SPDX_FILE),
+        root.path().join(DIRECTORY).join("policy-duplicate.toml"),
+    )
+    .expect("copy policy document");
+    let refusals = refusals(&root);
+    let duplicate = refusals
+        .iter()
+        .find(|refusal| matches!(refusal, Refusal::DuplicateNamespace { .. }))
+        .expect("duplicated namespace");
+    assert_eq!(duplicate.file(), None);
+    let message = duplicate.to_string();
+    assert!(message.contains("policy-duplicate.toml"), "{message}");
+    assert!(message.contains(POLICY_SPDX_FILE), "{message}");
+    assert!(
+        message.starts_with("CORPUS: no single file is at fault:"),
+        "{message}"
+    );
 }
 
 /// Assert that one SPDX section is refused by the declaration reader.
@@ -984,7 +1028,7 @@ fn pack_only_activation_refuses_invalid_declarations() {
     std::fs::write(&policy, source).expect("invalid path");
     assert!(matches!(
         refusals(&root).as_slice(),
-        [Refusal::MalformedBurnDocument { .. }]
+        [Refusal::Declaration { document, .. }] if document == POLICY_PUBLIC_PACK_BURN_FILE
     ));
 }
 
@@ -1028,16 +1072,9 @@ fn empty_burn_document_refuses() {
 }
 
 /// A declared file with an absent or defective envelope refuses the command
-/// before one declaration is interpreted. The requirement is unconditional
-/// and constitutional: it holds of the declared files because they are the
-/// configuration, not because the configuration says so, so it is checked
-/// before any activation is known. Every defect of the envelope earns one
-/// refusal and the same text, because what the loader reports is that the
-/// file made no claim rather than which way it failed to make one — a
-/// non-canonical input is no document at all, with nothing for satisfaction
-/// to hold of. A file that is not a well-formed document keeps the parser's
-/// own refusal, because the envelope joins the class a lexical error already
-/// occupies rather than absorbing it.
+/// before one declaration is interpreted. Each envelope defect names its
+/// source file and its specific cause. A malformed TOML document retains the
+/// parser's refusal.
 ///
 /// ´claim:snapshot:a-declared-file-carries-the-envelope-it-requires´
 /// ´test:crate:a-declared-file-carries-the-envelope-it-requires´
@@ -1056,27 +1093,32 @@ fn a_declared_file_carries_the_envelope_it_requires() {
 
     // A label of one atom is a bare top-level word and no label; a triple of
     // two members is no triple; and the pair written the other way round is
-    // the envelope misplaced. Each is one refusal, and each refuses alike.
-    for envelope in [
-        "namespace = \"policies\"\nversion = [1, 0, 0]\n",
-        "namespace = \"org.example.linter.policies\"\nversion = [1, 0]\n",
-        "version = [1, 0, 0]\nnamespace = \"org.example.linter.policies\"\n",
+    // the envelope misplaced. Each defect keeps its own cause and address.
+    for (envelope, defect) in [
+        (
+            "namespace = \"policies\"\nversion = [1, 0, 0]\n",
+            "not a namespace label",
+        ),
+        (
+            "namespace = \"org.example.linter.policies\"\nversion = [1, 0]\n",
+            "not a triple",
+        ),
+        (
+            "version = [1, 0, 0]\nnamespace = \"org.example.linter.policies\"\n",
+            "wrong order",
+        ),
     ] {
-        assert_eq!(
-            written(POLICIES_FILE, &format!("{envelope}\npolicies = []\n")),
-            envelope_refusal(POLICIES_FILE),
-            "{envelope}"
-        );
+        let refusals = written(POLICIES_FILE, &format!("{envelope}\npolicies = []\n"));
+        assert!(refusals.iter().any(|refusal| matches!(refusal, Refusal::Envelope { file, message } if file == POLICIES_FILE && message.contains(defect))), "{envelope}: {refusals:?}");
     }
 
     // A reserved name carrying content is the reservation rather than the
     // placement: the document opened a table where a claim belongs.
-    assert_eq!(
+    assert!(
         written(
             POLICIES_FILE,
             "version = [1, 0, 0]\npolicies = []\n\n[namespace]\nheld = \"a theory of its own\"\n"
-        ),
-        envelope_refusal(POLICIES_FILE)
+        ).iter().any(|refusal| matches!(refusal, Refusal::Envelope { message, .. } if message.contains("reserved")))
     );
 
     // And the one rule TOML does not give for free: a bare key written after
@@ -1111,11 +1153,7 @@ fn a_declared_file_carries_the_envelope_it_requires() {
 
     std::fs::write(&sixth, "[owners]\n").expect("the sixth file");
 
-    assert!(
-        matches!(refusals(&root).as_slice(), [Refusal::Envelope { .. }]),
-        "{:?}",
-        refusals(&root)
-    );
+    assert_eq!(refusals(&root), envelope_refusal(POLICY_INTERCHANGE_FILE));
 }
 
 /// A tree with no declaration directory refuses once with all five required
@@ -1316,8 +1354,11 @@ fn the_file_path_document_is_required_by_its_activation() {
 
     assert_eq!(
         refusals(&root),
-        vec![Refusal::UnpairedReferenceSection {
+        vec![Refusal::Unpaired {
+            file: POLICY_REFERENCES_FILE.to_owned(),
             owner: String::from("PROJECTB"),
+            policy: "references.file-paths-absent",
+            namespace: "class.linter.policy.references.path-linking",
             found: "the section"
         }]
     );
@@ -1354,10 +1395,17 @@ fn the_header_document_is_required_by_its_activation() {
 
     assert_eq!(
         refusals(&root),
-        vec![Refusal::UnpairedSection {
+        vec![Refusal::Unpaired {
+            file: POLICIES_FILE.to_owned(),
             owner: String::from("PROJECTB"),
+            policy: "spdx.headers-conform",
+            namespace: "class.linter.policy.spdx",
             found: "the activated pair"
         }]
+    );
+    assert_eq!(
+        refusals(&root)[0].to_string(),
+        ".linter/policies.toml: PROJECTB : spdx.headers-conform: no document declares class.linter.policy.spdx; add it or remove this activation"
     );
 
     // A half omitting its inclusion list still refuses. The key is not
@@ -1597,7 +1645,7 @@ fn a_header_pair_and_a_section_require_each_other() {
     assert!(
         refusals(&root).iter().any(|refusal| matches!(
             refusal,
-            Refusal::UnpairedSection { found, .. } if *found == "the activated pair"
+            Refusal::Unpaired { found, .. } if *found == "the activated pair"
         )),
         "{:?}",
         refusals(&root)
@@ -1610,7 +1658,7 @@ fn a_header_pair_and_a_section_require_each_other() {
     assert!(
         refusals(&root).iter().any(|refusal| matches!(
             refusal,
-            Refusal::UnpairedSection { found, .. } if *found == "the section"
+            Refusal::Unpaired { found, .. } if *found == "the section"
         )),
         "{:?}",
         refusals(&root)
@@ -1634,7 +1682,7 @@ fn an_envelope_pair_and_a_section_require_each_other() {
     assert!(
         refusals(&root).iter().any(|refusal| matches!(
             refusal,
-            Refusal::UnpairedEnvelopeSection { found, .. } if *found == "the activated pair"
+            Refusal::Unpaired { found, .. } if *found == "the activated pair"
         )),
         "{:?}",
         refusals(&root)
@@ -1653,7 +1701,7 @@ fn an_envelope_pair_and_a_section_require_each_other() {
     assert!(
         refusals(&root).iter().any(|refusal| matches!(
             refusal,
-            Refusal::UnpairedEnvelopeSection { found, .. } if *found == "the section"
+            Refusal::Unpaired { found, .. } if *found == "the section"
         )),
         "{:?}",
         refusals(&root)
@@ -1672,14 +1720,14 @@ fn a_malformed_spdx_selection_is_refused_once_where_written() {
         "{SETS}\n[owners.PROJECTB.identifier]\nuse = \"gpl3later\"\n"
     ));
     let refused = Refusal::MalformedSelection {
-        file: SPDX_NAMESPACE,
+        file: POLICY_SPDX_FILE.to_owned(),
         owner: String::from("PROJECTB"),
         set: String::from("identifier"),
     };
 
     assert_eq!(
         refused.to_string(),
-        "class.linter.policy.spdx: PROJECTB: identifier: a section of rows is wanted here and a singular reference stands"
+        ".linter/policy-spdx.toml: PROJECTB: identifier: a section of rows is wanted here and a singular reference stands"
     );
     assert_eq!(refusals(&root), vec![refused]);
 }
@@ -1696,14 +1744,14 @@ fn a_malformed_interchange_selection_is_refused_once_where_written() {
         "{INTERCHANGE}\n[set.interchange-documents]\nselected = \"document\"\n\n[owners.PROJECTB.interchange-documents]\nuse = \"selected\"\n"
     ));
     let refused = Refusal::MalformedSelection {
-        file: INTERCHANGE_NAMESPACE,
+        file: POLICY_INTERCHANGE_FILE.to_owned(),
         owner: String::from("PROJECTB"),
         set: String::from("interchange-documents"),
     };
 
     assert_eq!(
         refused.to_string(),
-        "class.linter.policy.interchange: PROJECTB: interchange-documents: a section of rows is wanted here and a singular reference stands"
+        ".linter/policy-interchange.toml: PROJECTB: interchange-documents: a section of rows is wanted here and a singular reference stands"
     );
     assert_eq!(refusals(&root), vec![refused]);
 }
@@ -1720,14 +1768,14 @@ fn a_malformed_reference_selection_is_refused_once_where_written() {
         "{REFERENCES}\n[set.path-references]\nselected = \"reference\"\n\n[owners.PROJECTB.path-references]\nuse = \"selected\"\n"
     ));
     let refused = Refusal::MalformedSelection {
-        file: PATH_LINKING_NAMESPACE,
+        file: POLICY_REFERENCES_FILE.to_owned(),
         owner: String::from("PROJECTB"),
         set: String::from("path-references"),
     };
 
     assert_eq!(
         refused.to_string(),
-        "class.linter.policy.references.path-linking: PROJECTB: path-references: a section of rows is wanted here and a singular reference stands"
+        ".linter/policy-references.toml: PROJECTB: path-references: a section of rows is wanted here and a singular reference stands"
     );
     assert_eq!(refusals(&root), vec![refused]);
 }
@@ -1747,13 +1795,13 @@ fn a_paths_document_declaring_an_unknown_encoding_is_refused_where_written() {
         );
 
         let refused = Refusal::Declaration {
-            document: PATHS_NAMESPACE.to_owned(),
+            document: POLICY_PATHS_FILE.to_owned(),
             message: format!("QUARRY: encoding: {encoding}: not an encoding this policy reads"),
         };
         assert_eq!(
             refused.to_string(),
             format!(
-                ".linter/class.linter.policy.paths: QUARRY: encoding: {encoding}: not an encoding this policy reads"
+                ".linter/policy-paths.toml: QUARRY: encoding: {encoding}: not an encoding this policy reads"
             )
         );
         assert_eq!(refusals(&root), vec![refused]);
@@ -1772,21 +1820,24 @@ fn a_paths_section_and_its_activation_are_held_equal() {
         POLICY_PATHS_FILE,
         &format!("{NAMES_DOCUMENT}\n[owners.QUARRY]\n"),
     );
-    assert!(
-        refusals(&without_pair).contains(&Refusal::UnpairedNamesSection {
-            owner: String::from("QUARRY"),
-            found: "the section",
-        })
-    );
+    assert!(refusals(&without_pair).contains(&Refusal::Unpaired {
+        file: POLICY_PATHS_FILE.to_owned(),
+        owner: String::from("QUARRY"),
+        policy: "paths.names-well-formed",
+        namespace: "class.linter.policy.paths",
+        found: "the section",
+    }));
 
     let without_section = tree(NAMES_OWNERS, ENVIRONMENTS, NAMES_POLICIES, NAMES_LISTS);
     write_document(&without_section, POLICY_PATHS_FILE, NAMES_DOCUMENT);
-    assert!(
-        refusals(&without_section).contains(&Refusal::UnpairedNamesSection {
-            owner: String::from("QUARRY"),
-            found: "the activated pair",
-        })
-    );
+    assert!(refusals(&without_section).contains(&Refusal::Unpaired {
+        file: POLICY_PATHS_FILE.to_owned(),
+        owner: String::from("QUARRY"),
+        policy: "paths.names-well-formed",
+        namespace: "class.linter.policy.paths",
+        found: "the activated pair",
+    }));
+    assert!(refusals(&without_section).iter().any(|refusal| refusal.render_at("") == ".linter/policy-paths.toml: QUARRY : paths.names-well-formed: document class.linter.policy.paths has no section for this owner; add the section or remove this activation"));
 
     let unknown_owner = tree(NAMES_OWNERS, ENVIRONMENTS, NAMES_POLICIES, NAMES_LISTS);
     write_document(
@@ -1797,7 +1848,7 @@ fn a_paths_section_and_its_activation_are_held_equal() {
     assert_eq!(
         refusals(&unknown_owner),
         vec![Refusal::UnknownOwner {
-            file: PATHS_NAMESPACE,
+            file: POLICY_PATHS_FILE.to_owned(),
             owner: String::from("OPAQUE"),
         }]
     );
@@ -2061,7 +2112,7 @@ fn an_unknown_name_refuses_the_snapshot() {
     );
     let root = tree(&owners, ENVIRONMENTS, POLICIES, LISTS);
     assert!(refusals(&root).contains(&Refusal::UnknownOwner {
-        file: OWNERS_FILE,
+        file: OWNERS_FILE.to_owned(),
         owner: String::from("GHOST"),
     }));
 
@@ -2085,7 +2136,7 @@ fn an_unknown_name_refuses_the_snapshot() {
     let owners = OWNERS.replace("root_owner = \"PROJECTB\"", "root_owner = \"GHOST\"");
     let root = tree(&owners, ENVIRONMENTS, POLICIES, LISTS);
     assert!(refusals(&root).contains(&Refusal::UnknownOwner {
-        file: OWNERS_FILE,
+        file: OWNERS_FILE.to_owned(),
         owner: String::from("GHOST"),
     }));
 
@@ -2246,13 +2297,16 @@ fn every_pair_carries_one_list_in_its_own_codec() {
 /// ´test:crate:a-row-identity-and-ceiling-are-held-to-their-forms´
 #[test]
 fn a_row_identity_and_ceiling_are_held_to_their_forms() {
-    let lists = "[PROJECTB.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }]\n";
+    let lists = "[PROJECTB.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }, { fingerprint = \"sha256:11\", maximum = 1 }]\n";
     let root = tree(OWNERS, ENVIRONMENTS, POLICIES, lists);
-    assert!(
-        refusals(&root)
-            .iter()
-            .any(|refusal| matches!(refusal, Refusal::Malformed { message, .. } if message.contains("delete the fingerprint rows")))
-    );
+    assert!(refusals(&root).iter().any(|refusal| matches!(
+        refusal,
+        Refusal::Retired {
+            relation: Some("allowances"),
+            ..
+        }
+    )));
+    assert!(refusals(&root).iter().any(|refusal| refusal.render_at("") == ".linter/lists.toml: PROJECTB : labels.mints-well-formed: allowances rows 1, 2: fingerprint allowance rows are retired; delete all listed rows, then run superloop-lint burn --append and review the diff"));
 
     let policies = "policies = [\
             { owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, \
@@ -2591,7 +2645,150 @@ fn names_no_root_owner_where_the_partition_roots_two_or_none() {
         let missing = owners.replace("root_owner = \"PROJECTB\"\n", "");
         let root = tree(&missing, ENVIRONMENTS, POLICIES, LISTS);
         assert!(refusals(&root).iter().any(|refusal| refusal.to_string().contains(
-            "missing root owner declaration; add root_owner = \"OWNER\" at top level in .linter/owners.toml, replacing OWNER with a name in owners"
+            "missing root owner declaration; add root_owner = \"OWNER\" at top level in this file, replacing OWNER with a name in owners"
         )));
     }
+}
+
+/// A leaf with no single source names the nested corpus in its printed line.
+/// ´test:crate:nested-no-file-refusal-names-corpus´
+#[test]
+fn nested_no_file_refusal_names_corpus() {
+    let refusal = Refusal::Nested {
+        row: 1,
+        owner: "PROJECTB".to_owned(),
+        root: "nested".to_owned(),
+        refusals: vec![Refusal::Nested {
+            row: 1,
+            owner: "PROJECTB".to_owned(),
+            root: "child".to_owned(),
+            refusals: vec![Refusal::DuplicateNamespace {
+                namespace: "class.linter.policy.spdx".to_owned(),
+                first: "policy-spdx.toml".to_owned(),
+                second: "policy-duplicate.toml".to_owned(),
+            }],
+        }],
+    };
+    let leaves = refusal.leaves();
+    assert_eq!(leaves.len(), 1);
+    assert_eq!(leaves[0].1.file(), None);
+    assert_eq!(
+        leaves[0].1.render_at(&leaves[0].0),
+        "nested/child: no single file is at fault: class.linter.policy.spdx: policy-spdx.toml and policy-duplicate.toml both stamp this namespace"
+    );
+}
+
+/// An unreadable policy document points at the member whose bytes cannot be read.
+/// ´test:crate:unreadable-policy-names-member´
+#[test]
+fn unreadable_policy_names_member() {
+    let policies = "policies = [{ owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, { owner = \"PROJECTB\", policy = \"spdx.headers-conform\" }]\n";
+    let lists = format!("{LISTS}\n[PROJECTB.\"spdx.headers-conform\"]\npaths = []\n");
+    let root = tree(OWNERS, ENVIRONMENTS, policies, &lists);
+    let path = root.path().join(DIRECTORY).join(POLICY_SPDX_FILE);
+    std::fs::remove_file(&path).expect("replace policy");
+    std::fs::create_dir(&path).expect("unreadable policy directory");
+    let lines = refusals(&root)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines,
+        [".linter/policy-spdx.toml: Is a directory (os error 21)"]
+    );
+}
+
+/// A present but broken policy document is diagnosed at that file without an absence claim.
+/// ´test:crate:broken-activated-policy-does-not-claim-absence´
+#[test]
+fn broken_activated_policy_does_not_claim_absence() {
+    let policies = "policies = [{ owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, { owner = \"PROJECTB\", policy = \"spdx.headers-conform\" }]\n";
+    let lists = format!("{LISTS}\n[PROJECTB.\"spdx.headers-conform\"]\npaths = []\n");
+    for broken in ["broken [\n", &format!("{PARAMETERS}\nunknown_key = true\n")] {
+        let root = tree(OWNERS, ENVIRONMENTS, policies, &lists);
+        write_document(&root, POLICY_SPDX_FILE, broken);
+        let lines = refusals(&root)
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with(".linter/policy-spdx.toml:"),
+            "{lines:?}"
+        );
+        assert!(!lines[0].contains("no document declares"), "{lines:?}");
+    }
+}
+
+/// Register content is repaired in the register; a missing register is repaired in owners.toml.
+/// ´test:crate:unpublished-register-defects-name-the-authored-file´
+#[test]
+fn unpublished_register_defects_name_the_authored_file() {
+    let root = complete();
+    let owners_path = root.path().join(DIRECTORY).join(OWNERS_FILE);
+    let owners = std::fs::read_to_string(&owners_path).expect("owners");
+    std::fs::write(
+        &owners_path,
+        format!("{owners}\nunpublished = 'docs/public/unpublished-labels.toml'\n"),
+    )
+    .expect("register path");
+    let missing = refusals(&root)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert!(
+        missing.iter().any(|line| line.starts_with(
+            ".linter/owners.toml: unpublished register \"docs/public/unpublished-labels.toml\":"
+        ) && line.contains("No such file")),
+        "{missing:?}"
+    );
+    let path = root.path().join("docs/public/unpublished-labels.toml");
+    std::fs::create_dir_all(path.parent().expect("register parent")).expect("register parent");
+    std::fs::write(path, "broken [\n").expect("broken register");
+    let malformed = refusals(&root)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert!(
+        malformed.iter().any(
+            |line| line.starts_with("docs/public/unpublished-labels.toml:")
+                && line.contains("TOML")
+        ),
+        "{malformed:?}"
+    );
+    std::fs::write(root.path().join("docs/public/unpublished-labels.toml"), "namespace = \"class.linter.unpublished-labels\"\nversion = [1, 0, 0]\n[[labels]]\nlabel = \"def:fixture:withheld\"\nowner = \"OPAQUE\"\npath_class = \"private/\"\n").expect("unregistered register row");
+    let unregistered = refusals(&root)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert!(
+        unregistered.iter().any(
+            |line| line.starts_with("docs/public/unpublished-labels.toml:")
+                && line.contains("OPAQUE")
+                && line.contains("def:fixture:withheld")
+        ),
+        "{unregistered:?}"
+    );
+}
+
+/// A list row's path value stays in the body even when it resembles a declaration address.
+/// ´test:crate:duplicate-list-path-value-remains-body-text´
+#[test]
+fn duplicate_list_path_value_remains_body_text() {
+    let lists = NAMES_LISTS.replace(
+        "paths = []",
+        "paths = ['.linter/owners.toml', '.linter/owners.toml']",
+    );
+    let root = tree(NAMES_OWNERS, ENVIRONMENTS, NAMES_POLICIES, &lists);
+    let lines = refusals(&root)
+        .iter()
+        .map(|refusal| refusal.render_at("nested"))
+        .collect::<Vec<_>>();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("nested/.linter/lists.toml:")
+                && line.contains(".linter/owners.toml")),
+        "{lines:?}"
+    );
 }

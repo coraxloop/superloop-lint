@@ -1010,6 +1010,7 @@ fn defects(carrier: Carrier, bytes: &[u8]) -> Vec<Defect> {
 }
 
 /// The text a declared file with a defective envelope refuses the command with.
+#[cfg(test)]
 fn declared_refusal(display: &str) -> String {
     format!(
         "declared configuration: {display}: no envelope; a declared file carries the envelope it requires"
@@ -1047,9 +1048,12 @@ fn declared_refusals(directory: &Path, files: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The declaration refusal for one already-parsed TOML member, when defective.
-pub fn declared_refusal_from_parsed(file: &str, text: &str) -> Option<String> {
-    (!parsed_toml_defects(text).is_empty()).then(|| declared_refusal(file))
+/// Each envelope defect of an already-parsed TOML member, in scan order.
+pub fn declared_defects_from_parsed(text: &str) -> Vec<String> {
+    parsed_toml_defects(text)
+        .iter()
+        .map(|defect| message(defect, Carrier::Toml))
+        .collect()
 }
 
 /// The word a carrier calls a root entry by.

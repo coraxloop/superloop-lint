@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+
+- Configuration refusals now name the file to edit relative to the selected root, or say that no single file is at fault. A nested refusal with no single file names its corpus. Command-line input paths keep the caller's spelling. Each reported defect has its own stderr JSON record with a `file` field when an address exists; quoted values in repair text remain unchanged.
+- Retired import keys and grouped retired allowance rows have specific repair text. Malformed list rows and families report separately; the list decoder retains the existing singleton and family interpretations.
+- Library API: `Refusal` adds `Nested`, `Register`, and `Unpaired`; changes `DuplicateNamespace`, `Envelope`, `Retired`, `Unreadable`, `MalformedText`, `MalformedPath`, `MalformedSelection`, and `UnknownOwner`; and removes the five `Unpaired*Section` variants. List shape defects are now `Declaration` refusals. `file()`, `leaves()`, `address()`, and `render_at()` expose the address and child defects. Printing `Nested` alone does not print its children: use `leaves()` and `render_at()` to report them. Exhaustive matches and struct literals must be updated.
+
 ## 0.33.0
 
 - Retire owner-assertion import rows and fingerprint allowance rows. Both now refuse during declaration loading, including in nested corpora and maintenance modes.

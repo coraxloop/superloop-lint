@@ -649,13 +649,18 @@ fn refuses_invalid_nested_corpus_declarations() {
         declare_nested(root.path(), owner, path, reason);
         let loaded = crate::snapshot::configuration(root.path());
         assert!(loaded.snapshot().is_none());
-        let messages: Vec<_> = loaded.refusals().iter().map(ToString::to_string).collect();
-        assert_eq!(
-            messages,
-            [format!(
-                ".linter/owners.toml: nested[1] (owner {owner}, root {path}): {condition}"
-            )]
-        );
+        let messages: Vec<_> = loaded
+            .refusals()
+            .iter()
+            .flat_map(crate::Refusal::leaves)
+            .map(|(nested_root, refusal)| refusal.render_at(&nested_root))
+            .collect();
+        let expected = if missing {
+            format!("{path}/.linter/policies.toml: the snapshot requires this file")
+        } else {
+            format!(".linter/owners.toml: nested[1] (owner {owner}, root {path}): {condition}")
+        };
+        assert_eq!(messages, [expected]);
     }
 }
 

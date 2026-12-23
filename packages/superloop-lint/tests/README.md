@@ -116,6 +116,8 @@
 |(`test:integration:nested-root-containment-uses-tracked-paths`)|cli|Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration.|
 |(`test:integration:nested-retired-import-refuses-parent`)||—|
 |(`test:integration:two-level-nested-import-rewrite-keeps-registry-path`)||—|
+|(`test:integration:two-broken-list-families-have-two-records`)||—|
+|(`test:integration:two-broken-deferred-lists-have-two-records`)||—|
 |(`test:integration:deferred-list-rewrite-preserves-bytes-and-order`)|cli|Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position.|
 |(`test:integration:deferred-family-replacements-are-disjoint`)|control|Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement.|
 |(`test:integration:invalid-rendered-lists-are-refused-unchanged`)|control|An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables.|
