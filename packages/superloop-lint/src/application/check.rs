@@ -323,19 +323,11 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
             extend_findings(&mut before, &mut producers, layer_findings, None);
             extend_findings(&mut before, &mut producers, configuration_findings, None);
             // The vacuity reports are raised here rather than where the configuration
-            // is verified, because a writing mode's guard refuses on any finding at
-            // all and an advisory that stopped a writer would be a warning deciding
-            // an exit code.
+            // is verified, because a writing mode's guard refuses on any finding.
             extend_findings(
                 &mut before,
                 &mut producers,
                 ungoverned_findings(configuration.as_ref()),
-                None,
-            );
-            extend_findings(
-                &mut before,
-                &mut producers,
-                declared.advisories().to_vec(),
                 None,
             );
             (before, producers)

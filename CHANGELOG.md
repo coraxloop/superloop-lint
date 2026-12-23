@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.33.0
+
+- Retire owner-assertion import rows and fingerprint allowance rows. Both now refuse during declaration loading, including in nested corpora and maintenance modes.
+- Upgrade imports: an `imports` row using `owner` now reports its `.linter/owners.toml` path and one-based row, then directs the author to replace `{ owner = "X", registry = "..." }` with `{ registry = "...", renames = { X = "X" } }`. The identity rename keeps the assertion that the registry exports X; a bare registry row silently loses that assertion. The new form also accepts version-two registries. Before converting, delete imported-owner policy activations, `non_participating` attachments and their list tables. Preserve registration, registry bytes and direct reach edges; update nested declarations and generator templates. This form has worked since 0.31.0, and the old spelling warned in 0.32.0.
+- Upgrade allowances: fingerprint rows now refuse with their list locations and the instruction to delete fingerprint rows, then run `burn --append` and review the diff. A single read reports every retired row. Fingerprint rows warned in 0.32.0. Typed allowances remain available.
+- Refusal diagnostics use one-based row numbers for import and typed allowance rows. A retired import also directs updates to generator templates and preservation of registration and direct `may_cite` edges.
+- Library API: remove `Snapshot::advisories()`, `Finding::LegacyImportRow`, `Finding::LegacyFingerprintRow`, and `Refusal::MalformedFingerprint`. `snapshot::Allowance::subject` and `Finding::UnusedAllowanceCapacity::subject` are required typed subjects; their fingerprint fields and `control::Identity::Fingerprint` are removed. Exhaustive matches and struct literals must be updated.
+- JSON maintenance responses call the unsupported typed-row anomaly `unsupported_allowance_row` instead of `unrecognized_fingerprint`. `unused_allowance_capacity` findings no longer include a `fingerprint` field.
+
 ## 0.32.0
 
 - Imported owners in `nested` rows now refuse under either import spelling with one direct diagnostic instead of a containment diagnostic. Give the child partition a local owner and use a separate imported alias for external definitions; adjust declared reach where needed.

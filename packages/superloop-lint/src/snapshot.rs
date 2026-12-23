@@ -56,7 +56,7 @@ use crate::declaration::{
     AbnfPattern, Declaration, OwnerDatum, OwnerDeclaration, PatternRow, RefusedEntry, Selection,
     SetEntry, TomlSegment,
 };
-use crate::finding::{Finding, Location};
+use crate::finding::Location;
 use crate::interchange::{
     Parameters as InterchangeParameters, Section as InterchangeSection,
     SectionRow as InterchangeRow, declared_refusal_from_parsed,
@@ -255,12 +255,6 @@ pub fn is_declared_member(name: &str) -> bool {
     FILES.contains(&name) || is_policy_document(name)
 }
 
-/// The prefix a well-formed fingerprint carries.
-const FINGERPRINT_PREFIX: &str = "sha256:";
-
-/// How many hexadecimal digits a fingerprint carries after its prefix.
-const FINGERPRINT_DIGITS: usize = 64;
-
 /// One owner-and-policy pair: the unit enforcement is declared at.
 ///
 /// The policy half is the full declared key rather than the program identifier
@@ -379,15 +373,12 @@ pub struct EnvironmentRow {
     pub kind: String,
 }
 
-/// One tolerated violation identified by a digest of its own stable fields.
+/// One tolerated violation identified by its readable subject.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Allowance {
-    /// The violation's fingerprint.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub fingerprint: String,
-    /// The readable identity of a typed row; absent only for legacy data.
-    #[serde(flatten, skip_serializing_if = "Option::is_none")]
-    pub subject: Option<crate::finding::AllowanceSubject>,
+    /// The readable identity of the row.
+    #[serde(flatten)]
+    pub subject: crate::finding::AllowanceSubject,
     /// How many occurrences of it are tolerated.
     pub maximum: u64,
 }
@@ -407,7 +398,7 @@ pub struct PathCount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum Rows {
-    /// The fingerprint codec's rows.
+    /// The typed allowance codec's rows.
     Allowances(Vec<Allowance>),
     /// The legacy path-count codec's rows.
     PathCounts(Vec<PathCount>),
@@ -766,11 +757,6 @@ pub enum Refusal {
         /// Why it does not decode.
         defect: PathDefect,
     },
-    /// A fingerprint is not this producer's canonical form.
-    MalformedFingerprint {
-        /// The fingerprint as it stood.
-        fingerprint: String,
-    },
     /// An environment name is empty or carries edge whitespace.
     MalformedEnvironment {
         /// The name as it stood.
@@ -1046,12 +1032,6 @@ impl fmt::Display for Refusal {
             Self::MalformedPath { path, defect } => {
                 write!(formatter, "{DIRECTORY}/{LISTS_FILE}: {path}: {defect}")
             }
-            Self::MalformedFingerprint { fingerprint } => {
-                write!(
-                    formatter,
-                    "{DIRECTORY}/{LISTS_FILE}: {fingerprint}: not a canonical fingerprint"
-                )
-            }
             Self::MalformedEnvironment { environment } => {
                 write!(
                     formatter,
@@ -1119,7 +1099,6 @@ pub struct Snapshot {
     owners: Vec<String>,
     root_owner: String,
     normalized_imports: BTreeMap<String, NormalizedImport>,
-    advisories: Vec<Finding>,
     export_prefix: Option<String>,
     unpublished: Option<(PathBuf, crate::export::UnpublishedLabels)>,
     partitions: Vec<OwnerRow>,
@@ -1154,7 +1133,6 @@ pub struct DeclarationCore {
     owners: Vec<String>,
     root_owner: String,
     normalized_imports: BTreeMap<String, NormalizedImport>,
-    advisories: Vec<Finding>,
     export_prefix: Option<String>,
     unpublished: Option<(PathBuf, crate::export::UnpublishedLabels)>,
     partitions: Vec<OwnerRow>,
@@ -1189,7 +1167,6 @@ impl DeclarationCore {
             owners: self.owners,
             root_owner: self.root_owner,
             normalized_imports: self.normalized_imports,
-            advisories: self.advisories,
             export_prefix: self.export_prefix,
             unpublished: self.unpublished,
             partitions: self.partitions,
@@ -1270,12 +1247,6 @@ impl Snapshot {
     #[must_use]
     pub const fn normalized_imports(&self) -> &BTreeMap<String, NormalizedImport> {
         &self.normalized_imports
-    }
-
-    /// Non-failing notices retained from load, including nested declarations.
-    #[must_use]
-    pub fn advisories(&self) -> &[Finding] {
-        &self.advisories
     }
 
     /// Optional prefix used to publish this repository's local owners.
@@ -2294,18 +2265,6 @@ fn load(
         &kinds,
         &mut refusals,
     );
-    let mut advisories: Vec<Finding> = raw_owners
-        .imports
-        .iter()
-        .enumerate()
-        .filter_map(|(index, row)| {
-            row.owner.as_ref().map(|owner| Finding::LegacyImportRow {
-                path: format!("{DIRECTORY}/{OWNERS_FILE}"),
-                row: index + 1,
-                owner: owner.clone(),
-            })
-        })
-        .collect();
     let nested = nested_corpora(
         root,
         &raw_owners.nested,
@@ -2313,7 +2272,6 @@ fn load(
         &partitions,
         &raw_owners.imports,
         &normalized_imports,
-        &mut advisories,
         &mut refusals,
     );
     let unpublished = raw_owners.unpublished.as_deref().and_then(|path| {
@@ -2408,29 +2366,6 @@ fn load(
         &mut refusals,
     );
 
-    if let Some(raw_lists) = &raw_lists {
-        for (owner, policies) in &raw_lists.tables {
-            for (policy, entry) in policies {
-                let tables: Vec<&crate::surface::ListTable> = match entry {
-                    crate::surface::ListEntry::Singleton(table) => vec![table],
-                    crate::surface::ListEntry::Instanced(families) => families.values().collect(),
-                };
-                for table in tables {
-                    if let Some(rows) = &table.allowances {
-                        for (index, row) in rows.iter().enumerate() {
-                            if row.subject.is_none() {
-                                advisories.push(Finding::LegacyFingerprintRow {
-                                    path: format!("{DIRECTORY}/{LISTS_FILE}"),
-                                    row: index + 1,
-                                    pair: format!("{owner}:{policy}"),
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
     let lists = match raw_lists {
         Some(raw_lists) => list_tables(
             &raw_lists.tables,
@@ -2452,7 +2387,6 @@ fn load(
         owners: raw_owners.owners,
         root_owner,
         normalized_imports,
-        advisories,
         export_prefix,
         unpublished,
         partitions,
@@ -3648,8 +3582,14 @@ fn imported_rows(
     refusals: &mut Vec<Refusal>,
 ) -> BTreeMap<String, NormalizedImport> {
     let mut normalized: BTreeMap<String, NormalizedImport> = BTreeMap::new();
-    for row in rows {
-        let context = row.owner.as_deref().unwrap_or("");
+    for (index, row) in rows.iter().enumerate() {
+        if let Some(owner) = &row.owner {
+            refusals.push(Refusal::Malformed {
+                file: OWNERS_FILE,
+                message: format!("imports row {} asserts owner `{owner}` with retired spelling; replace `{{ owner = \"{owner}\", registry = \"{}\" }}` with `{{ registry = \"{}\", renames = {{ {owner} = \"{owner}\" }} }}`. The identity rename keeps the old assertion that the registry exports {owner}; a bare registry row silently drops it. The new form also accepts version-two registries. Update any template that generates this file, and keep the owner's registration and `may_cite` edges. Before conversion, delete imported-owner policy activations, `non_participating` attachments, and their list tables.", index + 1, row.registry, row.registry),
+            });
+            continue;
+        }
         let path = Path::new(&row.registry);
         if row.registry.is_empty()
             || !path
@@ -3657,7 +3597,7 @@ fn imported_rows(
                 .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
             refusals.push(Refusal::ImportedRegistry {
-                owner: context.to_owned(),
+                owner: String::new(),
                 registry: row.registry.clone(),
                 problem: "registry path must stay under the repository root".to_owned(),
             });
@@ -3688,16 +3628,6 @@ fn imported_rows(
         })();
         match loaded {
             Ok(document) => {
-                let legacy = row.owner.is_some();
-                if legacy && (row.prefix.is_some() || !row.renames.is_empty()) {
-                    refusals.push(Refusal::ImportedRegistry {
-                        owner: context.to_owned(),
-                        registry: row.registry.clone(),
-                        problem: "legacy owner assertion cannot mix with prefix or renames"
-                            .to_owned(),
-                    });
-                    continue;
-                }
                 let (local_owners, source_prefix) = match &document {
                     crate::export::VersionedRegistryDocument::V1(value) => {
                         (vec![value.source.owner.clone()], None)
@@ -3707,28 +3637,6 @@ fn imported_rows(
                         Some(value.source.export_prefix.as_str()),
                     ),
                 };
-                if legacy && !matches!(document, crate::export::VersionedRegistryDocument::V1(_)) {
-                    refusals.push(Refusal::ImportedRegistry {
-                        owner: context.to_owned(),
-                        registry: row.registry.clone(),
-                        problem: "legacy owner assertion requires a version-one registry"
-                            .to_owned(),
-                    });
-                    continue;
-                }
-                if let Some(asserted) = &row.owner
-                    && asserted != &local_owners[0]
-                {
-                    refusals.push(Refusal::ImportedRegistry {
-                        owner: asserted.clone(),
-                        registry: row.registry.clone(),
-                        problem: format!(
-                            "registry owner mismatch: expected {asserted}, found {}",
-                            local_owners[0]
-                        ),
-                    });
-                    continue;
-                }
                 let unknown_keys: Vec<_> = row
                     .renames
                     .keys()
@@ -3736,7 +3644,7 @@ fn imported_rows(
                     .collect();
                 if !unknown_keys.is_empty() {
                     refusals.push(Refusal::ImportedRegistry {
-                        owner: context.to_owned(),
+                        owner: String::new(),
                         registry: row.registry.clone(),
                         problem: format!(
                             "unknown rename keys {}; available local owners: {}",
@@ -3756,7 +3664,7 @@ fn imported_rows(
                     .is_some_and(|prefix| crate::label::Prefix::parse(prefix).is_none())
                 {
                     refusals.push(Refusal::ImportedRegistry {
-                        owner: context.to_owned(),
+                        owner: String::new(),
                         registry: row.registry.clone(),
                         problem: format!(
                             "invalid import prefix: {}",
@@ -3827,13 +3735,11 @@ fn imported_rows(
                         ))
                     } else if effective == root_owner {
                         Some("effective owner claims the local root_owner role".to_owned())
-                    } else if !legacy
-                        && non_participating.iter().any(|part| part.owner == effective)
-                    {
+                    } else if non_participating.iter().any(|part| part.owner == effective) {
                         Some("effective owner claims a local non_participating row".to_owned())
                     } else if nested.iter().any(|part| part.owner == effective) {
                         Some("nested rows require a local owner for the child partition; use a separate imported alias for external definitions".to_owned())
-                    } else if !legacy && policies.iter().any(|part| part.owner == effective) {
+                    } else if policies.iter().any(|part| part.owner == effective) {
                         Some("effective owner claims a local policy activation row".to_owned())
                     } else {
                         None
@@ -3870,7 +3776,7 @@ fn imported_rows(
                 }
             }
             Err(problem) => refusals.push(Refusal::ImportedRegistry {
-                owner: context.to_owned(),
+                owner: String::new(),
                 registry: row.registry.clone(),
                 problem,
             }),
@@ -4499,7 +4405,7 @@ fn codec_rows(
     }
 }
 
-/// Validate one fingerprint list.
+/// Validate one typed allowance list.
 fn allowance_rows(
     pair: &Pair,
     rows: &[crate::surface::AllowanceRow],
@@ -4509,37 +4415,26 @@ fn allowance_rows(
     let mut seen = BTreeSet::new();
 
     for (index, row) in rows.iter().enumerate() {
-        let identity = row.subject.as_ref().map_or_else(
-            || row.fingerprint.clone(),
-            |subject| format!("{} {:?}", subject.finding, subject.fields),
-        );
-        if row.subject.is_none() && !is_fingerprint(&row.fingerprint) {
-            refusals.push(Refusal::MalformedFingerprint {
-                fingerprint: row.fingerprint.clone(),
-            });
-
-            continue;
-        }
+        let identity = format!("{} {:?}", row.subject.finding, row.subject.fields);
 
         let Some(maximum) = positive(row.maximum) else {
             refusals.push(Refusal::NonPositiveMaximum {
-                row: format!("{pair}: allowance row {index}: {identity}"),
+                row: format!("{pair}: allowance row {}: {identity}", index + 1),
             });
 
             continue;
         };
 
-        if !seen.insert((row.fingerprint.clone(), row.subject.clone())) {
+        if !seen.insert(row.subject.clone()) {
             refusals.push(Refusal::DuplicateRow {
                 file: LISTS_FILE,
-                row: format!("{pair}: allowance row {index}: {identity}"),
+                row: format!("{pair}: allowance row {}: {identity}", index + 1),
             });
 
             continue;
         }
 
         parsed.push(Allowance {
-            fingerprint: row.fingerprint.clone(),
             subject: row.subject.clone(),
             maximum,
         });
@@ -4723,10 +4618,6 @@ fn non_participating_owners(
 }
 
 /// Validate the evidence behind each independently checked nested corpus.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "nested admission needs both declared and effective imported names"
-)]
 fn nested_corpora(
     root: &Path,
     rows: &[NestedCorpus],
@@ -4734,13 +4625,12 @@ fn nested_corpora(
     partitions: &[OwnerRow],
     imports: &[RawImportRow],
     normalized_imports: &BTreeMap<String, NormalizedImport>,
-    advisories: &mut Vec<Finding>,
     refusals: &mut Vec<Refusal>,
 ) -> Vec<NestedCorpus> {
     let mut nested = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         let imported = normalized_imports.contains_key(&row.owner)
-            || imports.iter().any(|import| import.owner.as_deref() == Some(&row.owner))
+            || imports.iter().any(|import| import.owner.as_deref() == Some(row.owner.as_str()))
             || imports.iter().any(|import| import.renames.values().any(|name| name == &row.owner))
             || refusals.iter().any(|refusal| matches!(refusal, Refusal::ImportedRegistry { owner, .. } if owner == &row.owner));
         let problem = if imported {
@@ -4766,30 +4656,37 @@ fn nested_corpora(
             });
         } else {
             match configuration(&root.join(&row.root)) {
-                Configuration::Present(child) => {
-                    for advisory in child.advisories() {
-                        let mut advisory = advisory.clone();
-                        match &mut advisory {
-                            Finding::LegacyImportRow { path, .. }
-                            | Finding::LegacyFingerprintRow { path, .. } => {
-                                *path = format!("{}/{path}", row.root);
-                            }
-                            _ => {}
-                        }
-                        if !advisories.contains(&advisory) {
-                            advisories.push(advisory);
-                        }
-                    }
+                Configuration::Present(_) => {
                     nested.push(row.clone());
                 }
                 Configuration::Refused(child) => refusals.push(Refusal::Malformed {
                     file: OWNERS_FILE,
-                    message: format!("nested[{}] (owner {}, root {}): root must hold a loadable .linter/ snapshot: {}", index + 1, row.owner, row.root, child.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")),
+                    message: format!("nested[{}] (owner {}, root {}): root must hold a loadable .linter/ snapshot: {}", index + 1, row.owner, row.root, child.iter().map(ToString::to_string).map(|message| prefix_nested_declarations(&message, &row.root)).collect::<Vec<_>>().join("; ")),
                 }),
             }
         }
     }
     nested
+}
+
+/// Prefix declaration locations, leaving registry values inside guidance untouched.
+fn prefix_nested_declarations(message: &str, root: &str) -> String {
+    message
+        .split(": ")
+        .map(|part| {
+            if part.contains(".linter/")
+                && std::path::Path::new(part)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+                && !part.contains(' ')
+            {
+                format!("{root}/{part}")
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 fn nested_directory(
@@ -4863,18 +4760,6 @@ const fn positive(maximum: i64) -> Option<u64> {
     } else {
         None
     }
-}
-
-/// Whether text is this producer's canonical fingerprint form.
-fn is_fingerprint(text: &str) -> bool {
-    let Some(digits) = text.strip_prefix(FINGERPRINT_PREFIX) else {
-        return false;
-    };
-
-    digits.len() == FINGERPRINT_DIGITS
-        && digits
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn unpublished_rows(

@@ -731,24 +731,6 @@ pub enum Finding {
         /// The governed folder.
         directory: String,
     },
-    /// An owner assertion uses the deprecated import spelling.
-    LegacyImportRow {
-        /// Declaration path, including any nested corpus prefix.
-        path: String,
-        /// One-based row in the import relation.
-        row: usize,
-        /// Asserted source owner.
-        owner: String,
-    },
-    /// A fingerprint allowance remains in the readable legacy form.
-    LegacyFingerprintRow {
-        /// Declaration path, including any nested corpus prefix.
-        path: String,
-        /// One-based row in its allowance table.
-        row: usize,
-        /// The owner and policy key.
-        pair: String,
-    },
     /// An environment head carries no mint, so its environment has no name.
     MintlessHead {
         /// The head as written.
@@ -1001,10 +983,8 @@ pub enum Finding {
         owner: String,
         /// Policy whose allowance row has excess capacity.
         policy: String,
-        /// Typed subject, when the row uses the current codec.
-        subject: Option<AllowanceSubject>,
-        /// Legacy digest, when the row uses the retired codec.
-        fingerprint: Option<String>,
+        /// The row's typed subject.
+        subject: AllowanceSubject,
         /// Declared occurrence ceiling.
         maximum: u64,
         /// Occurrences found by the complete observation.
@@ -1823,9 +1803,7 @@ impl Finding {
             Self::NearMiss { .. }
             | Self::NothingGoverned { .. }
             | Self::UngovernedActivation { .. }
-            | Self::VacuousSurface { .. }
-            | Self::LegacyImportRow { .. }
-            | Self::LegacyFingerprintRow { .. } => Severity::Warning,
+            | Self::VacuousSurface { .. } => Severity::Warning,
             _ => Severity::Failure,
         }
     }
@@ -1931,8 +1909,6 @@ impl Finding {
             Self::TraversalFailure { .. }
             | Self::UnderivablePackageName { .. }
             | Self::UnderivableFolderMatrix { .. }
-            | Self::LegacyImportRow { .. }
-            | Self::LegacyFingerprintRow { .. }
             | Self::InactiveProseOwner { .. }
             | Self::NothingGoverned { .. }
             | Self::UngovernedActivation { .. }
@@ -2031,8 +2007,6 @@ impl Finding {
             Self::UnderivableAssetName { .. } => "underivable_asset_name",
             Self::UnderivablePackageName { .. } => "underivable_package_name",
             Self::UnderivableFolderMatrix { .. } => "underivable_folder_matrix",
-            Self::LegacyImportRow { .. } => "legacy_import_row",
-            Self::LegacyFingerprintRow { .. } => "legacy_fingerprint_row",
             Self::MintlessHead { .. } => "mintless_head",
             Self::HeadlessMint { .. } => "headless_mint",
             Self::UncataloguedHead { .. } => "uncatalogued_head",
@@ -2485,14 +2459,6 @@ impl fmt::Display for Finding {
                 formatter,
                 "{directory}: folder derives no valid test matrix label; rename the folder or deactivate `projection.test-matrices-current` for its owner"
             ),
-            Self::LegacyImportRow { path, row, owner } => write!(
-                formatter,
-                "{path}: imports row {row} asserts owner `{owner}` with deprecated spelling; remove imported-owner activations in the `policies.toml` beside this file, `non_participating` attachments, and their tables in the `lists.toml` beside this file, if any; then use `registry` with `renames = {{ {owner} = \"{owner}\" }}`; preserve registration and `may_cite` edges, and update any template that generates this file"
-            ),
-            Self::LegacyFingerprintRow { path, row, pair } => write!(
-                formatter,
-                "{path}: {pair} allowance row {row} uses a deprecated fingerprint; delete fingerprint rows, run `burn --append`, and review the diff"
-            ),
             Self::MintlessHead { head, location } => {
                 write!(
                     formatter,
@@ -2662,30 +2628,26 @@ impl fmt::Display for Finding {
                 owner,
                 policy,
                 subject,
-                fingerprint,
                 maximum,
                 observed,
                 location,
             } => write!(
                 formatter,
                 "{location}: {owner}/{policy} allowance {} permits {maximum}, but {observed} stand; run superloop-lint burn --write --root {root} --owner {owner} --policy {policy}",
-                subject.as_ref().map_or_else(
-                    || fingerprint.as_deref().unwrap_or("legacy row").to_owned(),
-                    |subject| {
-                        let fields = subject
-                            .fields
-                            .iter()
-                            .map(|(key, value)| match value {
-                                SubjectField::Scalar(value) => format!("{key}={value}"),
-                                SubjectField::Labels(values) => {
-                                    format!("{key}=[{}]", values.join(", "))
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        format!("{} {fields}", subject.finding)
-                    }
-                )
+                {
+                    let fields = subject
+                        .fields
+                        .iter()
+                        .map(|(key, value)| match value {
+                            SubjectField::Scalar(value) => format!("{key}={value}"),
+                            SubjectField::Labels(values) => {
+                                format!("{key}=[{}]", values.join(", "))
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!("{} {fields}", subject.finding)
+                }
             ),
             Self::UndeclaredBurnSurface {
                 family,

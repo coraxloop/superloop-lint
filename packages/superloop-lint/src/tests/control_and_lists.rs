@@ -9,13 +9,11 @@
 //! |------|------|-------|
 //! | [`empty_family_allowance_checks_and_writes_unchanged`] | control | An empty family-keyed allowance table grants no capacity, passes check, and leaves list bytes unchanged in write maintenance. |
 //! | [`generated_path_count_moves_in_one_direction_at_a_time`] | control | Generated append raises path counts and write lowers them without changing an idempotent append. |
-//! | [`incomplete_fingerprint_observation_preserves_its_rows`] | control | An evaluation failure keeps legacy allowance rows untouched and explains why. |
 //! | [`unsupported_observer_keeps_rows_with_explanation`] | control | Unsupported reference migration observation leaves rows in place and explains its incomplete coverage. A reference migration without a generated observer retains its declared rows. |
-//! | [`unsupported_allowance_row_explains_manual_removal`] | control | An unsupported allowance row remains in place with a manual-removal explanation and no failure. |
+//! | [`unsupported_allowance_row_explains_manual_removal`] |  | — |
 //! | [`generated_profile_allowance_uses_the_emitted_subject`] | control | The generator records the parsed profile label and audit reads the resulting typed row. |
 //! | [`typed_subject_raises_and_partially_lowers`] | control | A typed citation row rises from one occurrence to two and lowers back to one. A typed subject is raised and lowered by its observed occurrence count. |
 //! | [`analysis_tolerance_stays_aligned_beside_unused_capacity`] | control | A tolerated analysis citation keeps its flag beside an unused allowance row. |
-//! | [`maintenance_marks_legacy_allowance_stale`] | control | A complete observation treats a legacy digest as stale despite current typed findings. A legacy digest is stale even when the current finding has a typed subject. |
 //! | [`capacity_finding_keeps_neighbor_tolerance_aligned`] | control | A repaired typed row produces untolerated capacity while the surviving profile finding stays tolerated. |
 //! | [`generated_selectors_and_audit_leave_unselected_bytes_alone`] | control | Exact selectors constrain writes, and audit reports without moving the list. |
 //! | [`reach_uses_the_declaration_owner_and_unknown_producers_stay_unknown`] | control | A reach finding's subject is not its repairing owner, and a shared profile variant needs explicit producer context to become admissible. |
@@ -454,33 +452,6 @@ fn generated_path_count_moves_in_one_direction_at_a_time() {
     );
 }
 
-/// An evaluation failure keeps legacy allowance rows untouched and explains why.
-///
-/// ´claim:control:incomplete-observation-preserves-allowance-rows´
-/// ´test:crate:incomplete-fingerprint-observation-preserves-its-rows´
-#[test]
-fn incomplete_fingerprint_observation_preserves_its_rows() {
-    let root = label_tree();
-    let legacy = format!(
-        "namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[PROJECTA.\"labels.mints-well-formed\"]\nallowances = [{{ fingerprint = \"sha256:{}\", maximum = 2 }}]\n",
-        "a".repeat(64)
-    );
-    write(root.path(), ".linter/lists.toml", &legacy);
-    let before = std::fs::read(root.path().join(".linter/lists.toml")).expect("list bytes");
-    let result = generated(root.path(), MaintenanceMode::Write);
-    assert_eq!(result["targets"][0]["coverage"], "evaluation_failed");
-    assert_eq!(result["skipped_pairs"].as_array().map(Vec::len), Some(1));
-    assert_eq!(result["converged"], false);
-    assert_eq!(
-        result["targets"][0]["removed"].as_array().map(Vec::len),
-        Some(0)
-    );
-    assert_eq!(
-        std::fs::read(root.path().join(".linter/lists.toml")).expect("list bytes"),
-        before
-    );
-}
-
 /// Unsupported reference migration observation leaves rows in place and explains its incomplete coverage.
 ///
 /// A reference migration without a generated observer retains its declared rows.
@@ -509,10 +480,7 @@ fn unsupported_observer_keeps_rows_with_explanation() {
     assert_eq!(std::fs::read(&lists).expect("lists after"), before);
 }
 
-/// An unsupported allowance row remains in place with a manual-removal explanation and no failure.
-///
-///
-/// ´claim:control:unsupported-allowance-row-explains-manual-removal´
+/// An unsupported typed row stays in place with a manual-removal direction and no failure.
 /// ´test:crate:unsupported-allowance-row-explains-manual-removal´
 #[test]
 fn unsupported_allowance_row_explains_manual_removal() {
@@ -529,12 +497,11 @@ fn unsupported_allowance_row_explains_manual_removal() {
     );
     let path = root.path().join(".linter/lists.toml");
     let lists = std::fs::read_to_string(&path).expect("lists");
-    let legacy = format!("sha256:{}", "a".repeat(64));
     write(
         root.path(),
         ".linter/lists.toml",
         &format!(
-            "{lists}\n[PROJECTA.\"assembly.publications-current\"]\nallowances = [{{ fingerprint = \"{legacy}\", maximum = 1 }}]\n"
+            "{lists}\n[PROJECTA.\"assembly.publications-current\"]\nallowances = [{{ finding = \"duplicate_mint\", label = \"rule:fixture:one\", maximum = 1 }}]\n"
         ),
     );
     let before = std::fs::read(&path).expect("before");
@@ -742,39 +709,6 @@ fn analysis_tolerance_stays_aligned_beside_unused_capacity() {
         capacity
             .message
             .contains(&format!("--root {}", root.path().display()))
-    );
-}
-
-/// A complete observation treats a legacy digest as stale despite current typed findings.
-///
-/// A legacy digest is stale even when the current finding has a typed subject.
-///
-/// ´claim:control:maintenance-marks-legacy-allowance-stale´
-/// ´test:crate:maintenance-marks-legacy-allowance-stale´
-#[test]
-fn maintenance_marks_legacy_allowance_stale() {
-    let root = profile_tree();
-    let path = root.path().join(".linter/lists.toml");
-    let lists = std::fs::read_to_string(&path).expect("lists");
-    let legacy = format!(
-        "{{ fingerprint = \"sha256:{}\", maximum = 1 }}",
-        "a".repeat(64)
-    );
-    write(
-        root.path(),
-        ".linter/lists.toml",
-        &lists.replacen("allowances = []", &format!("allowances = [{legacy}]"), 1),
-    );
-    let audited = generated(root.path(), MaintenanceMode::Audit);
-    assert!(
-        audited["targets"]
-            .as_array()
-            .expect("targets")
-            .iter()
-            .any(|target| target["stale"].as_array().is_some_and(|rows| rows
-                .iter()
-                .any(|row| row["identity"]["fingerprint"].as_str().is_some()))),
-        "{audited}"
     );
 }
 

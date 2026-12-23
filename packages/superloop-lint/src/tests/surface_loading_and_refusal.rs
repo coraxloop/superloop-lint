@@ -43,7 +43,7 @@
 //! | [`an_unparseable_pattern_refuses_the_snapshot`] | snapshot | A pattern the engine will not compile is a refusal rather than a row that matches nothing, so a declaration whose regex is broken is refused where it is written instead of silently accounting no file. A pattern that merely uses the language's reach — the metacharacters the retired closed grammar refused — is an ordinary row and loads. |
 //! | [`an_exact_duplicate_row_refuses_the_snapshot`] | snapshot | A row written twice adds no set and hides which of the two a reader is looking at, so an exact duplicate is a schema defect in every relation the snapshot carries. The partition is now guarded by its names as the exclusion set always was, and the two rules meet rather than replace each other: one name over two rows refuses before their reaches are compared, and two names over one reach is still one row written twice. A row naming no region refuses in the surface's own words, because a reader who wrote the nameless spelling was writing what was lawful before the ruling. |
 //! | [`every_pair_carries_one_list_in_its_own_codec`] | snapshot | Every activated pair has exactly one list, in the codec its policy selects. A pair with no list, a list at a pair nothing activates, and a list written in the other codec are three ways of failing that, and each refuses. |
-//! | [`a_row_identity_and_ceiling_are_held_to_their_forms`] | snapshot | A row's identity and its ceiling are held to their forms: a non-canonical fingerprint, a path display that does not decode, and a ceiling that is not a positive integer are each refused rather than repaired. |
+//! | [`a_row_identity_and_ceiling_are_held_to_their_forms`] | snapshot | A retired fingerprint row and a malformed path both refuse. |
 //! | [`a_path_count_row_is_filed_under_its_own_owner`] | snapshot | A path-count row is filed under the owner the inclusion relation attributes its file to, and a row filed elsewhere is a defect of the snapshot rather than a disagreement with the tree — so it is refused without the tree being consulted at all. |
 //! | [`a_refusal_carries_every_defect_it_found`] | snapshot | Every refusal a snapshot carries is collected rather than only the first, because a caller repairing a declaration wants the whole list and a second run to learn there is more is a poor way to find out. |
 //! | [`the_scenario_document_declares_the_range_the_matrix_numbered`] | snapshot | The scenario document's set declares exactly the marked ordinal the retired matrix numbered: the mark, and one through ninety-one inclusive. The claim is equivalence with the value the compiled constant carried, because a payload that moved when it was written down would be a new bound rather than the same one relocated. |
@@ -193,13 +193,13 @@ use = "abstract"
 fn refused_imported_owner_rows(document: &str) {
     let owners = OWNERS.replace(
         "owners = [\"PROJECTB\"]",
-        "owners = [\"PROJECTB\", \"EXTERNAL\"]\nimports = [{ owner = \"EXTERNAL\", registry = \".linter/imports/external.toml\" }]",
+        "owners = [\"PROJECTB\", \"EXTERNAL\"]\nimports = [{ registry = \".linter/imports/external.toml\", renames = { EXTERNAL = \"EXTERNAL\" } }]",
     );
     let policies = "policies = [{ owner = \"EXTERNAL\", policy = \"labels.mints-well-formed\" }, { owner = \"EXTERNAL\", policy = \"labels.refused-patterns\" }]\n";
     let lists = "[EXTERNAL.\"labels.mints-well-formed\"]\nallowances = []\n[EXTERNAL.\"labels.refused-patterns\"]\nallowances = []\n";
     for (version, owner, registry) in [
         (
-            "legacy",
+            "version-one",
             "EXTERNAL",
             "namespace = \"class.linter.labels\"\nversion = [1, 0, 0]\nlabels = []\n[source]\nowner = \"EXTERNAL\"\ncommit = \"unknown\"\n[kinds]\nenvironments = [{ environment = \"Rule\", kind = \"rule\" }]\nextensions = [{ environment = \"Note\", kind = \"rem\" }]\nreserved = [\"test\"]\nreserved_extensions = [\"todo\"]\n",
         ),
@@ -212,8 +212,8 @@ fn refused_imported_owner_rows(document: &str) {
         let owner_document = owners.replace("EXTERNAL", owner);
         let owner_document = if version == "roster" {
             owner_document.replace(
-                "owner = \"EXTERNAL-CONCEPT\", registry = \".linter/imports/external.toml\"",
-                "registry = \".linter/imports/external.toml\", prefix = \"EXTERNAL\"",
+                "renames = { EXTERNAL-CONCEPT = \"EXTERNAL-CONCEPT\" }",
+                "prefix = \"EXTERNAL\"",
             )
         } else {
             owner_document
@@ -230,36 +230,38 @@ fn refused_imported_owner_rows(document: &str) {
         let imported_document = document.replace("PROJECTB", owner);
         std::fs::write(
             root.path().join(DIRECTORY).join("policy-refused.toml"),
-            imported_document,
+            &imported_document,
         )
         .expect("imported selection");
         let found = refusals(&root);
-        if version == "roster" {
-            assert!(
-                found.iter().any(|refusal| matches!(
-                    refusal,
-                    Refusal::ImportedRegistry { problem, .. }
-                        if problem.contains("effective owner claims a local policy activation row")
-                )),
-                "{version}: {found:?}"
-            );
-            continue;
-        }
         assert!(
             found.iter().any(|refusal| matches!(
                 refusal,
-                Refusal::Declaration { message, .. }
-                    if message.contains(&format!("{owner}: imported owners cannot activate labels.refused-patterns"))
+                Refusal::ImportedRegistry { problem, .. }
+                    if problem.contains("effective owner claims a local policy activation row")
             )),
             "{version}: {found:?}"
         );
+        let selection_root = tree(&owner_document, ENVIRONMENTS, POLICIES, LISTS);
+        let selection_imports = selection_root.path().join(DIRECTORY).join("imports");
+        std::fs::create_dir_all(&selection_imports).expect("import directory");
+        std::fs::write(selection_imports.join("external.toml"), registry).expect("registry");
+        std::fs::write(
+            selection_root
+                .path()
+                .join(DIRECTORY)
+                .join("policy-refused.toml"),
+            imported_document,
+        )
+        .expect("imported selection");
+        let selected = refusals(&selection_root);
         assert!(
-            found.iter().any(|refusal| matches!(
+            selected.iter().any(|refusal| matches!(
                 refusal,
                 Refusal::Declaration { message, .. }
-                    if message.contains(&format!("{owner}: imported owners cannot declare labels.refused-patterns selections"))
+                    if message.contains("imported owners cannot declare") && message.contains("selections")
             )),
-            "{version}: {found:?}"
+            "{version}: {selected:?}"
         );
         assert!(
             !found.iter().any(|refusal| matches!(
@@ -2238,10 +2240,7 @@ fn every_pair_carries_one_list_in_its_own_codec() {
     );
 }
 
-/// A row's identity and its ceiling are held to their forms: a
-/// non-canonical fingerprint, a path display that does not decode, and a
-/// ceiling that is not a positive integer are each refused rather than
-/// repaired.
+/// A retired fingerprint row and a malformed path both refuse.
 ///
 /// ´claim:snapshot:a-row-identity-and-ceiling-are-held-to-their-forms´
 /// ´test:crate:a-row-identity-and-ceiling-are-held-to-their-forms´
@@ -2249,19 +2248,10 @@ fn every_pair_carries_one_list_in_its_own_codec() {
 fn a_row_identity_and_ceiling_are_held_to_their_forms() {
     let lists = "[PROJECTB.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }]\n";
     let root = tree(OWNERS, ENVIRONMENTS, POLICIES, lists);
-    assert!(refusals(&root).contains(&Refusal::MalformedFingerprint {
-        fingerprint: String::from("sha256:00"),
-    }));
-
-    let digest = format!("sha256:{}", "a".repeat(64));
-    let lists = format!(
-        "[PROJECTB.\"labels.mints-well-formed\"]\nallowances = [{{ fingerprint = \"{digest}\", maximum = 0 }}]\n"
-    );
-    let root = tree(OWNERS, ENVIRONMENTS, POLICIES, &lists);
     assert!(
         refusals(&root)
             .iter()
-            .any(|refusal| matches!(refusal, Refusal::NonPositiveMaximum { .. }))
+            .any(|refusal| matches!(refusal, Refusal::Malformed { message, .. } if message.contains("delete the fingerprint rows")))
     );
 
     let policies = "policies = [\

@@ -14,7 +14,7 @@
 //! | [`missing_cited_pairs_name_the_declared_root`] | report | Missing prerequisites retain the declared root and citing owner names. |
 //! | [`a_finding_in_a_file_named_with_a_percent_is_attributed_to_its_pair`] | report | A near miss in a file whose name contains a literal percent is counted against its pair and prints the percent in the reversible display. |
 //! | [`a_surface_reach_counts_the_paths_under_a_partial_opening`] | report | A declared surface opening inside a component counts every participating path under its containing directory, including a different file name, because reach locates the census rather than filtering it by admission. |
-//! | [`typed_allowances_count_subjects_per_pair`] | report | Typed rows admit subject occurrences per owner-policy pair across files; legacy rows and maintenance findings admit none. |
+//! | [`typed_allowances_count_subjects_per_pair`] | report | Typed rows admit subject occurrences per owner-policy pair across files; maintenance findings admit none. |
 //! | [`refused_maintenance_table`] | application | Typed refused subjects consume capacity per owner and remain stable on movement. |
 
 mod assemble;
@@ -773,7 +773,7 @@ impl<'a> EmittingPolicy<'a> {
 }
 
 /// Count every finding against the pair that produced it and return the report
-/// positions admitted by fingerprint allowances.
+/// positions admitted by typed allowances.
 ///
 /// A finding belongs to a pair when the pair's policy is the programme that
 /// emitted it and the pair's owner is the owner whose share it stands in. What
@@ -861,10 +861,9 @@ fn attribute_findings(
             continue;
         }
         for row in rows {
-            let observed = row
-                .subject
-                .as_ref()
-                .and_then(|subject| seen.get(&(pair.clone(), subject.clone())).copied())
+            let observed = seen
+                .get(&(pair.clone(), row.subject.clone()))
+                .copied()
                 .unwrap_or_default();
             if row.maximum <= observed {
                 continue;
@@ -875,7 +874,6 @@ fn attribute_findings(
                 owner: pair.owner.clone(),
                 policy: pair.policy.clone(),
                 subject: row.subject.clone(),
-                fingerprint: row.subject.is_none().then(|| row.fingerprint.clone()),
                 maximum: row.maximum,
                 observed,
                 location: Location::new(&lists_path, &lists_text, offset),
@@ -939,19 +937,14 @@ fn allowance_row_offset(text: &str, pair: &Pair, row: &crate::snapshot::Allowanc
                 let Some(fields) = table.get("row").and_then(toml::Value::as_table) else {
                     continue;
                 };
-                let matches = row.subject.as_ref().map_or_else(
-                    || {
-                        fields.get("fingerprint").and_then(toml::Value::as_str)
-                            == Some(row.fingerprint.as_str())
-                    },
-                    |subject| {
-                        fields.get("finding").and_then(toml::Value::as_str)
-                            == Some(subject.finding.as_str())
-                            && subject.fields.iter().all(|(name, value)| {
-                                toml::Value::try_from(value).ok().as_ref() == fields.get(name)
-                            })
-                    },
-                );
+                let subject = &row.subject;
+                let matches = {
+                    fields.get("finding").and_then(toml::Value::as_str)
+                        == Some(subject.finding.as_str())
+                        && subject.fields.iter().all(|(name, value)| {
+                            toml::Value::try_from(value).ok().as_ref() == fields.get(name)
+                        })
+                };
                 if matches {
                     return offset + start;
                 }
@@ -981,7 +974,7 @@ fn subject_is_tolerated(
         return false;
     };
     rows.iter()
-        .find(|row| row.subject.as_ref() == Some(&subject))
+        .find(|row| row.subject == subject)
         .is_some_and(|row| *occurrence <= row.maximum)
 }
 
@@ -1296,14 +1289,13 @@ mod tests {
     fn unused_capacity_location_selects_exact_row() {
         let text = "[ALPHA.\"labels.mints-well-formed\"]\nallowances = [\n { finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 },\n]\n[BETA.\"labels.mints-well-formed\"]\nallowances = [\n { finding    = \"duplicate_mint\", label = \"rule:transport:other\", maximum = 2 },\n]\n";
         let row = Allowance {
-            fingerprint: String::new(),
-            subject: Some(AllowanceSubject {
+            subject: AllowanceSubject {
                 finding: "duplicate_mint".into(),
                 fields: BTreeMap::from([(
                     "label".into(),
                     SubjectField::Scalar("rule:transport:other".into()),
                 )]),
-            }),
+            },
             maximum: 2,
         };
         let offset = allowance_row_offset(
@@ -1315,11 +1307,10 @@ mod tests {
 
         let quoted = "[\"DEMO-CONCEPT\".\"labels.refused-patterns\"]\nallowances = [\n  { finding = \"refused_word\", text = \"cargo\", maximum = 2 },\n]\n";
         let refused_row = Allowance {
-            fingerprint: String::new(),
-            subject: Some(AllowanceSubject {
+            subject: AllowanceSubject {
                 finding: "refused_word".into(),
                 fields: BTreeMap::from([("text".into(), SubjectField::Scalar("cargo".into()))]),
-            }),
+            },
             maximum: 2,
         };
         assert_eq!(
@@ -1714,7 +1705,7 @@ mod tests {
         assert_eq!(activations[0]["surface_paths"], 3);
     }
 
-    /// Typed rows admit subject occurrences per owner-policy pair across files; legacy rows and maintenance findings admit none.
+    /// Typed rows admit subject occurrences per owner-policy pair across files; maintenance findings admit none.
     ///
     /// ´claim:report:typed-allowances-count-subjects-per-pair´
     /// ´test:unit:typed-allowances-count-subjects-per-pair´
@@ -1730,8 +1721,7 @@ mod tests {
         let pair = Pair::singleton("PROJECTA", "labels.citations-local-resolve");
         let other = Pair::singleton("PROJECTB", "labels.citations-local-resolve");
         let rows = Rows::Allowances(vec![Allowance {
-            fingerprint: String::new(),
-            subject: Some(subject.clone()),
+            subject: subject.clone(),
             maximum: 2,
         }]);
         let lists = BTreeMap::from([(pair.clone(), rows.clone()), (other.clone(), rows)]);
@@ -1748,21 +1738,11 @@ mod tests {
             inactive_prose: false,
         };
         assert_eq!(moved.allowance_subject(), Some(subject.clone()));
-        let legacy = BTreeMap::from([(
-            pair.clone(),
-            Rows::Allowances(vec![Allowance {
-                fingerprint: format!("sha256:{}", "a".repeat(64)),
-                subject: None,
-                maximum: 2,
-            }]),
-        )]);
-        assert!(!subject_is_tolerated(&pair, &moved, &legacy, &mut seen));
         let capacity = Finding::UnusedAllowanceCapacity {
             root: ".".into(),
             owner: pair.owner.clone(),
             policy: pair.policy.clone(),
-            subject: Some(subject),
-            fingerprint: None,
+            subject,
             maximum: 2,
             observed: 1,
             location: Location::new(".linter/lists.toml", "allowances = []\n", 0),
@@ -1826,8 +1806,7 @@ mod tests {
         let rows: Vec<_> = cases
             .iter()
             .map(|(finding, maximum)| Allowance {
-                fingerprint: String::new(),
-                subject: finding.allowance_subject(),
+                subject: finding.allowance_subject().expect("typed subject"),
                 maximum: *maximum,
             })
             .collect();

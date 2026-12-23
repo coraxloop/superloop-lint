@@ -14,6 +14,8 @@
 //! | Test | Area | Claim |
 //! |------|------|-------|
 //! | [`malformed_allowance_names_row_and_required_shape`] |  | — |
+//! | [`retired_allowance_rows_report_every_position`] |  | — |
+//! | [`retired_and_malformed_allowances_report_together`] |  | — |
 //! | [`typed_allowance_requires_exact_subject_fields`] |  | — |
 //! | [`empty_singleton_and_reserved_family_names_keep_their_shapes`] |  | — |
 
@@ -228,15 +230,24 @@ impl<'de> Deserialize<'de> for ListDocument {
     {
         let raw = RawListDocument::deserialize(deserializer)?;
         let mut tables = BTreeMap::new();
+        let mut errors = Vec::new();
         for (owner, policies) in raw.tables {
-            let mut decoded = BTreeMap::new();
+            let mut decoded: BTreeMap<String, ListEntry> = BTreeMap::new();
             for (policy, value) in policies {
-                let entry = value
-                    .try_into()
-                    .map_err(|error| D::Error::custom(format!("{owner} : {policy}: {error}")))?;
-                decoded.insert(policy, entry);
+                match value.try_into() {
+                    Ok(entry) => {
+                        decoded.insert(policy, entry);
+                    }
+                    Err(error) => errors.push(format!(
+                        "{owner} : {policy}: {}",
+                        error.to_string().trim_end()
+                    )),
+                }
             }
             tables.insert(owner, decoded);
+        }
+        if !errors.is_empty() {
+            return Err(D::Error::custom(errors.join("; ")));
         }
         Ok(Self {
             _namespace: raw.namespace,
@@ -272,19 +283,27 @@ impl<'de> Deserialize<'de> for ListEntry {
                 .map_err(D::Error::custom)
         } else {
             let mut families = BTreeMap::new();
+            let mut errors = Vec::new();
             for (name, family) in table {
-                let decoded = decode_list_table(family.clone())
-                    .map_err(|error| D::Error::custom(format!("family {name}: {error}")))?;
+                let decoded = match decode_list_table(family.clone()) {
+                    Ok(decoded) => decoded,
+                    Err(error) => {
+                        errors.push(format!("family {name}: {error}"));
+                        continue;
+                    }
+                };
                 if decoded
                     .allowances
                     .as_ref()
                     .is_some_and(|rows| !rows.is_empty())
                 {
-                    return Err(D::Error::custom(format!(
-                        "family {name}: non-empty allowance rows require an owner-policy key without a family"
-                    )));
+                    errors.push(format!("family {name}: non-empty allowance rows require an owner-policy key without a family"));
+                    continue;
                 }
                 families.insert(name.clone(), decoded);
+            }
+            if !errors.is_empty() {
+                return Err(D::Error::custom(errors.join("; ")));
             }
             Ok(Self::Instanced(families))
         }
@@ -296,13 +315,35 @@ fn decode_list_table(value: toml::Value) -> Result<ListTable, String> {
         return Err("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables".into());
     };
     if let Some(rows) = table.get("allowances").and_then(toml::Value::as_array) {
+        let mut retired = Vec::new();
+        let mut malformed = Vec::new();
         for (index, row) in rows.iter().enumerate() {
+            if row.get("fingerprint").is_some() {
+                retired.push(index + 1);
+                continue;
+            }
             let decoded: Result<AllowanceRow, toml::de::Error> = row.clone().try_into();
             if let Err(error) = decoded {
-                return Err(format!(
-                    "allowances row {index}: typed allowances require finding, its exact subject fields, and a positive maximum; legacy fingerprint rows are decode-only: {error}"
+                malformed.push(format!(
+                    "allowances row {}: typed allowances require finding, its exact subject fields, and a positive maximum: {}",
+                    index + 1,
+                    error.to_string().trim_end()
                 ));
             }
+        }
+        if !retired.is_empty() {
+            let rows = retired
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let noun = if retired.len() == 1 { "row" } else { "rows" };
+            malformed.insert(0, format!(
+                "allowances {noun} {rows}: fingerprint allowance rows are retired; delete the fingerprint rows, then run `burn --append` and review the diff"
+            ));
+        }
+        if !malformed.is_empty() {
+            return Err(malformed.join("; "));
         }
     }
     value.try_into().map_err(|error| format!("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables: {error}"))
@@ -317,11 +358,10 @@ pub struct ListTable {
     pub(crate) paths: Option<Vec<String>>,
 }
 
-/// One decoded typed allowance or a decode-only legacy fingerprint row.
+/// One decoded typed allowance.
 #[derive(Debug)]
 pub struct AllowanceRow {
-    pub(crate) fingerprint: String,
-    pub(crate) subject: Option<crate::finding::AllowanceSubject>,
+    pub(crate) subject: crate::finding::AllowanceSubject,
     pub(crate) maximum: i64,
 }
 
@@ -338,21 +378,6 @@ impl<'de> Deserialize<'de> for AllowanceRow {
             .remove("maximum")
             .and_then(|v| v.as_integer())
             .ok_or_else(|| D::Error::custom("maximum must be a positive integer"))?;
-        if let Some(fingerprint) = table.remove("fingerprint") {
-            let Some(fingerprint) = fingerprint.as_str() else {
-                return Err(D::Error::custom("fingerprint must be a string"));
-            };
-            if !table.is_empty() {
-                return Err(D::Error::custom(
-                    "legacy fingerprint row expects only fingerprint and maximum",
-                ));
-            }
-            return Ok(Self {
-                fingerprint: fingerprint.to_owned(),
-                subject: None,
-                maximum,
-            });
-        }
         let Some(finding) = table
             .remove("finding")
             .and_then(|v| v.as_str().map(str::to_owned))
@@ -424,8 +449,7 @@ impl<'de> Deserialize<'de> for AllowanceRow {
             )));
         }
         Ok(Self {
-            fingerprint: String::new(),
-            subject: Some(crate::finding::AllowanceSubject { finding, fields }),
+            subject: crate::finding::AllowanceSubject { finding, fields },
             maximum,
         })
     }
@@ -508,15 +532,44 @@ mod list_diagnostic_tests {
         };
         assert!(message.contains("DOCS"), "{message}");
         assert!(message.contains("labels.mints-well-formed"), "{message}");
-        assert!(message.contains("row 0"), "{message}");
+        assert!(message.contains("row 1"), "{message}");
+        assert!(message.contains("delete the fingerprint rows"), "{message}");
         assert!(
-            message.contains("maximum must be a positive integer"),
+            message.contains(
+                "delete the fingerprint rows, then run `burn --append` and review the diff"
+            ),
             "{message}"
         );
+    }
+
+    /// One decoding pass names every retired row in a table.
+    /// ´test:unit:retired-allowance-rows-report-every-position´
+    #[test]
+    fn retired_allowance_rows_report_every_position() {
+        let text = "[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }, { fingerprint = \"sha256:11\", maximum = 1 }]\n[DOCS.\"labels.mints-kind-conform\"]\nallowances = [{ fingerprint = \"sha256:22\", maximum = 1 }]\n";
+        let error = toml::from_str::<super::ListDocument>(text).expect_err("retired rows");
+        let message = error.to_string();
+        assert!(message.contains("allowances rows 1, 2"), "{message}");
         assert!(
-            message.contains("legacy fingerprint rows are decode-only"),
+            message.contains("labels.mints-kind-conform: allowances row 1"),
             "{message}"
         );
+        assert!(message.contains("burn --append"), "{message}");
+    }
+
+    /// A malformed typed row and a retired row are reported together without separator breaks.
+    /// ´test:unit:retired-and-malformed-allowances-report-together´
+    #[test]
+    fn retired_and_malformed_allowances_report_together() {
+        let text = "[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }, { finding = \"duplicate_mint\", maximum = 1 }]\n";
+        let error = toml::from_str::<super::ListDocument>(text).expect_err("both rows refuse");
+        let message = error.to_string();
+        assert!(
+            message.contains("allowances row 1: fingerprint"),
+            "{message}"
+        );
+        assert!(message.contains("allowances row 2: typed"), "{message}");
+        assert!(!message.contains("\n; "), "{message}");
     }
 
     /// ´test:unit:typed-allowance-requires-exact-subject-fields´
@@ -530,11 +583,7 @@ mod list_diagnostic_tests {
             panic!("singleton")
         };
         assert_eq!(
-            table.allowances.as_ref().expect("rows")[0]
-                .subject
-                .as_ref()
-                .expect("subject")
-                .finding,
+            table.allowances.as_ref().expect("rows")[0].subject.finding,
             "unresolved_citation_blocked_import"
         );
         let surplus = valid.replace("maximum = 3", "path = \"docs/a.md\", maximum = 3");
@@ -563,7 +612,7 @@ mod list_diagnostic_tests {
             empty_allowance.tables["DOCS"]["labels.mints-well-formed"],
             super::ListEntry::Instanced(_)
         ));
-        let nonempty = "[DOCS.\"labels.mints-well-formed\".sample]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }]\n";
+        let nonempty = "[DOCS.\"labels.mints-well-formed\".sample]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }]\n";
         let error =
             toml::from_str::<ListDocument>(nonempty).expect_err("nonempty family allowance");
         let message = error.to_string();

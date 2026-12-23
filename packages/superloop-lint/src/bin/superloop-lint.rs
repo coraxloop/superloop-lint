@@ -299,8 +299,9 @@ enum Command {
     /// verification is the fourth reading and the default. For example, run
     /// `burn --audit --owner PROJECTA --policy labels.citations-local-resolve`
     /// to preview, then `burn --append` to add current debt and `burn --write`
-    /// after repair to remove unused capacity. Delete deprecated fingerprint
-    /// rows, run `burn --append`, and review the diff. No mode reads stdin.
+    /// after repair to remove unused capacity. Fingerprint allowance rows
+    /// refuse: delete them, then run `burn --append` and review the diff.
+    /// No mode reads stdin.
     Burn {
         /// Repository root whose burn lists are censused.
         #[arg(long, default_value = ".")]

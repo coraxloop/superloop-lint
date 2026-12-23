@@ -30,6 +30,7 @@
 //! | [`empty_imported_owner_remains_external_in_root_prose`] | layers | A version-two roster owner with no labels remains external to root prose and a missing label receives the ordinary unresolved result. |
 //! | [`imported_owner_override_and_rename_are_registered_effective_names`] | layers | An explicit rename wins over the import prefix, and the remaining local owner takes the override. Override and rename use the explicit source-owner roster, never a split alias. |
 //! | [`new_form_version_one_import_keeps_its_complete_owner`] | layers | A new-form import of version one retains its complete published owner when no override is given. |
+//! | [`bare_version_one_import_does_not_assert_registry_owner`] |  | — |
 //! | [`import_override_refuses_unknown_keys_and_unregistered_aliases`] | layers | Unknown rename keys and effective owners absent from registration refuse the snapshot. |
 //! | [`refuses_an_unreached_imported_owner_in_the_root_corpus_prose`] | layers | Without a declared row, the same resolved root-prose citation of an imported owner raises an unreached-import finding, not a policy import. The declared root identity is PROJECTA; the undeclared index identity does not replace the declaration in the finding. |
 //! | [`admits_a_reached_package_import_in_the_root_corpus_code`] | layers | The narrow converse is narrow: the root crate's own commentary may import a package it declares a dependency on, because what the rule closes is policy resting on a private premise, not the crate's code resting on its dependencies. |
@@ -293,7 +294,7 @@ fn imported_root_fixture(declare_row: bool) -> tempfile::TempDir {
         &format!(
             "namespace = \"example.linter.owners\"\nversion = [1, 0, 0]\n\n\
              root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\", \"GENERIC\"]\n\
-             imports = [{{ owner = \"GENERIC\", registry = \".linter/imports/generic.toml\" }}]\n\
+             imports = [{{ registry = \".linter/imports/generic.toml\", renames = {{ GENERIC = \"GENERIC\" }} }}]\n\
              partitions = [{{ name = \"root\", owner = \"PROJECTA\", pattern = '*VCHAR' }}]\n\
              {may_cite}\n"
         ),
@@ -630,7 +631,7 @@ fn refuses_invalid_nested_corpus_declarations() {
             "docs/design",
             "Checked",
             true,
-            "root must hold a loadable .linter/ snapshot: .linter/policies.toml: the snapshot requires this file",
+            "root must hold a loadable .linter/ snapshot: docs/design/.linter/policies.toml: the snapshot requires this file",
         ),
         (
             "DOCS",
@@ -1518,11 +1519,38 @@ fn new_form_version_one_import_keeps_its_complete_owner() {
     write(
         root.path(),
         ".linter/owners.toml",
-        &owners.replace("owner = \"GENERIC\", registry", "registry"),
+        &owners.replace(", renames = { GENERIC = \"GENERIC\" }", ""),
     );
     let loaded = crate::snapshot::configuration(root.path());
     let snapshot = loaded.snapshot().expect("new-form version-one import");
     assert!(snapshot.normalized_imports().contains_key("GENERIC"));
+}
+
+/// A bare version-one import reads the registry's owner without asserting a particular name.
+/// ´test:crate:bare-version-one-import-does-not-assert-registry-owner´
+#[test]
+fn bare_version_one_import_does_not_assert_registry_owner() {
+    let root = imported_root_fixture(true);
+    let path = root.path().join(".linter/owners.toml");
+    let owners = std::fs::read_to_string(&path).expect("owner declaration");
+    write(
+        root.path(),
+        ".linter/owners.toml",
+        &owners
+            .replace(", renames = { GENERIC = \"GENERIC\" }", "")
+            .replace("\"GENERIC\"]", "\"GENERIC\", \"OTHER\"]"),
+    );
+    let registry_path = root.path().join(".linter/imports/generic.toml");
+    let registry = std::fs::read_to_string(&registry_path).expect("registry");
+    write(
+        root.path(),
+        ".linter/imports/generic.toml",
+        &registry.replace("owner = \"GENERIC\"", "owner = \"OTHER\""),
+    );
+    let loaded = crate::snapshot::configuration(root.path());
+    let snapshot = loaded.snapshot().expect("bare version-one import");
+    assert!(snapshot.normalized_imports().contains_key("OTHER"));
+    assert!(!snapshot.normalized_imports().contains_key("GENERIC"));
 }
 
 /// Unknown rename keys and effective owners absent from registration refuse the snapshot.
@@ -1542,12 +1570,10 @@ fn import_override_refuses_unknown_keys_and_unregistered_aliases() {
     write(
         root.path(),
         ".linter/owners.toml",
-        &owners
-            .replace("owner = \"GENERIC\", registry =", "registry =")
-            .replace(
-                "registry = \".linter/imports/generic.toml\"",
-                "registry = \".linter/imports/generic.toml\", renames = { UNKNOWN = \"DOCS\" }",
-            ),
+        &owners.replace(
+            "renames = { GENERIC = \"GENERIC\" }",
+            "renames = { UNKNOWN = \"DOCS\" }",
+        ),
     );
     let loaded = crate::snapshot::configuration(root.path());
     assert!(loaded.snapshot().is_none());
@@ -1556,12 +1582,7 @@ fn import_override_refuses_unknown_keys_and_unregistered_aliases() {
     write(
         root.path(),
         ".linter/owners.toml",
-        &owners
-            .replace("owner = \"GENERIC\", registry =", "registry =")
-            .replace(
-                "registry = \".linter/imports/generic.toml\"",
-                "registry = \".linter/imports/generic.toml\", prefix = \"POINT\"",
-            ),
+        &owners.replace("renames = { GENERIC = \"GENERIC\" }", "prefix = \"POINT\""),
     );
     let loaded = crate::snapshot::configuration(root.path());
     assert!(loaded.snapshot().is_none());

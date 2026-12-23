@@ -1657,8 +1657,7 @@ mod tests {
             panic!("allowance rows")
         };
         rows.push(crate::snapshot::Allowance {
-            fingerprint: String::new(),
-            subject: Some(subject),
+            subject,
             maximum: 1,
         });
         let rendered = crate::render_lists(&snapshot.list_keys(), &lists);

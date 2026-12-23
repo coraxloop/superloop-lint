@@ -39,13 +39,15 @@
 //! | [`python_fix_repairs_only_safe_docstring_shapes`] | fix | A Python sweep writes only shapes with a reliable source map and preserves a correct docstring even when its spelling is outside the writer's subset. |
 //! | [`python_repair_table_respects_place_endings_and_owner_scope`] | fix | A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners. |
 //! | [`python_candidate_rejection_preserves_site_outcomes_and_continues`] | fix | Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode. |
-//! | [`legacy_import_advisory_does_not_fail_check`] |  | — |
-//! | [`fingerprint_advisory_does_not_refuse_burn_write`] |  | — |
+//! | [`new_form_import_guards_refuse_conflicting_rows`] |  | — |
+//! | [`unknown_rename_key_with_nested_owner_has_one_diagnostic`] |  | — |
+//! | [`retired_import_with_nested_owner_has_one_diagnostic`] |  | — |
+//! | [`retired_import_row_refuses_and_converted_tree_checks`] |  | — |
+//! | [`retired_fingerprint_row_refuses_check_and_maintenance`] |  | — |
 //! | [`an_export_round_trips_through_the_import_loader`] | cli | Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation. |
 //! | [`prefixed_export_publishes_all_and_selected_local_owners`] | cli | Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton. |
 //! | [`prefixed_registry_import_resolves_renamed_and_overridden_citations`] | cli | A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias. |
 //! | [`export_selection_and_import_alias_refusals_leave_no_partial_result`] | cli | Bare unprefixed export, imported or unknown selections, and an invalid rename refuse without an output or partial plan. |
-//! | [`import_attribution_guards_refuse_conflicting_rows`] | cli | Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning. Import guards refuse conflicting names, roles, and incompatible row forms before planning. |
 //! | [`an_exported_code_font_title_round_trips`] | cli | A code-formatted title exports its words and the published row is accepted by the same registry reader used by an importing corpus. |
 //! | [`export_refuses_a_head_with_no_words`] | cli | Export refuses a mint whose heading has no words and leaves its requested output absent, naming the label, file, and invalid field. |
 //! | [`two_exports_over_one_tree_are_byte_identical`] | cli | Two exports of one immutable tree have identical bytes, including the source header. |
@@ -126,7 +128,8 @@
 //! | [`citation_sites_preserve_resolved_addresses`] | cli | The executable protocol preserves citations before the first mint and exposes no document text. |
 //! | [`non_participating_owner_keeps_upstream_bytes`] | cli | An explicit upstream owner preserves malformed upstream prose and census coverage through the CLI. |
 //! | [`nested_root_containment_uses_tracked_paths`] | cli | Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration. |
-//! | [`nested_legacy_advisories_reach_parent`] |  | — |
+//! | [`nested_retired_import_refuses_parent`] |  | — |
+//! | [`two_level_nested_import_rewrite_keeps_registry_path`] |  | — |
 //! | [`deferred_list_rewrite_preserves_bytes_and_order`] | cli | Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position. |
 //! | [`deferred_family_replacements_are_disjoint`] | control | Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement. |
 //! | [`invalid_rendered_lists_are_refused_unchanged`] | control | An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables. |
@@ -1511,7 +1514,7 @@ fn imported_fixture(document: &RegistryDocument) -> tempfile::TempDir {
     declare(
         root.path(),
         "root_owner = \"ROOT\"\nowners = [\"ROOT\", \"DEMO\", \"PROJECTA\"]\n\
-         imports = [{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }]\n\
+         imports = [{ registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" } }]\n\
          partitions = [\
            { name = \"fixture-root\", owner = \"ROOT\", pattern = '(%s\"Cargo.toml\" / %s\"README.md\" / %s\"adr\" [ \"/\" *VCHAR ] / %s\"docs\" [ \"/\" *VCHAR ] / %s\"src\" [ \"/\" *VCHAR ] / %s\".linter\" [ \"/\" *VCHAR ])' },\
            { name = \"demo-package\", owner = \"DEMO\", pattern = '%s\"packages/demo\" [ \"/\" *VCHAR ]' }\
@@ -1535,32 +1538,196 @@ fn imported_fixture(document: &RegistryDocument) -> tempfile::TempDir {
     root
 }
 
-/// A legacy import raises a non-failing load advisory without changing its check verdict.
-///
-/// # Panics
-/// Panics only if the temporary fixture cannot be built or the CLI cannot run.
-///
-/// ´test:integration:legacy-import-advisory-does-not-fail-check´
+/// Each live import guard refuses a distinct new-form declaration before planning.
+/// ´test:integration:new-form-import-guards-refuse-conflicting-rows´
 #[test]
-fn legacy_import_advisory_does_not_fail_check() {
+fn new_form_import_guards_refuse_conflicting_rows() {
+    let standard =
+        "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" }";
+    for (name, from, to, expected) in [
+        (
+            "export prefix",
+            "root_owner =",
+            "export_prefix = \"BAD--PREFIX\"\nroot_owner =",
+            "invalid export prefix",
+        ),
+        (
+            "registry path",
+            standard,
+            "registry = \"../outside.toml\"",
+            "registry path must stay under",
+        ),
+        (
+            "import prefix",
+            standard,
+            "registry = \".linter/imports/project-a.toml\", prefix = \"BAD--PREFIX\"",
+            "invalid import prefix",
+        ),
+        (
+            "partition",
+            standard,
+            "registry = \".linter/imports/project-a.toml\", partition = \"foreign\"",
+            "cannot take a partition",
+        ),
+        (
+            "across rows",
+            standard,
+            "registry = \".linter/imports/project-a.toml\" }, { registry = \".linter/imports/project-a.toml\"",
+            "collides with source owner",
+        ),
+        (
+            "local partition",
+            standard,
+            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"DEMO\" }",
+            "claims a local partition row",
+        ),
+        (
+            "root role",
+            "root_owner = \"ROOT\"",
+            "root_owner = \"PROJECTA\"",
+            "claims the local root_owner role",
+        ),
+        (
+            "non-participating",
+            "may_cite =",
+            "non_participating = [{ owner = \"PROJECTA\", reason = \"External\" }]\nmay_cite =",
+            "claims a local non_participating row",
+        ),
+        (
+            "nested",
+            "may_cite =",
+            "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"External\" }]\nmay_cite =",
+            "nested rows require a local owner",
+        ),
+    ] {
+        let root = imported_fixture(&exported_fixture());
+        let path = root.path().join(".linter/owners.toml");
+        let owners = fs::read_to_string(&path).expect("owners");
+        assert!(owners.contains(from), "{name}: fixture changed");
+        fs::write(&path, owners.replace(from, to)).expect("changed owners");
+        let refusals = configuration(root.path())
+            .refusals()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(refusals.contains(expected), "{name}: {refusals}");
+        assert!(
+            ExecutionPlan::compile(root.path(), configuration(root.path())).is_err(),
+            "{name}"
+        );
+    }
     let root = imported_fixture(&exported_fixture());
-    let loaded = configuration(root.path());
-    let advisories = loaded.snapshot().expect("loadable fixture").advisories();
-    assert_eq!(advisories.len(), 1);
-    assert_eq!(advisories[0].code(), "legacy_import_row");
-    let (status, report) = run(&["check"], root.path());
-    assert_eq!(status, Some(0), "{report}");
-    assert!(report.to_string().contains("legacy_import_row"), "{report}");
+    let path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&path).expect("owners").replace("\"DEMO\", \"PROJECTA\"]", "\"DEMO\", \"PROJECTA\", \"DOCS\"]").replace(standard, "registry = \".linter/imports/project-a.toml\", renames = { CONCEPT = \"DOCS\", DESIGN = \"DOCS\" }");
+    fs::write(path, owners).expect("colliding owners");
+    write(
+        root.path(),
+        ".linter/imports/project-a.toml",
+        &prefixed_export_fixture().1.render(),
+    );
+    let refusals = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusals.contains("collides with another source owner"),
+        "{refusals}"
+    );
 }
 
-/// A fingerprint row advises at load and does not refuse a writing mode.
+/// An unknown rename key already refuses, so the nested row adds no containment error.
+/// ´test:integration:unknown-rename-key-with-nested-owner-has-one-diagnostic´
+#[test]
+fn unknown_rename_key_with_nested_owner_has_one_diagnostic() {
+    let root = imported_fixture(&exported_fixture());
+    let path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&path).expect("owners")
+        .replace("may_cite =", "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"External\" }]\nmay_cite =")
+        .replace("renames = { PROJECTA = \"PROJECTA\" }", "renames = { UNKNOWN = \"PROJECTA\" }");
+    fs::write(path, owners).expect("owners");
+    let refusals = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert!(
+        refusals[0].contains("unknown rename keys UNKNOWN"),
+        "{refusals:?}"
+    );
+}
+
+/// A retired import with a nested row reports only its spelling refusal.
+/// ´test:integration:retired-import-with-nested-owner-has-one-diagnostic´
+#[test]
+fn retired_import_with_nested_owner_has_one_diagnostic() {
+    let root = imported_fixture(&exported_fixture());
+    let path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&path).expect("owners")
+        .replace("may_cite =", "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"External\" }]\nmay_cite =")
+        .replace("registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" }", "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"");
+    fs::write(path, owners).expect("owners");
+    let refusals = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert!(refusals[0].contains("imports row 1"), "{refusals:?}");
+}
+
+/// A retired import row refuses with a complete identity-rename rewrite.
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be built or the CLI cannot run.
 ///
-/// ´test:integration:fingerprint-advisory-does-not-refuse-burn-write´
+/// ´test:integration:retired-import-row-refuses-and-converted-tree-checks´
 #[test]
-fn fingerprint_advisory_does_not_refuse_burn_write() {
+fn retired_import_row_refuses_and_converted_tree_checks() {
+    let root = imported_fixture(&exported_fixture());
+    let path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&path).expect("owners");
+    fs::write(
+        &path,
+        owners.replace(
+            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" }",
+            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"",
+        ),
+    )
+    .expect("retired import");
+    let loaded = configuration(root.path());
+    assert!(loaded.snapshot().is_none());
+    let output = programme_command(root.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let message = String::from_utf8_lossy(&output.stderr);
+    for required in [
+        ".linter/owners.toml",
+        "imports row 1",
+        "renames",
+        "registry exports",
+        "silently drops",
+        "version-two registries",
+        "template that generates this file",
+        "registration and `may_cite` edges",
+    ] {
+        assert!(message.contains(required), "missing {required}: {message}");
+    }
+    fs::write(&path, owners).expect("converted import");
+    let (status, report) = run(&["check"], root.path());
+    assert_eq!(status, Some(0), "{report}");
+}
+
+/// A fingerprint row refuses every list-reading maintenance mode.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be built or the CLI cannot run.
+///
+/// ´test:integration:retired-fingerprint-row-refuses-check-and-maintenance´
+#[test]
+fn retired_fingerprint_row_refuses_check_and_maintenance() {
     let root = imported_fixture(&exported_fixture());
     let path = root.path().join(".linter/lists.toml");
     let lists = fs::read_to_string(&path).expect("lists").replace(
@@ -1571,20 +1738,23 @@ fn fingerprint_advisory_does_not_refuse_burn_write() {
         ),
     );
     fs::write(&path, lists).expect("fingerprint row");
-    let loaded = configuration(root.path());
-    let advisories = loaded.snapshot().expect("loadable fixture").advisories();
-    assert!(
-        advisories
-            .iter()
-            .any(|advisory| advisory.code() == "legacy_fingerprint_row")
-    );
-    let (status, report) = run(&["burn", "--write"], root.path());
-    assert_eq!(status, Some(0), "{report}");
-    assert!(
-        !fs::read_to_string(&path)
-            .expect("rewritten lists")
-            .contains("fingerprint")
-    );
+    for args in [
+        &["check"][..],
+        &["burn", "--audit"],
+        &["burn", "--append"],
+        &["burn", "--write"],
+    ] {
+        let output = programme_command(root.path(), args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains(".linter/lists.toml"), "{message}");
+        assert!(
+            message.contains(
+                "delete the fingerprint rows, then run `burn --append` and review the diff"
+            ),
+            "{message}"
+        );
+    }
 }
 
 /// Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation.
@@ -1740,7 +1910,7 @@ fn prefixed_registry_import_resolves_renamed_and_overridden_citations() {
     let owners = owners
         .replace("\"PROJECTA\"]", "\"DOCS\", \"ALT-DESIGN\"]")
         .replace(
-            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"",
+            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" }",
             "registry = \".linter/imports/project-a.toml\", prefix = \"ALT\", renames = { CONCEPT = \"DOCS\" }",
         )
         .replace(
@@ -1869,333 +2039,13 @@ fn export_selection_and_import_alias_refusals_leave_no_partial_result() {
     let owners = fs::read_to_string(&owners_path)
         .expect("owner declaration")
         .replace(
-            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"",
+            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" }",
             "registry = \".linter/imports/project-a.toml\", renames = { UNKNOWN = \"DOCS\" }",
         );
     fs::write(owners_path, owners).expect("invalid rename");
     let loaded = configuration(legacy.path());
     assert!(loaded.snapshot().is_none());
     assert!(ExecutionPlan::compile(legacy.path(), loaded).is_err());
-}
-
-/// Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning.
-///
-/// Import guards refuse conflicting names, roles, and incompatible row forms before planning.
-///
-/// # Panics
-/// Panics only if a temporary fixture cannot be built or a required refusal is absent.
-///
-/// ´claim:cli:import-attribution-guards-refuse-conflicting-rows´
-/// ´test:integration:import-attribution-guards-refuse-conflicting-rows´
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "each conflicting declaration needs an independent fixture"
-)]
-fn import_attribution_guards_refuse_conflicting_rows() {
-    let legacy = "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\"";
-    let non_participating_root = imported_fixture(&exported_fixture());
-    let owners_path = non_participating_root.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(
-            "may_cite =",
-            "non_participating = [{ owner = \"PROJECTA\", reason = \"Unchanged upstream\" }]\nmay_cite =",
-        );
-    fs::write(owners_path, owners).expect("legacy non-participating row");
-    assert!(
-        configuration(non_participating_root.path())
-            .snapshot()
-            .is_some()
-    );
-    let legacy_root = imported_fixture(&exported_fixture());
-    let policies_path = legacy_root.path().join(".linter/policies.toml");
-    let policies = fs::read_to_string(&policies_path)
-        .expect("policy declaration")
-        .replace(
-            "policies = [",
-            "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" },",
-        );
-    fs::write(&policies_path, policies).expect("imported owner policy activation");
-    let lists_path = legacy_root.path().join(".linter/lists.toml");
-    let lists = fs::read_to_string(&lists_path).expect("allowance lists");
-    fs::write(
-        lists_path,
-        format!("{lists}\n[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n"),
-    )
-    .expect("imported owner allowance list");
-    assert!(configuration(legacy_root.path()).snapshot().is_some());
-    let owners_path = legacy_root.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(
-            "\"DEMO\", \"PROJECTA\"]",
-            "\"DEMO\", \"PROJECTA\", \"ALIAS\"]",
-        )
-        .replace(
-            legacy,
-            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"ALIAS\" }",
-        );
-    fs::write(owners_path, owners).expect("alias declaration");
-    let policies = fs::read_to_string(&policies_path)
-        .expect("policy declaration")
-        .replace("owner = \"PROJECTA\"", "owner = \"ALIAS\"");
-    fs::write(&policies_path, policies).expect("alias policy activation");
-    let refusal = configuration(legacy_root.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusal.contains(
-            "effective owner ALIAS: effective owner claims a local policy activation row"
-        ),
-        "{refusal}"
-    );
-    let nested_root = imported_fixture(&exported_fixture());
-    let owners_path = nested_root.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(
-            "may_cite =",
-            "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\nmay_cite =",
-        )
-        .replace(
-            legacy,
-            "registry = \".linter/imports/project-a.toml\"",
-        );
-    fs::write(owners_path, owners).expect("nested alias declaration");
-    let refusal = configuration(nested_root.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusal.contains(
-            "effective owner PROJECTA: nested rows require a local owner for the child partition"
-        ) && refusal.lines().count() == 1,
-        "{refusal}"
-    );
-    let refused_new = imported_fixture(&exported_fixture());
-    let owners_path = refused_new.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(
-            "may_cite =",
-            "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\nmay_cite =",
-        )
-        .replace(
-            legacy,
-            "registry = \".linter/imports/project-a.toml\", renames = { UNKNOWN = \"PROJECTA\" }",
-        );
-    fs::write(owners_path, owners).expect("refused new-form nested declaration");
-    let refusals = configuration(refused_new.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>();
-    assert_eq!(refusals.len(), 1, "{refusals:?}");
-    assert!(
-        refusals[0].contains("unknown rename keys UNKNOWN"),
-        "{refusals:?}"
-    );
-    let legacy_nested = imported_fixture(&exported_fixture());
-    let owners_path = legacy_nested.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(
-            "may_cite =",
-            "nested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\nmay_cite =",
-        );
-    fs::write(owners_path, owners).expect("legacy nested declaration");
-    let refusals = configuration(legacy_nested.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusals.contains("nested rows require a local owner for the child partition")
-            && !refusals.contains("root must be a normalized relative directory")
-            && refusals.lines().count() == 1,
-        "{refusals}"
-    );
-    let legacy_partition = imported_fixture(&exported_fixture());
-    let owners_path = legacy_partition.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(legacy, "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\", partition = \"foreign\"");
-    fs::write(owners_path, owners).expect("legacy partition declaration");
-    let refusal = configuration(legacy_partition.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusal.contains("imported owner PROJECTA cannot take a partition"),
-        "{refusal}"
-    );
-    let multiple = imported_fixture(&exported_fixture());
-    write(
-        multiple.path(),
-        ".linter/imports/project-a.toml",
-        &prefixed_export_fixture().1.render(),
-    );
-    let owners_path = multiple.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(
-            legacy,
-            "registry = \".linter/imports/project-a.toml\", partition = \"foreign\"",
-        );
-    fs::write(owners_path, owners).expect("multiple owner partition declaration");
-    let refusal = configuration(multiple.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusal.contains("imported owners POINT-CONCEPT, POINT-DESIGN cannot take a partition"),
-        "{refusal}"
-    );
-    let empty_registry = imported_fixture(&exported_fixture());
-    let owners_path = empty_registry.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&owners_path)
-        .expect("owner declaration")
-        .replace(legacy, "registry = \"\"");
-    fs::write(owners_path, owners).expect("empty registry declaration");
-    let refusal = configuration(empty_registry.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusal.contains("import: registry path must stay under the repository root"),
-        "{refusal}"
-    );
-    for (name, from, to, expected) in [
-        (
-            "same-spelling asserted owner and registry",
-            legacy,
-            "owner = \"PROJECTA\", registry = \"PROJECTA\"",
-            "import PROJECTA at PROJECTA: unreadable registry",
-        ),
-        (
-            "legacy owner mismatch precedes partition",
-            legacy,
-            "owner = \"ASSERTED\", registry = \".linter/imports/project-a.toml\", partition = \"foreign\"",
-            "import ASSERTED at .linter/imports/project-a.toml: registry owner mismatch: expected ASSERTED, found PROJECTA",
-        ),
-        (
-            "root role",
-            "root_owner = \"ROOT\"",
-            "root_owner = \"PROJECTA\"",
-            "root_owner role",
-        ),
-        (
-            "partition alias",
-            legacy,
-            "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"DEMO\" }",
-            "source owner PROJECTA, effective owner DEMO claims a local partition row",
-        ),
-        (
-            "duplicate import",
-            legacy,
-            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }, { registry = \".linter/imports/project-a.toml\"",
-            "collides with source owner PROJECTA in registry",
-        ),
-        (
-            "mixed legacy",
-            legacy,
-            "owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\", prefix = \"ALT\"",
-            "legacy owner assertion cannot mix",
-        ),
-        (
-            "invalid import prefix",
-            legacy,
-            "registry = \".linter/imports/project-a.toml\", prefix = \"BAD--PREFIX\"",
-            "import at .linter/imports/project-a.toml: invalid import prefix: BAD--PREFIX",
-        ),
-        (
-            "invalid export prefix",
-            "root_owner =",
-            "export_prefix = \"BAD--PREFIX\"\nroot_owner =",
-            "invalid export prefix: BAD--PREFIX",
-        ),
-    ] {
-        let root = imported_fixture(&exported_fixture());
-        let path = root.path().join(".linter/owners.toml");
-        let owners = fs::read_to_string(&path).expect("owner declaration");
-        assert!(owners.contains(from), "{name}: fixture changed");
-        fs::write(&path, owners.replace(from, to)).expect("changed owner declaration");
-        let refusal = configuration(root.path())
-            .refusals()
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(refusal.contains(expected), "{name}: {refusal}");
-        assert!(
-            ExecutionPlan::compile(root.path(), configuration(root.path())).is_err(),
-            "{name}"
-        );
-    }
-    let root = imported_fixture(&exported_fixture());
-    write(
-        root.path(),
-        ".linter/imports/project-a.toml",
-        &prefixed_export_fixture().1.render(),
-    );
-    let refusal = configuration(root.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusal.contains("legacy owner assertion requires a version-one registry"),
-        "{refusal}"
-    );
-    let root = imported_fixture(&exported_fixture());
-    let path = root.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&path).expect("owner declaration")
-        .replace("\"DEMO\", \"PROJECTA\"]", "\"DEMO\", \"PROJECTA\", \"DOCS\"]")
-        .replace(legacy, "registry = \".linter/imports/project-a.toml\", renames = { CONCEPT = \"DOCS\", DESIGN = \"DOCS\" }");
-    fs::write(path, owners).expect("colliding owner declaration");
-    write(
-        root.path(),
-        ".linter/imports/project-a.toml",
-        &prefixed_export_fixture().1.render(),
-    );
-    let refusal = configuration(root.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        refusal.contains("effective owner collides with another source owner in registry"),
-        "{refusal}"
-    );
-    let root = imported_fixture(&exported_fixture());
-    let path = root.path().join(".linter/owners.toml");
-    let owners = fs::read_to_string(&path).expect("owner declaration")
-        .replace("\"DEMO\", \"PROJECTA\"]", "\"DEMO\", \"PROJECTA\", \"LOCAL\"]")
-        .replace(legacy, "registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"LOCAL\" }")
-        .replace("may_cite =", "non_participating = [{ owner = \"LOCAL\", reason = \"External fixture\" }]\nmay_cite =");
-    fs::write(path, owners).expect("local role declaration");
-    let refusal = configuration(root.path())
-        .refusals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(refusal.contains("source owner PROJECTA, effective owner LOCAL: effective owner claims a local non_participating row"), "{refusal}");
 }
 
 /// A code-formatted title exports its words and the published row is accepted
@@ -7080,14 +6930,14 @@ fn nested_root_containment_uses_tracked_paths() {
     );
 }
 
-/// A parent check reports a loaded child's legacy rows with their nested paths.
+/// A parent refuses a retired child import with its nested path.
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be built or its snapshot cannot load.
 ///
-/// ´test:integration:nested-legacy-advisories-reach-parent´
+/// ´test:integration:nested-retired-import-refuses-parent´
 #[test]
-fn nested_legacy_advisories_reach_parent() {
+fn nested_retired_import_refuses_parent() {
     let root = build_mode_fixture("## One · `sec:fixture:one`\n");
     declare(
         &root.path().join("nested"),
@@ -7110,20 +6960,71 @@ fn nested_legacy_advisories_reach_parent() {
     );
     track(root.path());
     let loaded = configuration(root.path());
-    let advisories = loaded.snapshot().expect("loadable parent").advisories();
+    assert!(loaded.snapshot().is_none());
+    let output = programme_command(root.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let message = String::from_utf8_lossy(&output.stderr);
     assert!(
-        advisories
-            .iter()
-            .any(|advisory| advisory.code() == "legacy_import_row"
-                && advisory.to_string().contains("nested/.linter/owners.toml"))
+        message.contains("nested[1]")
+            && message.contains("nested/.linter/owners.toml")
+            && message.contains("imports row 1")
+            && message.contains("renames"),
+        "{message}"
     );
+    let refusals = loaded
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(refusals.contains("replace `{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }` with `{ registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" } }`"), "{refusals}");
+}
+
+/// Two nested roots preserve their outside-in declaration path and the authored registry value.
+/// ´test:integration:two-level-nested-import-rewrite-keeps-registry-path´
+#[test]
+fn two_level_nested_import_rewrite_keeps_registry_path() {
+    let root = build_mode_fixture("## One · `sec:fixture:one`\n");
+    let middle = root.path().join("nested");
+    let leaf = middle.join("child");
+    declare(
+        &leaf,
+        "root_owner = \"LOCAL\"\nowners = [\"LOCAL\", \"PROJECTA\"]\npartitions = [{ name = \"all\", owner = \"LOCAL\", pattern = '*VCHAR' }]\nimports = [{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }]\nmay_cite = []\n",
+        FIXTURE_ENVIRONMENTS,
+        "policies = [{ owner = \"LOCAL\", policy = \"labels.mints-well-formed\" }]\n",
+        "[LOCAL.\"labels.mints-well-formed\"]\nallowances = []\n",
+    );
+    write(
+        &leaf,
+        ".linter/imports/project-a.toml",
+        &exported_fixture().render(),
+    );
+    declare(
+        &middle,
+        "root_owner = \"LOCAL\"\nowners = [\"LOCAL\"]\npartitions = [{ name = \"all\", owner = \"LOCAL\", pattern = '*VCHAR' }]\nmay_cite = []\nnested = [{ owner = \"LOCAL\", root = \"child\", reason = \"Checked independently\" }]\n",
+        FIXTURE_ENVIRONMENTS,
+        "policies = [{ owner = \"LOCAL\", policy = \"labels.mints-well-formed\" }]\n",
+        "[LOCAL.\"labels.mints-well-formed\"]\nallowances = []\n",
+    );
+    declare(
+        root.path(),
+        "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\npartitions = [{ name = \"all\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\nmay_cite = []\nnested = [{ owner = \"PROJECTA\", root = \"nested\", reason = \"Checked independently\" }]\n",
+        FIXTURE_ENVIRONMENTS,
+        DECLARED_POLICIES,
+        DECLARED_LISTS,
+    );
+    track(root.path());
+    let refusals = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(
-        advisories
-            .iter()
-            .any(|advisory| advisory.code() == "legacy_fingerprint_row"
-                && advisory.to_string().contains("nested/.linter/lists.toml")),
-        "{advisories:?}"
+        refusals.contains("nested/child/.linter/owners.toml: imports row 1"),
+        "{refusals}"
     );
+    assert!(refusals.contains("replace `{ owner = \"PROJECTA\", registry = \".linter/imports/project-a.toml\" }` with `{ registry = \".linter/imports/project-a.toml\", renames = { PROJECTA = \"PROJECTA\" } }`"), "{refusals}");
 }
 
 /// Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position.

@@ -44,7 +44,7 @@
 |(`test:unit:missing-cited-pairs-name-the-declared-root`)|report|Missing prerequisites retain the declared root and citing owner names.|
 |(`test:unit:a-finding-in-a-file-named-with-a-percent-is-attributed-to-its-pair`)|report|A near miss in a file whose name contains a literal percent is counted against its pair and prints the percent in the reversible display.|
 |(`test:unit:a-surface-reach-counts-the-paths-under-a-partial-opening`)|report|A declared surface opening inside a component counts every participating path under its containing directory, including a different file name, because reach locates the census rather than filtering it by admission.|
-|(`test:unit:typed-allowances-count-subjects-per-pair`)|report|Typed rows admit subject occurrences per owner-policy pair across files; legacy rows and maintenance findings admit none.|
+|(`test:unit:typed-allowances-count-subjects-per-pair`)|report|Typed rows admit subject occurrences per owner-policy pair across files; maintenance findings admit none.|
 |(`test:unit:refused-maintenance-table`)|application|Typed refused subjects consume capacity per owner and remain stable on movement.|
 |(`test:unit:roots-a-share-where-every-path-it-includes-stands-under`)|areas|An owner's root is the longest run of components every path its partition rows admit stands under, read from the patterns themselves. A share named by one subtree roots at that subtree, a share named by several files under one directory roots at the directory rather than at a file, and a share whose partition rows share no opening roots at the corpus root — which is the true answer for the owner holding the repository's own crate.|
 |(`test:unit:opens-a-surface-at-every-place-its-pattern-names`)|areas|A declared surface resolves to the places its pattern opens with, in the order the pattern writes its arms, and a pattern committing to no opening at all is the corpus root entire — which is how a census over the whole repository states its surface without naming one directory of it. The places are taken as written, because a surface stands in the document of the policy that walks it and there is no owner root left to resolve it against.|
@@ -184,12 +184,9 @@
 |(`test:unit:writes-the-pins-the-sweep-owes-and-settles`)|constant|The sweep writes the pin lines a constant owes, beneath the identity that warrants them, and settles: a second pass over what it wrote finds nothing to do, so a check run after a sweep means something.|
 |(`test:unit:reads-and-sweeps-a-block-comments-standard-places`)|constant|A constant documented in a block comment carries its standard places like any other: the comment's own continuation asterisks are decoration, so the identity is read through them and the pin is written beside them, in the leaders the identity's own line already uses.|
 |(`test:unit:rewrites-a-stale-pin-and-authors-nothing-else`)|constant|The sweep rewrites a pin that is not the derivation, and writes nothing at all where no identity stands: a warrant, an identity, and a program citation are the judgments the policy asks a person for.|
+|(`test:unit:unsupported-typed-allowance-keeps-repair-anomaly`)||—|
 |(`test:unit:missing-maintenance-route-is-incomplete`)|control|An absent maintenance route explains its unavailability without treating it as observed zero. An absent route is unavailable, explained, and does not fabricate zero.|
-|(`test:unit:a-zero-allowance-ceiling-drops-its-row`)|control|A zero allowance ceiling is not a row the loader can read. The permissive reader drops it and names its fingerprint in the encoding anomaly.|
-|(`test:unit:a-negative-allowance-ceiling-drops-its-row`)|control|A negative allowance ceiling is dropped with an encoding anomaly that names its fingerprint.|
-|(`test:unit:unsupported-fingerprint-rows-keep-their-repair-diagnostics`)|control|An unsupported allowance remains readable while its diagnostic gives the authored repair or explains the absent roster producer.|
 |(`test:unit:fingerprint-observation-is-limited-to-admissible-policies`)|control|Recognition names every admitting fingerprint policy and excludes freshness and roster policies despite their shared list codec.|
-|(`test:unit:a-noncanonical-allowance-ceiling-names-its-row`)|control|A non-positive allowance ceiling names the fingerprint row it rejects in its anomaly.|
 |(`test:unit:a-zero-path-count-ceiling-drops-its-row`)|control|A zero path-count ceiling is not a row the loader can read. The permissive reader drops it and names its reversible path in the encoding anomaly.|
 |(`test:unit:a-negative-path-count-ceiling-drops-its-row`)|control|A negative path-count ceiling is dropped with an encoding anomaly that names its reversible path.|
 |(`test:unit:an-empty-kept-reason-drops-its-row`)|control|An empty kept reason cannot settle a ratchet row. The reader names the encoding defect and drops the row before it can enter the register.|
@@ -699,6 +696,8 @@
 |(`test:unit:another-policys-activation-does-not-subscribe`)|subscribe|An owner's activation of one projection policy does not subscribe it to another, so the three family members are consulted one by one.|
 |(`test:unit:planned-activation-matches-the-current-constructor`)|plan|The compiled activation projection gives the same routing answers as the constructor it replaces, including paths absent from the materialized corpus and paths the declared partition cannot attribute.|
 |(`test:unit:malformed-allowance-names-row-and-required-shape`)||—|
+|(`test:unit:retired-allowance-rows-report-every-position`)||—|
+|(`test:unit:retired-and-malformed-allowances-report-together`)||—|
 |(`test:unit:typed-allowance-requires-exact-subject-fields`)||—|
 |(`test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes`)||—|
 |(`test:unit:classifies-the-two-areas`)|todo|A notice's area is decided by where it stands: sources under a package's test trees are test notices and the rest of its sources are code notices, while a file belonging to neither — a build script beside the manifest — carries no notice area at all.|

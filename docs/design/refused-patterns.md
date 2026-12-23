@@ -14,7 +14,7 @@ An owner selects exactly one entry through `[owners.DEMO-CONCEPT.refused]`, `use
 
 Require the singleton list key `[DEMO-CONCEPT."labels.refused-patterns"]`, including `allowances = []` initially. A set entry selects parameters; it does not create independent allowance families. Neither `[DEMO-CONCEPT."policy.labels.refused-patterns".abstract]` nor any family-keyed table satisfies this policy's list requirement. Specialize its deployment/list validation accordingly rather than inheriting the generic set-entry deployment behavior. This matters because 0.28.0 maintenance explicitly leaves family-keyed allowance pairs unavailable.
 
-Segmented local names work unchanged in selection, activation, list rendering and `burn --owner`. `export_prefix` changes exported names only, never local allowance keys. Explicitly refuse this policy on every imported owner by consulting `snapshot.normalized_imports()`: new-form aliases already refuse activation, but legacy owner/registry imports do not. This is a proposed policy-specific eligibility decision, not a change to legacy import acceptance for other policies. Do not call the removed `Snapshot::imports()`.
+Segmented local names work unchanged in selection, activation, list rendering and `burn --owner`. `export_prefix` changes exported names only, never local allowance keys. Explicitly refuse this policy on every imported owner by consulting `snapshot.normalized_imports()`: imported aliases refuse local activation. Do not call the removed `Snapshot::imports()`.
 
 ## Execution and carriers
 

@@ -25,13 +25,15 @@
 |(`test:integration:python-fix-repairs-only-safe-docstring-shapes`)|fix|A Python sweep writes only shapes with a reliable source map and preserves a correct docstring even when its spelling is outside the writer's subset.|
 |(`test:integration:python-repair-table-respects-place-endings-and-owner-scope`)|fix|A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners.|
 |(`test:integration:python-candidate-rejection-preserves-site-outcomes-and-continues`)|fix|Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode.|
-|(`test:integration:legacy-import-advisory-does-not-fail-check`)||—|
-|(`test:integration:fingerprint-advisory-does-not-refuse-burn-write`)||—|
+|(`test:integration:new-form-import-guards-refuse-conflicting-rows`)||—|
+|(`test:integration:unknown-rename-key-with-nested-owner-has-one-diagnostic`)||—|
+|(`test:integration:retired-import-with-nested-owner-has-one-diagnostic`)||—|
+|(`test:integration:retired-import-row-refuses-and-converted-tree-checks`)||—|
+|(`test:integration:retired-fingerprint-row-refuses-check-and-maintenance`)||—|
 |(`test:integration:an-export-round-trips-through-the-import-loader`)|cli|Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation.|
 |(`test:integration:prefixed-export-publishes-all-and-selected-local-owners`)|cli|Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton.|
 |(`test:integration:prefixed-registry-import-resolves-renamed-and-overridden-citations`)|cli|A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias.|
 |(`test:integration:export-selection-and-import-alias-refusals-leave-no-partial-result`)|cli|Bare unprefixed export, imported or unknown selections, and an invalid rename refuse without an output or partial plan.|
-|(`test:integration:import-attribution-guards-refuse-conflicting-rows`)|cli|Legacy imported-owner policy and non-participating rows remain accepted; alias roles, partition aliases, colliding imports, and invalid or incompatible row forms refuse before planning. Import guards refuse conflicting names, roles, and incompatible row forms before planning.|
 |(`test:integration:an-exported-code-font-title-round-trips`)|cli|A code-formatted title exports its words and the published row is accepted by the same registry reader used by an importing corpus.|
 |(`test:integration:export-refuses-a-head-with-no-words`)|cli|Export refuses a mint whose heading has no words and leaves its requested output absent, naming the label, file, and invalid field.|
 |(`test:integration:two-exports-over-one-tree-are-byte-identical`)|cli|Two exports of one immutable tree have identical bytes, including the source header.|
@@ -112,7 +114,8 @@
 |(`test:integration:citation-sites-preserve-resolved-addresses`)|cli|The executable protocol preserves citations before the first mint and exposes no document text.|
 |(`test:integration:non-participating-owner-keeps-upstream-bytes`)|cli|An explicit upstream owner preserves malformed upstream prose and census coverage through the CLI.|
 |(`test:integration:nested-root-containment-uses-tracked-paths`)|cli|Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration.|
-|(`test:integration:nested-legacy-advisories-reach-parent`)||—|
+|(`test:integration:nested-retired-import-refuses-parent`)||—|
+|(`test:integration:two-level-nested-import-rewrite-keeps-registry-path`)||—|
 |(`test:integration:deferred-list-rewrite-preserves-bytes-and-order`)|cli|Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position.|
 |(`test:integration:deferred-family-replacements-are-disjoint`)|control|Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement.|
 |(`test:integration:invalid-rendered-lists-are-refused-unchanged`)|control|An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables.|

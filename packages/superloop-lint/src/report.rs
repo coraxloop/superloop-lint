@@ -73,7 +73,7 @@ use crate::universe::IgnoreRow;
 pub struct ReportedFinding {
     /// The finding's intrinsic severity; tolerance determines whether it blocks.
     pub severity: Severity,
-    /// Whether a fingerprint allowance admits this finding.
+    /// Whether a typed allowance admits this finding.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tolerated: bool,
     /// A human-readable rendering, carried inside the JSON record.
@@ -122,7 +122,7 @@ pub struct CheckReport {
     pub failures: usize,
     /// How many untolerated findings merely advise.
     pub warnings: usize,
-    /// How many findings a fingerprint allowance admits.
+    /// How many findings a typed allowance admits.
     pub tolerated: usize,
     /// Whether the carrier is in good standing.
     pub clean: bool,
@@ -480,7 +480,7 @@ pub struct ActivationCounts {
     pub surface_paths: Option<usize>,
     /// How many of the run's findings this binary ties to the pair.
     pub findings: usize,
-    /// How many of those findings a fingerprint allowance admits.
+    /// How many of those findings a typed allowance admits.
     pub tolerated: usize,
 }
 

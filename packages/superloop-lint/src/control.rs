@@ -18,12 +18,9 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`unsupported_typed_allowance_keeps_repair_anomaly`] |  | — |
 //! | [`missing_maintenance_route_is_incomplete`] | control | An absent maintenance route explains its unavailability without treating it as observed zero. An absent route is unavailable, explained, and does not fabricate zero. |
-//! | [`a_zero_allowance_ceiling_drops_its_row`] | control | A zero allowance ceiling is not a row the loader can read. The permissive reader drops it and names its fingerprint in the encoding anomaly. |
-//! | [`a_negative_allowance_ceiling_drops_its_row`] | control | A negative allowance ceiling is dropped with an encoding anomaly that names its fingerprint. |
-//! | [`unsupported_fingerprint_rows_keep_their_repair_diagnostics`] | control | An unsupported allowance remains readable while its diagnostic gives the authored repair or explains the absent roster producer. |
 //! | [`fingerprint_observation_is_limited_to_admissible_policies`] | control | Recognition names every admitting fingerprint policy and excludes freshness and roster policies despite their shared list codec. |
-//! | [`a_noncanonical_allowance_ceiling_names_its_row`] | control | A non-positive allowance ceiling names the fingerprint row it rejects in its anomaly. |
 //! | [`a_zero_path_count_ceiling_drops_its_row`] | control | A zero path-count ceiling is not a row the loader can read. The permissive reader drops it and names its reversible path in the encoding anomaly. |
 //! | [`a_negative_path_count_ceiling_drops_its_row`] | control | A negative path-count ceiling is dropped with an encoding anomaly that names its reversible path. |
 //! | [`an_empty_kept_reason_drops_its_row`] | control | An empty kept reason cannot settle a ratchet row. The reader names the encoding defect and drops the row before it can enter the register. |
@@ -63,11 +60,6 @@ pub enum Identity {
     Path {
         /// The file.
         path: BytePath,
-    },
-    /// The ordinary codec's identity: a digest of the violation's own fields.
-    Fingerprint {
-        /// The digest.
-        fingerprint: String,
     },
 }
 
@@ -146,7 +138,7 @@ fn digest(bytes: &[u8]) -> String {
 /// The tables are emitted in the activation order, because that order is the
 /// human declaration's own and a writer that resorted it would rewrite a file
 /// nobody asked it to rewrite. The rows inside each table are emitted in decoded
-/// byte-path or fingerprint order, which is the order they compare in.
+/// byte-path or typed-subject order, which is the order they compare in.
 ///
 /// A pair's whole identity stands in its table's key, family included. A pair a
 /// corpus declares once is keyed by its owner and its policy, exactly as it
@@ -186,26 +178,14 @@ pub fn render_lists(pairs: &[Pair], lists: &BTreeMap<Pair, Rows>) -> String {
             Rows::Allowances(rows) => {
                 text.push_str("allowances = [\n");
 
-                for Allowance {
-                    fingerprint,
-                    subject,
-                    maximum,
-                } in rows
-                {
-                    if let Some(subject) = subject {
-                        let _ignored = write!(text, "  {{ finding = {:?}", subject.finding);
-                        for (field, value) in &subject.fields {
-                            let encoded =
-                                toml::Value::try_from(value).expect("subject serializes as TOML");
-                            let _ignored = write!(text, ", {field} = {encoded}");
-                        }
-                        let _ignored = writeln!(text, ", maximum = {maximum} }},");
-                    } else {
-                        let _ignored = writeln!(
-                            text,
-                            "  {{ fingerprint = \"{fingerprint}\", maximum = {maximum} }},"
-                        );
+                for Allowance { subject, maximum } in rows {
+                    let _ignored = write!(text, "  {{ finding = {:?}", subject.finding);
+                    for (field, value) in &subject.fields {
+                        let encoded =
+                            toml::Value::try_from(value).expect("subject serializes as TOML");
+                        let _ignored = write!(text, ", {field} = {encoded}");
                     }
+                    let _ignored = writeln!(text, ", maximum = {maximum} }},");
                 }
 
                 text.push_str("]\n");
@@ -510,8 +490,6 @@ const fn evaluation_failure(finding: &Finding) -> bool {
         | Finding::MultiplyAccountedPath { .. }
         | Finding::UnderivablePackageName { .. }
         | Finding::UnderivableFolderMatrix { .. }
-        | Finding::LegacyImportRow { .. }
-        | Finding::LegacyFingerprintRow { .. }
         | Finding::MissingPolicyDependency { .. }
         | Finding::SpdxMultiplyIncluded { .. }
         | Finding::SpdxUngovernedPath { .. }
@@ -604,14 +582,6 @@ pub fn recognizes_fingerprints(policy: &str) -> bool {
     catalogued(policy).is_some_and(|row| observes_fingerprints(row.observer))
 }
 
-/// Historical digest used by tests that verify legacy rows cannot tolerate findings.
-#[cfg(test)]
-pub fn finding_fingerprint(finding: &Finding) -> Option<String> {
-    serde_json::to_vec(finding)
-        .ok()
-        .map(|structured| digest(&structured))
-}
-
 const fn observes_fingerprints(observer: Observer) -> bool {
     match observer {
         Observer::LabelGraph
@@ -632,23 +602,6 @@ const fn observes_fingerprints(observer: Observer) -> bool {
         | Observer::InterchangeEnvelopes
         | Observer::TextNames
         | Observer::FilePathCitations => false,
-    }
-}
-
-fn unsupported_fingerprint_reason(policy: &str) -> &'static str {
-    match policy {
-        "projection.test-indexes-current"
-        | "projection.test-matrices-current"
-        | "projection.constant-pins-current" => {
-            "this freshness policy deliberately offers no tolerance; repair authored defects and run superloop-lint project --root ROOT --write"
-        }
-        "assembly.publications-current" => {
-            "this freshness policy deliberately offers no tolerance; repair authored defects and run superloop-lint assemble --root ROOT --write"
-        }
-        "owners.crate-names-conform" => {
-            "this build does not emit roster findings, so it offers no fingerprint tolerance"
-        }
-        _ => "this policy has no fingerprint observation",
     }
 }
 
@@ -1034,15 +987,23 @@ fn read_lists(root: &Path, context: &impl ListContext) -> Result<Declared, Strin
                     &list.paths,
                 ) {
                     (Codec::Fingerprint, Some(rows), None, None) => {
+                        if !recognizes_fingerprints(&pair.policy) && !rows.is_empty() {
+                            let repair = match pair.policy.as_str() {
+                                "assembly.publications-current" => "assemble --root ROOT --write",
+                                "owners.crate-names-conform" => {
+                                    "this policy does not emit roster findings"
+                                }
+                                _ => "project --root ROOT --write",
+                            };
+                            found.push(Anomaly {
+                                code: "unsupported_allowance_row",
+                                message: format!("{pair}: this policy has no supported observer for allowance rows; repair authored defects with {repair}, or review and remove unsupported allowance rows by hand"),
+                                identity: None,
+                            });
+                        }
                         lists.insert(
                             pair.clone(),
-                            Rows::Allowances(allowances(
-                                &pair,
-                                rows,
-                                recognizes_fingerprints(&program),
-                                found,
-                                &mut dropped,
-                            )),
+                            Rows::Allowances(allowances(&pair, rows, found, &mut dropped)),
                         );
                     }
                     (Codec::PathCount, None, Some(rows), None) => {
@@ -1093,11 +1054,10 @@ fn read_lists(root: &Path, context: &impl ListContext) -> Result<Declared, Strin
     })
 }
 
-/// Read one fingerprint table, reporting its defects rather than refusing them.
+/// Read one typed allowance table, reporting its defects.
 fn allowances(
     pair: &Pair,
     rows: &[crate::surface::AllowanceRow],
-    recognizes_fingerprints: bool,
     anomalies: &mut Vec<Anomaly>,
     dropped: &mut Vec<String>,
 ) -> Vec<Allowance> {
@@ -1105,24 +1065,8 @@ fn allowances(
     let mut seen = BTreeSet::new();
 
     for row in rows {
-        let identity = row.subject.as_ref().map_or_else(
-            || Identity::Fingerprint {
-                fingerprint: row.fingerprint.clone(),
-            },
-            |subject| Identity::Typed(subject.clone()),
-        );
-
-        if row.subject.is_none() && !is_fingerprint(&row.fingerprint) {
-            anomalies.push(Anomaly {
-                code: "noncanonical_encoding",
-                message: format!("{pair}: {} is not a canonical fingerprint", row.fingerprint),
-                identity: Some(identity),
-            });
-
-            dropped.push(format!("{pair}: {}", row.fingerprint));
-
-            continue;
-        }
+        let subject = &row.subject;
+        let identity = Identity::Typed(subject.clone());
 
         if !seen.insert(identity.clone()) {
             anomalies.push(Anomaly {
@@ -1135,36 +1079,22 @@ fn allowances(
 
             continue;
         }
-
-        if !recognizes_fingerprints {
-            anomalies.push(Anomaly {
-                code: "unrecognized_fingerprint",
-                message: format!(
-                    "{pair}: {}: {}",
-                    row.fingerprint,
-                    unsupported_fingerprint_reason(&pair.policy)
-                ),
-                identity: Some(identity.clone()),
-            });
-        }
-
         let Some(maximum) = (row.maximum >= 1).then_some(row.maximum.cast_unsigned()) else {
             anomalies.push(Anomaly {
                 code: "noncanonical_encoding",
                 message: format!(
                     "{pair}: {}: a ceiling is a positive integer",
-                    row.fingerprint
+                    subject.finding
                 ),
-                identity: Some(identity),
+                identity: Some(identity.clone()),
             });
 
-            dropped.push(format!("{pair}: {}", row.fingerprint));
+            dropped.push(format!("{pair}: {identity:?}"));
 
             continue;
         };
 
         parsed.push(Allowance {
-            fingerprint: row.fingerprint.clone(),
             subject: row.subject.clone(),
             maximum,
         });
@@ -1173,7 +1103,7 @@ fn allowances(
     if parsed.windows(2).any(|pair| pair[0] > pair[1]) {
         anomalies.push(Anomaly {
             code: "noncanonical_order",
-            message: format!("{pair}: the rows are not in fingerprint order"),
+            message: format!("{pair}: the rows are not in typed-subject order"),
             identity: None,
         });
     }
@@ -1369,28 +1299,13 @@ fn paths(
     parsed
 }
 
-/// Whether text is this producer's canonical fingerprint form.
-fn is_fingerprint(text: &str) -> bool {
-    text.strip_prefix("sha256:").is_some_and(|digits| {
-        digits.len() == 64
-            && digits
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    })
-}
-
 /// The rows of a list, as a response carries them.
 fn rows_of(rows: &Rows) -> Vec<Row> {
     match rows {
         Rows::Allowances(rows) => rows
             .iter()
             .map(|row| Row {
-                identity: row.subject.as_ref().map_or_else(
-                    || Identity::Fingerprint {
-                        fingerprint: row.fingerprint.clone(),
-                    },
-                    |subject| Identity::Typed(subject.clone()),
-                ),
+                identity: Identity::Typed(row.subject.clone()),
                 maximum: Some(row.maximum),
             })
             .collect(),
@@ -1456,37 +1371,14 @@ fn raise(rows: &mut Rows, row: &Row) {
 
             rows.sort();
         }
-        (Rows::Allowances(rows), Identity::Fingerprint { fingerprint }) => {
-            let Some(maximum) = row.maximum else {
-                return;
-            };
-
-            match rows
-                .iter_mut()
-                .find(|held| held.fingerprint == *fingerprint)
-            {
-                Some(held) => held.maximum = maximum,
-                None => rows.push(Allowance {
-                    fingerprint: fingerprint.clone(),
-                    subject: None,
-                    maximum,
-                }),
-            }
-
-            rows.sort();
-        }
         (Rows::Allowances(rows), Identity::Typed(subject)) => {
             let Some(maximum) = row.maximum else {
                 return;
             };
-            match rows
-                .iter_mut()
-                .find(|held| held.subject.as_ref() == Some(subject))
-            {
+            match rows.iter_mut().find(|held| held.subject == *subject) {
                 Some(held) => held.maximum = maximum,
                 None => rows.push(Allowance {
-                    fingerprint: String::new(),
-                    subject: Some(subject.clone()),
+                    subject: subject.clone(),
                     maximum,
                 }),
             }
@@ -1568,12 +1460,7 @@ fn lower_rows(rows: &mut Rows, observed: &BTreeMap<Identity, u64>) {
             observed.contains_key(&identity)
         }),
         Rows::Allowances(rows) => rows.retain_mut(|row| {
-            let identity = row.subject.as_ref().map_or_else(
-                || Identity::Fingerprint {
-                    fingerprint: row.fingerprint.clone(),
-                },
-                |subject| Identity::Typed(subject.clone()),
-            );
+            let identity = Identity::Typed(row.subject.clone());
             let held = observed.get(&identity).copied().unwrap_or_default();
             row.maximum = row.maximum.min(held);
             row.maximum > 0
@@ -1758,7 +1645,7 @@ pub fn maintain_generated_with_plan(
         let anomalies = declared.anomalies.get(pair).cloned().unwrap_or_default();
         if anomalies
             .iter()
-            .any(|anomaly| anomaly.code == "unrecognized_fingerprint")
+            .any(|anomaly| anomaly.code == "unsupported_allowance_row")
         {
             observation
                 .explanations
@@ -1853,7 +1740,7 @@ pub fn maintain_generated_with_plan(
         }
         failures += anomalies
             .iter()
-            .filter(|anomaly| anomaly.code != "unrecognized_fingerprint")
+            .filter(|anomaly| anomaly.code != "unsupported_allowance_row")
             .count();
         targets.push(serde_json::json!({
             "owner": pair.owner, "policy": pair.policy, "family": pair.family,
@@ -2194,8 +2081,57 @@ fn removed_inline_entry(
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{Identity, Pair, PathCount, Rows, allowances, path_counts, render_lists};
+    use super::{Pair, PathCount, Rows, path_counts, render_lists};
     use crate::pattern::BytePath;
+
+    /// A typed row at a policy without an allowance observer retains its anomaly.
+    /// ´test:unit:unsupported-typed-allowance-keeps-repair-anomaly´
+    #[test]
+    fn unsupported_typed_allowance_keeps_repair_anomaly() {
+        struct Context {
+            surface: crate::surface::SurfaceAst,
+            pair: Pair,
+        }
+        impl super::ListContext for Context {
+            fn surface(&self) -> &crate::surface::SurfaceAst {
+                &self.surface
+            }
+            fn deferred_policies(&self) -> &[crate::snapshot::DeferredPolicy] {
+                &[]
+            }
+            fn list_keys(&self) -> Vec<Pair> {
+                vec![self.pair.clone()]
+            }
+            fn partitions(&self) -> &[crate::snapshot::OwnerRow] {
+                &[]
+            }
+            fn program(&self, pair: &Pair) -> Option<&str> {
+                (pair == &self.pair).then_some("assembly.publications-current")
+            }
+        }
+        let root = tempfile::tempdir().expect("temporary root");
+        let directory = root.path().join(".linter");
+        std::fs::create_dir(&directory).expect("declarations");
+        std::fs::write(directory.join("lists.toml"), "namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[DOCS.\"assembly.publications-current\"]\nallowances = [{ finding = \"duplicate_mint\", label = \"rule:transport:framing\", maximum = 1 }]\n").expect("list");
+        let context = Context {
+            surface: crate::surface::SurfaceAst::read(&directory, ["lists.toml".to_owned()]),
+            pair: Pair::singleton("DOCS", "assembly.publications-current"),
+        };
+        let declared = super::read_lists(root.path(), &context).expect("typed list");
+        let anomalies = &declared.anomalies[&context.pair];
+        assert!(
+            anomalies
+                .iter()
+                .any(|anomaly| anomaly.code == "unsupported_allowance_row"
+                    && anomaly.message.contains("no supported observer")
+                    && anomaly.message.contains("assemble --root ROOT --write")),
+            "{anomalies:?}"
+        );
+        assert_eq!(declared.dropped.len(), 0);
+        assert!(
+            matches!(declared.lists.get(&context.pair), Some(Rows::Allowances(rows)) if rows.len() == 1)
+        );
+    }
 
     /// An absent maintenance route explains its unavailability without treating it as observed zero.
     ///
@@ -2225,73 +2161,6 @@ mod tests {
     /// The pair every fixture declares: project B's section-reference debt.
     fn pair() -> Pair {
         Pair::singleton("PROJECTB", "legacy.section-references")
-    }
-
-    /// A zero allowance ceiling is not a row the loader can read. The permissive reader drops it and names its fingerprint in the encoding anomaly.
-    ///
-    /// ´claim:control:a-zero-allowance-ceiling-drops-its-row´
-    /// ´test:unit:a-zero-allowance-ceiling-drops-its-row´
-    #[test]
-    fn a_zero_allowance_ceiling_drops_its_row() {
-        assert_bad_allowance_ceiling(0);
-    }
-
-    /// A negative allowance ceiling is dropped with an encoding anomaly that names its fingerprint.
-    ///
-    /// ´claim:control:a-negative-allowance-ceiling-drops-its-row´
-    /// ´test:unit:a-negative-allowance-ceiling-drops-its-row´
-    #[test]
-    fn a_negative_allowance_ceiling_drops_its_row() {
-        assert_bad_allowance_ceiling(-1);
-    }
-
-    /// An unsupported allowance remains readable while its diagnostic gives
-    /// the authored repair or explains the absent roster producer.
-    ///
-    /// ´claim:control:unsupported-fingerprint-rows-retain-diagnostics´
-    /// ´test:unit:unsupported-fingerprint-rows-keep-their-repair-diagnostics´
-    #[test]
-    fn unsupported_fingerprint_rows_keep_their_repair_diagnostics() {
-        let fingerprint = format!("sha256:{}", "a".repeat(64));
-        for (policy, repair) in [
-            (
-                "projection.test-indexes-current",
-                "project --root ROOT --write",
-            ),
-            (
-                "projection.test-matrices-current",
-                "project --root ROOT --write",
-            ),
-            (
-                "projection.constant-pins-current",
-                "project --root ROOT --write",
-            ),
-            (
-                "assembly.publications-current",
-                "assemble --root ROOT --write",
-            ),
-            (
-                "owners.crate-names-conform",
-                "does not emit roster findings",
-            ),
-        ] {
-            let pair = Pair::singleton("PROJECTA", policy);
-            let row = crate::surface::AllowanceRow {
-                fingerprint: fingerprint.clone(),
-                subject: None,
-                maximum: 1,
-            };
-            let mut anomalies = Vec::new();
-            let mut dropped = Vec::new();
-            let parsed = allowances(&pair, &[row], false, &mut anomalies, &mut dropped);
-            assert_eq!(parsed.len(), 1, "{policy}");
-            assert!(dropped.is_empty(), "{policy}");
-            assert_eq!(anomalies[0].code, "unrecognized_fingerprint", "{policy}");
-            assert!(
-                anomalies[0].message.contains(repair),
-                "{policy}: {anomalies:?}"
-            );
-        }
     }
 
     /// Recognition names every admitting fingerprint policy and excludes
@@ -2330,60 +2199,6 @@ mod tests {
         ] {
             assert!(!super::recognizes_fingerprints(policy), "{policy}");
         }
-    }
-
-    /// A non-positive allowance ceiling names the fingerprint row it rejects in its anomaly.
-    ///
-    /// ´claim:control:a-noncanonical-allowance-ceiling-names-its-row´
-    /// ´test:unit:a-noncanonical-allowance-ceiling-names-its-row´
-    #[test]
-    fn a_noncanonical_allowance_ceiling_names_its_row() {
-        let pair = pair();
-        let fingerprint = format!("sha256:{}", "a".repeat(64));
-        let row = crate::surface::AllowanceRow {
-            fingerprint: fingerprint.clone(),
-            subject: None,
-            maximum: 0,
-        };
-        let mut anomalies = Vec::new();
-        let mut dropped = Vec::new();
-
-        allowances(&pair, &[row], true, &mut anomalies, &mut dropped);
-
-        assert_eq!(anomalies.len(), 1);
-        assert_eq!(anomalies[0].code, "noncanonical_encoding");
-        assert_eq!(
-            anomalies[0].message,
-            format!("{pair}: {fingerprint}: a ceiling is a positive integer")
-        );
-        assert_eq!(
-            anomalies[0].identity,
-            Some(Identity::Fingerprint { fingerprint })
-        );
-    }
-
-    /// Verify one non-positive allowance ceiling against the permissive reader.
-    fn assert_bad_allowance_ceiling(maximum: i64) {
-        let pair = pair();
-        let fingerprint = format!("sha256:{}", "a".repeat(64));
-        let row = crate::surface::AllowanceRow {
-            fingerprint: fingerprint.clone(),
-            subject: None,
-            maximum,
-        };
-        let mut anomalies = Vec::new();
-        let mut dropped = Vec::new();
-
-        let decoded = allowances(&pair, &[row], true, &mut anomalies, &mut dropped);
-
-        assert_eq!(decoded, Vec::new());
-        assert_eq!(dropped, [format!("{pair}: {fingerprint}")]);
-        assert_eq!(anomalies.len(), 1);
-        assert_eq!(anomalies[0].code, "noncanonical_encoding");
-        assert_eq!(
-            anomalies[0].message,
-            format!("{pair}: {fingerprint}: a ceiling is a positive integer")
-        );
     }
 
     /// A zero path-count ceiling is not a row the loader can read. The permissive reader drops it and names its reversible path in the encoding anomaly.
