@@ -7,6 +7,7 @@ policies = [
   { owner = "SUPERLOOPLINT", policy = "profile.constants-conform" },
   { owner = "SUPERLOOPLINT", policy = "projection.constant-pins-current" },
   { owner = "SUPERLOOPLINT", policy = "profile.tests-conform" },
+  { owner = "SUPERLOOPLINT", policy = "profile.claims-conform" },
   { owner = "SUPERLOOPLINT", policy = "projection.test-indexes-current" },
   { owner = "SUPERLOOPLINT", policy = "projection.test-matrices-current" },
 ]

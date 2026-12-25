@@ -25,11 +25,11 @@
 |(`test:integration:python-fix-repairs-only-safe-docstring-shapes`)|fix|A Python sweep writes only shapes with a reliable source map and preserves a correct docstring even when its spelling is outside the writer's subset.|
 |(`test:integration:python-repair-table-respects-place-endings-and-owner-scope`)|fix|A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners.|
 |(`test:integration:python-candidate-rejection-preserves-site-outcomes-and-continues`)|fix|Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode.|
-|(`test:integration:new-form-import-guards-refuse-conflicting-rows`)||—|
-|(`test:integration:unknown-rename-key-with-nested-owner-has-one-diagnostic`)||—|
-|(`test:integration:retired-import-with-nested-owner-has-one-diagnostic`)||—|
-|(`test:integration:retired-import-row-refuses-and-converted-tree-checks`)||—|
-|(`test:integration:retired-fingerprint-row-refuses-check-and-maintenance`)||—|
+|(`test:integration:new-form-import-guards-refuse-conflicting-rows`)||New-form imports refuse the listed owner-role, partition, package, root, activation, and nested conflicts before planning.|
+|(`test:integration:unknown-rename-key-with-nested-owner-has-one-diagnostic`)||An unknown rename key already refuses, so the nested row adds no containment error.|
+|(`test:integration:retired-import-with-nested-owner-has-one-diagnostic`)||A retired import with a nested row reports only its spelling refusal.|
+|(`test:integration:retired-import-row-refuses-and-converted-tree-checks`)||A retired import row names the checked repair fragments, and the converted tree passes the check.|
+|(`test:integration:retired-fingerprint-row-refuses-check-and-maintenance`)||A fingerprint row refuses check and the audit, append, and write maintenance modes that read the list.|
 |(`test:integration:an-export-round-trips-through-the-import-loader`)|cli|Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation.|
 |(`test:integration:prefixed-export-publishes-all-and-selected-local-owners`)|cli|Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton.|
 |(`test:integration:prefixed-registry-import-resolves-renamed-and-overridden-citations`)|cli|A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias.|
@@ -114,10 +114,10 @@
 |(`test:integration:citation-sites-preserve-resolved-addresses`)|cli|The executable protocol preserves citations before the first mint and exposes no document text.|
 |(`test:integration:non-participating-owner-keeps-upstream-bytes`)|cli|An explicit upstream owner preserves malformed upstream prose and census coverage through the CLI.|
 |(`test:integration:nested-root-containment-uses-tracked-paths`)|cli|Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration.|
-|(`test:integration:nested-retired-import-refuses-parent`)||—|
-|(`test:integration:two-level-nested-import-rewrite-keeps-registry-path`)||—|
-|(`test:integration:two-broken-list-families-have-two-records`)||—|
-|(`test:integration:two-broken-deferred-lists-have-two-records`)||—|
+|(`test:integration:nested-retired-import-refuses-parent`)||A parent refuses a retired child import with its nested path.|
+|(`test:integration:two-level-nested-import-rewrite-keeps-registry-path`)||Two nested roots preserve their outside-in declaration path and the authored registry value.|
+|(`test:integration:two-broken-list-families-have-two-records`)||Two malformed families produce two addressed command records.|
+|(`test:integration:two-broken-deferred-lists-have-two-records`)||Two deferred policy tables with bad shapes are reported independently.|
 |(`test:integration:deferred-list-rewrite-preserves-bytes-and-order`)|cli|Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position.|
 |(`test:integration:deferred-family-replacements-are-disjoint`)|control|Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement.|
 |(`test:integration:invalid-rendered-lists-are-refused-unchanged`)|control|An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables.|

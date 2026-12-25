@@ -39,11 +39,11 @@
 //! | [`python_fix_repairs_only_safe_docstring_shapes`] | fix | A Python sweep writes only shapes with a reliable source map and preserves a correct docstring even when its spelling is outside the writer's subset. |
 //! | [`python_repair_table_respects_place_endings_and_owner_scope`] | fix | A repair sweep refuses misplaced labels, mixed endings, and same-owner collisions while it can repair the same name in separate owners. |
 //! | [`python_candidate_rejection_preserves_site_outcomes_and_continues`] | fix | Candidate rejection rolls back only the tentative site and leaves another file repairable in both preview and write mode. |
-//! | [`new_form_import_guards_refuse_conflicting_rows`] |  | — |
-//! | [`unknown_rename_key_with_nested_owner_has_one_diagnostic`] |  | — |
-//! | [`retired_import_with_nested_owner_has_one_diagnostic`] |  | — |
-//! | [`retired_import_row_refuses_and_converted_tree_checks`] |  | — |
-//! | [`retired_fingerprint_row_refuses_check_and_maintenance`] |  | — |
+//! | [`new_form_import_guards_refuse_conflicting_rows`] |  | New-form imports refuse the listed owner-role, partition, package, root, activation, and nested conflicts before planning. |
+//! | [`unknown_rename_key_with_nested_owner_has_one_diagnostic`] |  | An unknown rename key already refuses, so the nested row adds no containment error. |
+//! | [`retired_import_with_nested_owner_has_one_diagnostic`] |  | A retired import with a nested row reports only its spelling refusal. |
+//! | [`retired_import_row_refuses_and_converted_tree_checks`] |  | A retired import row names the checked repair fragments, and the converted tree passes the check. |
+//! | [`retired_fingerprint_row_refuses_check_and_maintenance`] |  | A fingerprint row refuses check and the audit, append, and write maintenance modes that read the list. |
 //! | [`an_export_round_trips_through_the_import_loader`] | cli | Export writes every fixture mint with its kind and head, and the import loader reads it back with the same relation. |
 //! | [`prefixed_export_publishes_all_and_selected_local_owners`] | cli | Bare prefixed export publishes the complete local roster, including owners with no labels, and selection writes a singleton version-two registry. A producer exports both local owners in one registry; selection retains a singleton. |
 //! | [`prefixed_registry_import_resolves_renamed_and_overridden_citations`] | cli | A consumer imports one registry with a prefix override and rename and resolves segmented bracketed and data citations with reach per effective owner. A consumer resolves both aliases from one registry with direct reach per alias. |
@@ -128,10 +128,10 @@
 //! | [`citation_sites_preserve_resolved_addresses`] | cli | The executable protocol preserves citations before the first mint and exposes no document text. |
 //! | [`non_participating_owner_keeps_upstream_bytes`] | cli | An explicit upstream owner preserves malformed upstream prose and census coverage through the CLI. |
 //! | [`nested_root_containment_uses_tracked_paths`] | cli | Nested roots require tracked ownership metadata and refuse foreign ownership or failed enumeration. |
-//! | [`nested_retired_import_refuses_parent`] |  | — |
-//! | [`two_level_nested_import_rewrite_keeps_registry_path`] |  | — |
-//! | [`two_broken_list_families_have_two_records`] |  | — |
-//! | [`two_broken_deferred_lists_have_two_records`] |  | — |
+//! | [`nested_retired_import_refuses_parent`] |  | A parent refuses a retired child import with its nested path. |
+//! | [`two_level_nested_import_rewrite_keeps_registry_path`] |  | Two nested roots preserve their outside-in declaration path and the authored registry value. |
+//! | [`two_broken_list_families_have_two_records`] |  | Two malformed families produce two addressed command records. |
+//! | [`two_broken_deferred_lists_have_two_records`] |  | Two deferred policy tables with bad shapes are reported independently. |
 //! | [`deferred_list_rewrite_preserves_bytes_and_order`] | cli | Rewriting lists removes deactivated catalogued tables and preserves deferred bytes and position. |
 //! | [`deferred_family_replacements_are_disjoint`] | control | Active family containers survive beside deferred bytes, while stale siblings leave without overlapping the active family's replacement. |
 //! | [`invalid_rendered_lists_are_refused_unchanged`] | control | An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables. |
@@ -1540,7 +1540,8 @@ fn imported_fixture(document: &RegistryDocument) -> tempfile::TempDir {
     root
 }
 
-/// Each live import guard refuses a distinct new-form declaration before planning.
+/// New-form imports refuse the listed owner-role, partition, package, root,
+/// activation, and nested conflicts before planning.
 /// ´test:integration:new-form-import-guards-refuse-conflicting-rows´
 #[test]
 fn new_form_import_guards_refuse_conflicting_rows() {
@@ -1681,7 +1682,8 @@ fn retired_import_with_nested_owner_has_one_diagnostic() {
     assert!(refusals[0].contains("imports row 1"), "{refusals:?}");
 }
 
-/// A retired import row refuses with a complete identity-rename rewrite.
+/// A retired import row names the checked repair fragments, and the converted
+/// tree passes the check.
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be built or the CLI cannot run.
@@ -1722,7 +1724,8 @@ fn retired_import_row_refuses_and_converted_tree_checks() {
     assert_eq!(status, Some(0), "{report}");
 }
 
-/// A fingerprint row refuses every list-reading maintenance mode.
+/// A fingerprint row refuses check and the audit, append, and write
+/// maintenance modes that read the list.
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be built or the CLI cannot run.

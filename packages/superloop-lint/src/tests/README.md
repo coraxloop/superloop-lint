@@ -37,8 +37,9 @@
 |(`test:crate:empty-family-allowance-checks-and-writes-unchanged`)|control|An empty family-keyed allowance table grants no capacity, passes check, and leaves list bytes unchanged in write maintenance.|
 |(`test:crate:generated-path-count-moves-in-one-direction-at-a-time`)|control|Generated append raises path counts and write lowers them without changing an idempotent append.|
 |(`test:crate:unsupported-observer-keeps-rows-with-explanation`)|control|Unsupported reference migration observation leaves rows in place and explains its incomplete coverage. A reference migration without a generated observer retains its declared rows.|
-|(`test:crate:unsupported-allowance-row-explains-manual-removal`)||—|
+|(`test:crate:unsupported-allowance-row-explains-manual-removal`)||An unsupported typed row stays in place with a manual-removal direction and no failure.|
 |(`test:crate:generated-profile-allowance-uses-the-emitted-subject`)|control|The generator records the parsed profile label and audit reads the resulting typed row.|
+|(`test:crate:statement-allowance-round-trips-through-maintenance-and-check`)||Append records a silent test under the statement key, check tolerates it but reports spare capacity, writing a sentence removes its allowance, and the retired key refuses.|
 |(`test:crate:typed-subject-raises-and-partially-lowers`)|control|A typed citation row rises from one occurrence to two and lowers back to one. A typed subject is raised and lowered by its observed occurrence count.|
 |(`test:crate:analysis-tolerance-stays-aligned-beside-unused-capacity`)|control|A tolerated analysis citation keeps its flag beside an unused allowance row.|
 |(`test:crate:capacity-finding-keeps-neighbor-tolerance-aligned`)|control|A repaired typed row produces untolerated capacity while the surviving profile finding stays tolerated.|
@@ -51,7 +52,7 @@
 |(`test:crate:the-lowering-writer-never-raises-a-ceiling`)|control|The lowering writer lowers a ceiling to what the census now finds and removes a row whose occurrences are gone, and it never raises one: growth passes the other door or none.|
 |(`test:crate:a-kept-row-still-ratchets-in-both-directions`)|control|Marking a row kept changes no ratchet judgment: an observation above its ceiling raises growth, and one below its ceiling raises a stale entry.|
 |(`test:crate:lowering-preserves-a-kept-reason`)|control|Lowering a kept row moves its ceiling to the census and writes its reason beside the new ceiling.|
-|(`test:crate:counts-the-claims-the-census-holds`)|coverage|The report counts the claim census as the staging leaves it: how many tests are covered, how many carry a statement, how many carry none, and how the statements divide into the minted and the cited. These are the figures the authoring waves are steered by, so they come from the census the check judges against rather than from a second reading of it.|
+|(`test:crate:counts-the-claims-the-census-holds`)|coverage|The report counts covered tests, authored claim labels, tests without such labels, mints and citations from the same census used by the check. These counts describe label coverage regardless of statement conformance.|
 |(`test:crate:lists-the-claims-no-test-cites`)|coverage|A statement no sibling test cites is counted and listed: most statements are established once and referred to never, so this is a fact about the corpus rather than a defect of it, and the listing is bounded because the uncited outnumber the cited many times over.|
 |(`test:crate:witnesses-an-intent-a-test-carries`)|coverage|An intent is a claim minted in prose, and it is witnessed exactly when a covered test of the same owner carries that label. The two registries stay apart — the prose mint stands in the carrier, the test's in the census — so one statement may be written in both places without colliding, and writing the test is the whole of what turns an intent into coverage.|
 |(`test:crate:witnesses-an-intent-a-citation-carries`)|coverage|A statement a test only cites still witnesses the intent that named it: the intent asks whether anything establishes the statement, and a citing test establishes it as surely as the sibling it points at. Otherwise an intent minted for shared coverage would read as unkept whenever the mint happened to sit in another file.|
@@ -140,7 +141,7 @@
 |(`test:crate:empty-imported-owner-remains-external-in-root-prose`)|layers|A version-two roster owner with no labels remains external to root prose and a missing label receives the ordinary unresolved result.|
 |(`test:crate:imported-owner-override-and-rename-are-registered-effective-names`)|layers|An explicit rename wins over the import prefix, and the remaining local owner takes the override. Override and rename use the explicit source-owner roster, never a split alias.|
 |(`test:crate:new-form-version-one-import-keeps-its-complete-owner`)|layers|A new-form import of version one retains its complete published owner when no override is given.|
-|(`test:crate:bare-version-one-import-does-not-assert-registry-owner`)||—|
+|(`test:crate:bare-version-one-import-does-not-assert-registry-owner`)||A bare version-one import reads the registry's owner without asserting a particular name.|
 |(`test:crate:import-override-refuses-unknown-keys-and-unregistered-aliases`)|layers|Unknown rename keys and effective owners absent from registration refuse the snapshot.|
 |(`test:crate:refuses-an-unreached-imported-owner-in-the-root-corpus-prose`)|layers|Without a declared row, the same resolved root-prose citation of an imported owner raises an unreached-import finding, not a policy import. The declared root identity is PROJECTA; the undeclared index identity does not replace the declaration in the finding.|
 |(`test:crate:admits-a-reached-package-import-in-the-root-corpus-code`)|layers|The narrow converse is narrow: the root crate's own commentary may import a package it declares a dependency on, because what the rule closes is policy resting on a private premise, not the crate's code resting on its dependencies.|
@@ -175,9 +176,10 @@
 |(`test:crate:catalogue-refusal-and-list-codecs-are-exact`)|catalogue|The unknown-policy refusal bytes and the three list-codec selections stay exact across catalogue unification.|
 |(`test:crate:typed-allowance-decoder-refuses-malformed-subjects`)|snapshot|Typed allowance rows reject unknown kinds, missing or invalid fields, unsorted label sets, and family keys. Typed allowance decoding identifies the exact malformed field and rejects family-keyed rows that check cannot attribute.|
 |(`test:crate:refused-configuration-table`)|snapshot|Owner selection uses a named entry and a singleton list; a family-keyed substitute refuses. A refused selection needs its singleton list and own declared prerequisite.|
-|(`test:crate:two-owner-name-prefixes-refuse`)||—|
-|(`test:crate:missing-empty-and-nontext-owner-name-prefixes-refuse`)||—|
+|(`test:crate:two-owner-name-prefixes-refuse`)||A present naming document cannot leave prefix selection ambiguous.|
+|(`test:crate:missing-empty-and-nontext-owner-name-prefixes-refuse`)||A present owner-name document needs one usable text prefix entry.|
 |(`test:crate:duplicate-namespace-names-both-members`)|snapshot|A duplicated namespace identifies both files without blaming either alone.|
+|(`test:crate:decoded-namespace-defects-preserve-pairing-hints`)||Decoded namespace defects preserve the pairing hints for both activated owners. A discarded instance document produces no list refusals.|
 |(`test:crate:missing-local-partition-passes-only-in-public-pack-mode`)|snapshot|An activated burn family whose declared local value document is absent loads only when public-pack mode supplies a non-empty outside-tree document, preserving absence as an explicit mode rather than a fallback.|
 |(`test:crate:missing-local-partition-refuses-in-normal-mode`)|snapshot|Normal mode refuses the same absent local burn document by its declared repository-relative path, so extracting a pack cannot weaken an estate checkout implicitly.|
 |(`test:crate:pack-only-activation-selects-the-private-census`)|snapshot|An explicitly pack-only policy reads no private values in normal mode and still requires a non-empty outside document when checking a public pack.|
@@ -220,8 +222,8 @@
 |(`test:crate:the-owner-name-document-declares-the-prefix-and-the-unbuilt-member`)|snapshot|The owner-name document declares the prefix every crate name is stripped of and the one registered crate the workspace does not build, which are the two values the compiled constants carried. The unbuilt member is recognised by what its table does not say: a crate name and a directory with no manifest key is what it is to be registered and not yet built.|
 |(`test:crate:roots-the-partition-at-the-owner-whose-share-is-the-repository`)|snapshot|The root owner is explicitly declared independently of partition geography. A package-local fixture exercises this through the complete document loader.|
 |(`test:crate:names-no-root-owner-where-the-partition-roots-two-or-none`)|snapshot|Root-file partitions and subtree-only partitions both refuse without an explicit root owner declaration.|
-|(`test:crate:nested-no-file-refusal-names-corpus`)||—|
-|(`test:crate:unreadable-policy-names-member`)||—|
-|(`test:crate:broken-activated-policy-does-not-claim-absence`)||—|
-|(`test:crate:unpublished-register-defects-name-the-authored-file`)||—|
-|(`test:crate:duplicate-list-path-value-remains-body-text`)||—|
+|(`test:crate:nested-no-file-refusal-names-corpus`)||A leaf with no single source names the nested corpus in its printed line.|
+|(`test:crate:unreadable-policy-names-member`)||An unreadable policy document points at the member whose bytes cannot be read.|
+|(`test:crate:broken-activated-policy-does-not-claim-absence`)||A present but broken policy document is diagnosed at that file without an absence claim.|
+|(`test:crate:unpublished-register-defects-name-the-authored-file`)||Register content is repaired in the register; a missing register is repaired in owners.toml.|
+|(`test:crate:duplicate-list-path-value-remains-body-text`)||A list row's path value stays in the body even when it resembles a declaration address.|

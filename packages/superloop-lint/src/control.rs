@@ -18,7 +18,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`unsupported_typed_allowance_keeps_repair_anomaly`] |  | — |
+//! | [`unsupported_typed_allowance_keeps_repair_anomaly`] |  | A typed row at a policy without an allowance observer retains its anomaly. |
 //! | [`missing_maintenance_route_is_incomplete`] | control | An absent maintenance route explains its unavailability without treating it as observed zero. An absent route is unavailable, explained, and does not fabricate zero. |
 //! | [`fingerprint_observation_is_limited_to_admissible_policies`] | control | Recognition names every admitting fingerprint policy and excludes freshness and roster policies despite their shared list codec. |
 //! | [`a_zero_path_count_ceiling_drops_its_row`] | control | A zero path-count ceiling is not a row the loader can read. The permissive reader drops it and names its reversible path in the encoding anomaly. |
@@ -460,7 +460,7 @@ const fn evaluation_failure(finding: &Finding) -> bool {
         | Finding::UndeclaredBurnSurface { .. }
         | Finding::StaleBurnEntry { .. }
         | Finding::UnusedAllowanceCapacity { .. }
-        | Finding::MissingClaimLabel { .. }
+        | Finding::MissingClaimStatement { .. }
         | Finding::DefectiveClaimLine { .. }
         | Finding::DuplicateClaimMint { .. }
         | Finding::UnresolvedClaimCitation { .. }

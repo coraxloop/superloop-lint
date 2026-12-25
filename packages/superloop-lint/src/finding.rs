@@ -992,13 +992,8 @@ pub enum Finding {
         /// Position of this exact row in the lists file.
         location: Location,
     },
-    /// A covered test of a package whose authoring wave has closed carries no claim.
-    ///
-    /// Staged until that commit, by the staging requirement of ADR-T-017, The test
-    /// documentation policy: a claimless test is a coverage figure
-    /// while its package's wave is open, and this failure the moment the wave
-    /// closes.
-    MissingClaimLabel {
+    /// A selected covered test has no introductory statement or valid citation.
+    MissingClaimStatement {
         /// The package owning the covered test.
         owner: String,
         /// The test function's bare identifier.
@@ -1759,7 +1754,7 @@ impl Finding {
             }
             Self::UnfixableStandardPlace { asset, .. }
             | Self::UnderivableAssetName { asset, .. }
-            | Self::MissingClaimLabel { asset, .. } => {
+            | Self::MissingClaimStatement { asset, .. } => {
                 fields.insert("asset".into(), Scalar(asset.clone()));
             }
             Self::DefectiveClaimLine { asset, labels, .. } => {
@@ -1881,7 +1876,7 @@ impl Finding {
             | Self::HeadlessMint { location, .. }
             | Self::UncataloguedHead { location, .. }
             | Self::MisclassifiedHead { location, .. }
-            | Self::MissingClaimLabel { location, .. }
+            | Self::MissingClaimStatement { location, .. }
             | Self::DefectiveClaimLine { location, .. }
             | Self::UnresolvedClaimCitation { location, .. }
             | Self::StaleTestIndex { location, .. }
@@ -2032,7 +2027,7 @@ impl Finding {
             Self::LegacyTagReference { .. } => "legacy_tag_reference",
             Self::LegacyRecordReference { .. } => "legacy_record_reference",
             Self::LegacyUnprefixedRecordReference { .. } => "legacy_unprefixed_record_reference",
-            Self::MissingClaimLabel { .. } => "missing_claim_label",
+            Self::MissingClaimStatement { .. } => "missing_claim_statement",
             Self::DefectiveClaimLine { .. } => "defective_claim_line",
             Self::DuplicateClaimMint { .. } => "duplicate_claim_mint",
             Self::UnresolvedClaimCitation { .. } => "unresolved_claim_citation",
@@ -2674,13 +2669,13 @@ impl fmt::Display for Finding {
                 formatter,
                 "{location}: {text} names a record by a number and no series, so which record it means cannot be read from it"
             ),
-            Self::MissingClaimLabel {
+            Self::MissingClaimStatement {
                 owner,
                 asset,
                 location,
             } => write!(
                 formatter,
-                "{location}: covered test {asset} of {owner} carries no claim, and its package's authoring wave has closed"
+                "{location}: test {asset} of {owner} does not say what it shows (profile.claims-conform). Begin its documentation with one sentence naming the condition and the result its assertions check. If another test already says this and has a claim label, cite that label instead, alone on the line directly above the test label, with acute accents (U+00B4): (´claim:AREA:NAME´)"
             ),
             Self::DefectiveClaimLine {
                 owner,
@@ -2777,7 +2772,8 @@ impl fmt::Display for Finding {
             Self::BareGeneratedOccurrence { label, location } => write!(
                 formatter,
                 "{location}: bare span of {label} stands in generated output, \
-                 where no profile sets a standard place: the generator mints without warrant"
+                 where no profile sets a standard place: the generator mints without warrant, \
+                 or a test's sentence quotes it; repair the sentence and regenerate"
             ),
             Self::UnclosedCommentaryFence { location } => write!(
                 formatter,

@@ -14,10 +14,10 @@
 //! | Test | Area | Claim |
 //! |------|------|-------|
 //! | [`prepared_facts_share_demand_and_isolate_extraction`] | plan | Overlapping Rust facts share one parse, while test-only demand, package identity and extraction failure remain independent. Overlapping test and constant demand shares one parse; test-only fallback, package identity and independent extraction remain complete. Shared demand parses once, while an unplanned constant request remains complete. A test walker failure does not erase independently extracted constants. |
-//! | [`matrix_activation_without_owner_names_plans_folders`] |  | — |
-//! | [`one_owner_plans_matrices_for_multiple_packages`] |  | — |
-//! | [`underivable_package_name_reports_a_matrix_finding`] |  | — |
-//! | [`underivable_folder_name_reports_a_matrix_finding`] |  | — |
+//! | [`matrix_activation_without_owner_names_plans_folders`] |  | An activated matrix policy plans the package's folders without an optional prefix-stripping document. |
+//! | [`one_owner_plans_matrices_for_multiple_packages`] |  | One policy owner can publish matrices for several workspace packages without a prefix-stripping document. |
+//! | [`underivable_package_name_reports_a_matrix_finding`] |  | A governed package whose name cannot become a label owner reports the gap instead of making the activated matrix policy look clean. |
+//! | [`underivable_folder_name_reports_a_matrix_finding`] |  | The production folder projection credits an invalid folder name to its matrix pair and owner. |
 //! | [`a_refused_record_is_named_in_the_reversible_display`] | plan | A refused record is the path a reader most needs exactly: the reversible display preserves its bytes, while lossy text `docs/../opaque�.md` names a file the repository does not carry. |
 //! | [`materializes_both_universe_kinds_without_following_links`] | plan | The declared universe kind alone selects tracked or as-written enumeration, and the as-written walk treats a symbolic link as one entry rather than following it. |
 //! | [`a_tracked_exclusive_universe_holds_the_checkout_to_version_control`] | plan | A tracked-exclusive corpus keeps the tracked base, reports a missing tracked path and an untracked checkout path, and lets a declared ignore row remove an untracked path without tallying it or walking version control's own store. An absent or untracked lock counts no ignore; a tracked lock counts one. |

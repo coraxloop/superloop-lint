@@ -30,7 +30,7 @@
 //! | [`empty_imported_owner_remains_external_in_root_prose`] | layers | A version-two roster owner with no labels remains external to root prose and a missing label receives the ordinary unresolved result. |
 //! | [`imported_owner_override_and_rename_are_registered_effective_names`] | layers | An explicit rename wins over the import prefix, and the remaining local owner takes the override. Override and rename use the explicit source-owner roster, never a split alias. |
 //! | [`new_form_version_one_import_keeps_its_complete_owner`] | layers | A new-form import of version one retains its complete published owner when no override is given. |
-//! | [`bare_version_one_import_does_not_assert_registry_owner`] |  | — |
+//! | [`bare_version_one_import_does_not_assert_registry_owner`] |  | A bare version-one import reads the registry's owner without asserting a particular name. |
 //! | [`import_override_refuses_unknown_keys_and_unregistered_aliases`] | layers | Unknown rename keys and effective owners absent from registration refuse the snapshot. |
 //! | [`refuses_an_unreached_imported_owner_in_the_root_corpus_prose`] | layers | Without a declared row, the same resolved root-prose citation of an imported owner raises an unreached-import finding, not a policy import. The declared root identity is PROJECTA; the undeclared index identity does not replace the declaration in the finding. |
 //! | [`admits_a_reached_package_import_in_the_root_corpus_code`] | layers | The narrow converse is narrow: the root crate's own commentary may import a package it declares a dependency on, because what the rule closes is policy resting on a private premise, not the crate's code resting on its dependencies. |

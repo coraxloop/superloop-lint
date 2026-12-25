@@ -19,6 +19,9 @@ allowances = []
 [SUPERLOOPLINT."profile.tests-conform"]
 allowances = []
 
+[SUPERLOOPLINT."profile.claims-conform"]
+allowances = []
+
 [SUPERLOOPLINT."projection.test-indexes-current"]
 allowances = []
 

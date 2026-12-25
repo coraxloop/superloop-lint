@@ -479,6 +479,7 @@ mod tests {
         cmark_with_source_range_and_options,
     };
 
+    /// With footnotes, tables, and math enabled, deferred math and footnote events survive serialization and streaming produces the same output as writing it at once.
     /// ´test:unit:deferred-footnote-math-blocks-round-trip´
     #[test]
     fn deferred_footnote_math_blocks_round_trip() {
@@ -509,6 +510,7 @@ But this still isn't, because the braces are still counted: $}{$
         assert_eq!(streamed, one_shot);
     }
 
+    /// When a footnote definition sits in a block quote, serialized events match the source events and streaming matches one-shot output.
     /// ´test:unit:nested-footnote-definition-remains-validation-context´
     #[test]
     fn nested_footnote_definition_remains_validation_context() {
@@ -530,6 +532,7 @@ But this still isn't, because the braces are still counted: $}{$
         assert_eq!(streamed, one_shot);
     }
 
+    /// When deferred footnote math precedes a list with a link definition, the renderer needs a list placeholder and preserves the parsed events.
     /// ´test:unit:deferred-footnote-math-before-reference-dependent-list´
     #[test]
     fn deferred_footnote_math_before_reference_dependent_list() {
@@ -566,6 +569,7 @@ next
         assert_eq!(actual, expected);
     }
 
+    /// When a deferred footnote is followed by empty emphasis, finishing rejects the unrepresentable emphasis and writes no output.
     /// ´test:unit:deferred-footnote-run-refuses-impossible-emphasis´
     #[test]
     fn deferred_footnote_run_refuses_impossible_emphasis() {
@@ -597,6 +601,7 @@ next
         assert_eq!(output, "");
     }
 
+    /// When a second paragraph begins, a first paragraph with unwritable empty emphasis is refused: nothing is written, its source offset stays pending, and the writer stays failed.
     /// ´test:unit:following-block-refusal-keeps-pending-source-start´
     #[test]
     fn following_block_refusal_keeps_pending_source_start() {
@@ -628,7 +633,8 @@ next
         assert!(matches!(state.finish(&mut output), Err(Error::Failed)));
     }
 
-    /// Only an exact code event may supply its authored delimiter spelling.
+    /// A code span keeps its authored delimiters only when its source range holds exactly that span.
+    /// Table code beside emphasis or references is written back as authored when read literally, and otherwise parses to the same events.
     ///
     /// # Panics
     /// Panics if serialization fails or preserves a nonmatching source range.

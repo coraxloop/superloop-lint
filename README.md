@@ -4,6 +4,8 @@ This is the `superloop-lint` repository at <https://github.com/coraxloop/superlo
 
 `Cargo.toml` pins six shared crates to the public `superloop-tools-shared` v0.24.0 release commit `592b746db626348153f69a2501c2b1f3b3742ace`. This includes the dev-only `superloop-test-support` crate. The linter has no dependency on the tools source repository.
 
+Follow the [backlog](docs/backlog.md) for planned releases and decisions on requests.
+
 ## Build and install a release
 
 For either route, select `vX.Y.Z`, verify the tag and its commit signatures with the Corax Loop public signing subkey, and check that the tag names the package version and a clean `HEAD`; retain the resolved commit. (`[TOOLS-rule:deployment:tag-before-install]`) (`[TOOLS-verif:deployment:tag-provenance]`)

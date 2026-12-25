@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.0
+
+- `profile.claims-conform` requires an introductory test statement; an authored claim label is optional. `missing_claim_statement` replaces `missing_claim_label`. Existing statements on unlabelled tests now appear in test indexes and folder matrices with an empty Area cell. Tables change even where this policy is inactive: regenerate with `superloop-lint project --write --root ROOT` and review the diff.
+- First rename `missing_claim_label` to `missing_claim_statement` in `.linter/lists.toml`; every command except `fmt` refuses the old key. Run `superloop-lint burn --write --root ROOT --owner OWNER --policy profile.claims-conform` to remove allowances for tests that already have a sentence, then `superloop-lint burn --append --root ROOT --owner OWNER --policy profile.claims-conform` to record remaining gaps. Review each diff, then regenerate checked tables with `superloop-lint project --write --root ROOT`. `burn --write` exits 3 while gaps remain, and both maintenance steps exit 3 while checked tables are stale; list edits still apply. If `check` reports `bare_generated_occurrence` in a table, a test sentence may quote a label: put it in double backticks in the test and regenerate.
+- JSON check findings use `missing_claim_statement`, and the `claim` object in check JSON adds `undocumented`. `unclaimed` continues to count tests without authored labels, including tests that have statements. The `packages_closed` field still counts selected packages.
+- Library callers must match `Finding::MissingClaimStatement` in place of `MissingClaimLabel`; the unused `closed_waves` re-export is removed. Configuration loading now retains pairing hints for decoded namespace defects, while unreadable and undecodable documents still defer dependent checks.
+
 ## 0.34.0
 
 - Configuration refusals now name the file to edit relative to the selected root, or say that no single file is at fault. A nested refusal with no single file names its corpus. Command-line input paths keep the caller's spelling. Each reported defect has its own stderr JSON record with a `file` field when an address exists; quoted values in repair text remain unchanged.

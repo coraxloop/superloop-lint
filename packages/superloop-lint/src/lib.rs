@@ -180,7 +180,7 @@ pub use census::{
 };
 pub use claim::{
     CLAIM_KIND, ClaimAnalysis, ClaimDefect, ClaimForm, ClaimLine, CoveredClaim, Standing,
-    TABLE_DELIMITER, TABLE_HEADER, analyze_claims, closed_waves, read_claim,
+    TABLE_DELIMITER, TABLE_HEADER, analyze_claims, read_claim,
 };
 pub use code::{
     CodeCitation, CodeMint, CodeSurface, code_syntax, scan_code_citations,

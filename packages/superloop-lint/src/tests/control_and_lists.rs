@@ -10,8 +10,9 @@
 //! | [`empty_family_allowance_checks_and_writes_unchanged`] | control | An empty family-keyed allowance table grants no capacity, passes check, and leaves list bytes unchanged in write maintenance. |
 //! | [`generated_path_count_moves_in_one_direction_at_a_time`] | control | Generated append raises path counts and write lowers them without changing an idempotent append. |
 //! | [`unsupported_observer_keeps_rows_with_explanation`] | control | Unsupported reference migration observation leaves rows in place and explains its incomplete coverage. A reference migration without a generated observer retains its declared rows. |
-//! | [`unsupported_allowance_row_explains_manual_removal`] |  | — |
+//! | [`unsupported_allowance_row_explains_manual_removal`] |  | An unsupported typed row stays in place with a manual-removal direction and no failure. |
 //! | [`generated_profile_allowance_uses_the_emitted_subject`] | control | The generator records the parsed profile label and audit reads the resulting typed row. |
+//! | [`statement_allowance_round_trips_through_maintenance_and_check`] |  | Append records a silent test under the statement key, check tolerates it but reports spare capacity, writing a sentence removes its allowance, and the retired key refuses. |
 //! | [`typed_subject_raises_and_partially_lowers`] | control | A typed citation row rises from one occurrence to two and lowers back to one. A typed subject is raised and lowered by its observed occurrence count. |
 //! | [`analysis_tolerance_stays_aligned_beside_unused_capacity`] | control | A tolerated analysis citation keeps its flag beside an unused allowance row. |
 //! | [`capacity_finding_keeps_neighbor_tolerance_aligned`] | control | A repaired typed row produces untolerated capacity while the surviving profile finding stays tolerated. |
@@ -257,7 +258,7 @@ pub(super) fn profile_tree() -> TempDir {
 ///
 /// The tree is the ordinary fixture's, rewritten at the two declarations
 /// that name pairs: everything else a load reads is what it already was.
-fn instanced_tree() -> TempDir {
+pub(super) fn instanced_tree() -> TempDir {
     let root = tree("A note carrying no reference at all.\n", "");
 
     write(
@@ -594,6 +595,76 @@ fn generated_profile_allowance_uses_the_emitted_subject() {
             .expect("equal")
             .iter()
             .any(|change| change["identity"]["finding"] == subject.finding)
+    );
+}
+
+/// Append records a silent test under the statement key, check tolerates it but reports spare capacity, writing a sentence removes its allowance, and the retired key refuses.
+/// ´test:crate:statement-allowance-round-trips-through-maintenance-and-check´
+#[test]
+fn statement_allowance_round_trips_through_maintenance_and_check() {
+    let root = profile_tree();
+    write(
+        root.path(),
+        "src/lib.rs",
+        "/// A wet gauge fills.\n/// ´test:unit:covered´\n#[test]\nfn covered() {}\n\n/// ´test:unit:silent´\n#[test]\nfn silent() {}\n",
+    );
+    write(
+        root.path(),
+        ".linter/policies.toml",
+        "namespace = \"org.example.linter.policies\"\nversion = [1, 0, 0]\npolicies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }, { owner = \"PROJECTA\", policy = \"profile.tests-conform\" }, { owner = \"PROJECTA\", policy = \"profile.claims-conform\" }]\n",
+    );
+    let lists = root.path().join(".linter/lists.toml");
+    let existing = std::fs::read_to_string(&lists).expect("lists");
+    write(
+        root.path(),
+        ".linter/lists.toml",
+        &format!("{existing}\n[PROJECTA.\"profile.claims-conform\"]\nallowances = []\n"),
+    );
+    track_all(root.path());
+
+    let appended = generated(root.path(), MaintenanceMode::Append);
+    assert_eq!(appended["failures"], 0, "{appended}");
+    let bytes = std::fs::read_to_string(&lists).expect("appended lists");
+    assert!(
+        bytes.contains("finding = \"missing_claim_statement\""),
+        "{bytes}"
+    );
+    let checked = check(root.path());
+    assert!(checked.findings.iter().any(|item| matches!(&item.finding,
+        Finding::MissingClaimStatement { asset, .. } if asset == "silent")
+        && item.tolerated));
+
+    std::fs::write(&lists, bytes.replace("maximum = 1", "maximum = 2"))
+        .expect("spare allowance capacity");
+    let spare = check(root.path());
+    assert!(
+        spare
+            .findings
+            .iter()
+            .any(|item| matches!(item.finding, Finding::UnusedAllowanceCapacity { .. }))
+    );
+
+    write(
+        root.path(),
+        "src/lib.rs",
+        "/// A wet gauge fills.\n/// ´test:unit:covered´\n#[test]\nfn covered() {}\n\n/// A dry gauge stays empty.\n/// ´test:unit:silent´\n#[test]\nfn silent() {}\n",
+    );
+    let written = generated(root.path(), MaintenanceMode::Write);
+    assert_eq!(written["failures"], 0, "{written}");
+    let cleared = std::fs::read_to_string(&lists).expect("written lists");
+    assert!(!cleared.contains("missing_claim_statement"), "{cleared}");
+
+    std::fs::write(
+        &lists,
+        bytes.replace("missing_claim_statement", "missing_claim_label"),
+    )
+    .expect("retired key");
+    let refused = configuration(root.path());
+    assert!(
+        refused
+            .refusals()
+            .iter()
+            .any(|item| item.to_string().contains("missing_claim_label"))
     );
 }
 

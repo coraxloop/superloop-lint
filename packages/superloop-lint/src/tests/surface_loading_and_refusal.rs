@@ -9,9 +9,10 @@
 //! |------|------|-------|
 //! | [`typed_allowance_decoder_refuses_malformed_subjects`] | snapshot | Typed allowance rows reject unknown kinds, missing or invalid fields, unsorted label sets, and family keys. Typed allowance decoding identifies the exact malformed field and rejects family-keyed rows that check cannot attribute. |
 //! | [`refused_configuration_table`] | snapshot | Owner selection uses a named entry and a singleton list; a family-keyed substitute refuses. A refused selection needs its singleton list and own declared prerequisite. |
-//! | [`two_owner_name_prefixes_refuse`] |  | — |
-//! | [`missing_empty_and_nontext_owner_name_prefixes_refuse`] |  | — |
+//! | [`two_owner_name_prefixes_refuse`] |  | A present naming document cannot leave prefix selection ambiguous. |
+//! | [`missing_empty_and_nontext_owner_name_prefixes_refuse`] |  | A present owner-name document needs one usable text prefix entry. |
 //! | [`duplicate_namespace_names_both_members`] | snapshot | A duplicated namespace identifies both files without blaming either alone. |
+//! | [`decoded_namespace_defects_preserve_pairing_hints`] |  | Decoded namespace defects preserve the pairing hints for both activated owners. A discarded instance document produces no list refusals. |
 //! | [`missing_local_partition_passes_only_in_public_pack_mode`] | snapshot | An activated burn family whose declared local value document is absent loads only when public-pack mode supplies a non-empty outside-tree document, preserving absence as an explicit mode rather than a fallback. |
 //! | [`missing_local_partition_refuses_in_normal_mode`] | snapshot | Normal mode refuses the same absent local burn document by its declared repository-relative path, so extracting a pack cannot weaken an estate checkout implicitly. |
 //! | [`pack_only_activation_selects_the_private_census`] | snapshot | An explicitly pack-only policy reads no private values in normal mode and still requires a non-empty outside document when checking a public pack. |
@@ -54,11 +55,11 @@
 //! | [`the_owner_name_document_declares_the_prefix_and_the_unbuilt_member`] | snapshot | The owner-name document declares the prefix every crate name is stripped of and the one registered crate the workspace does not build, which are the two values the compiled constants carried. The unbuilt member is recognised by what its table does not say: a crate name and a directory with no manifest key is what it is to be registered and not yet built. |
 //! | [`roots_the_partition_at_the_owner_whose_share_is_the_repository`] | snapshot | The root owner is explicitly declared independently of partition geography. A package-local fixture exercises this through the complete document loader. |
 //! | [`names_no_root_owner_where_the_partition_roots_two_or_none`] | snapshot | Root-file partitions and subtree-only partitions both refuse without an explicit root owner declaration. |
-//! | [`nested_no_file_refusal_names_corpus`] |  | — |
-//! | [`unreadable_policy_names_member`] |  | — |
-//! | [`broken_activated_policy_does_not_claim_absence`] |  | — |
-//! | [`unpublished_register_defects_name_the_authored_file`] |  | — |
-//! | [`duplicate_list_path_value_remains_body_text`] |  | — |
+//! | [`nested_no_file_refusal_names_corpus`] |  | A leaf with no single source names the nested corpus in its printed line. |
+//! | [`unreadable_policy_names_member`] |  | An unreadable policy document points at the member whose bytes cannot be read. |
+//! | [`broken_activated_policy_does_not_claim_absence`] |  | A present but broken policy document is diagnosed at that file without an absence claim. |
+//! | [`unpublished_register_defects_name_the_authored_file`] |  | Register content is repaired in the register; a missing register is repaired in owners.toml. |
+//! | [`duplicate_list_path_value_remains_body_text`] |  | A list row's path value stays in the body even when it resembles a declaration address. |
 
 use tempfile::TempDir;
 
@@ -865,6 +866,94 @@ fn duplicate_namespace_names_both_members() {
         message.starts_with("CORPUS: no single file is at fault:"),
         "{message}"
     );
+}
+
+/// Decoded namespace defects preserve the pairing hints for both activated owners.
+/// A discarded instance document produces no list refusals.
+/// ´test:crate:decoded-namespace-defects-preserve-pairing-hints´
+#[test]
+fn decoded_namespace_defects_preserve_pairing_hints() {
+    let owners = "root_owner = \"A\"\nowners = [\"A\", \"B\"]\n\
+        partitions = [{ name = \"a\", owner = \"A\", pattern = '%s\"src/a/\" *VCHAR' }, \
+        { name = \"b\", owner = \"B\", pattern = '%s\"src/b/\" *VCHAR' }]\nmay_cite = []\n";
+    let policies = "policies = [\
+        { owner = \"A\", policy = \"interchange.envelope-conform\" }, \
+        { owner = \"B\", policy = \"spdx.headers-conform\" }]\n";
+    let lists = "[A.\"interchange.envelope-conform\"]\npaths = []\n\
+        [B.\"spdx.headers-conform\"]\npaths = []\n";
+    let root = tree(owners, ENVIRONMENTS, policies, lists);
+    let section_a = SECTION.replace("PROJECTB", "A");
+    let section_b = SECTION.replace("PROJECTB", "B");
+    std::fs::write(
+        root.path().join(DIRECTORY).join(POLICY_INTERCHANGE_FILE),
+        format!("{SETS}{section_a}"),
+    )
+    .expect("the first decoded SPDX document");
+    std::fs::write(
+        root.path().join(DIRECTORY).join(POLICY_SPDX_FILE),
+        format!("{SETS}{section_b}"),
+    )
+    .expect("the second decoded SPDX document");
+
+    let found = refusals(&root);
+    assert_eq!(found.len(), 4, "{found:?}");
+    assert!(
+        matches!(&found[0], Refusal::DuplicateNamespace { namespace, first, second }
+        if namespace == "class.linter.policy.spdx" && first == POLICY_INTERCHANGE_FILE && second == POLICY_SPDX_FILE)
+    );
+    // The duplicate keeps the first file. Its missing B section yields a
+    // pairing hint even though the discarded second file contains that section.
+    assert!(
+        matches!(&found[1], Refusal::Unpaired { file, owner, policy, namespace, found }
+        if file == POLICY_INTERCHANGE_FILE && owner == "B" && *policy == "spdx.headers-conform"
+        && *namespace == "class.linter.policy.spdx" && *found == "the activated pair")
+    );
+    assert!(
+        matches!(&found[2], Refusal::Unpaired { file, owner, policy, namespace, found }
+        if file == POLICY_INTERCHANGE_FILE && owner == "A" && *policy == "spdx.headers-conform"
+        && *namespace == "class.linter.policy.spdx" && *found == "the section")
+    );
+    assert!(
+        matches!(&found[3], Refusal::Unpaired { file, owner, policy, namespace, found }
+        if file == POLICIES_FILE && owner == "A" && *policy == "interchange.envelope-conform"
+        && *namespace == "class.linter.policy.interchange" && *found == "the activated pair")
+    );
+
+    std::fs::write(
+        root.path().join(DIRECTORY).join(POLICY_INTERCHANGE_FILE),
+        INTERCHANGE.replace(
+            "class.linter.policy.interchange",
+            "other.policy.interchange",
+        ),
+    )
+    .expect("a decoded document with the wrong prefix");
+    let wrong_prefix = refusals(&root);
+    assert_eq!(wrong_prefix.len(), 2, "{wrong_prefix:?}");
+    assert!(
+        matches!(&wrong_prefix[0], Refusal::Declaration { document, .. }
+        if document == POLICY_INTERCHANGE_FILE)
+    );
+    assert!(
+        matches!(&wrong_prefix[1], Refusal::Unpaired { file, owner, policy, found, .. }
+        if file == POLICIES_FILE && owner == "A" && *policy == "interchange.envelope-conform"
+        && *found == "the activated pair")
+    );
+
+    let instanced = super::control_and_lists::instanced_tree();
+    let document = instanced.path().join(".linter/policy-quarry-numbers.toml");
+    let source = std::fs::read_to_string(&document).expect("quarry document");
+    std::fs::write(
+        &document,
+        source.replace(
+            "class.linter.policy.references.quarry-numbers",
+            "other.policy.references.quarry-numbers",
+        ),
+    )
+    .expect("wrong namespace");
+    let found = refusals(&instanced);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(matches!(&found[0], Refusal::Declaration { document, .. }
+        if document == "policy-quarry-numbers.toml"));
 }
 
 /// Assert that one SPDX section is refused by the declaration reader.

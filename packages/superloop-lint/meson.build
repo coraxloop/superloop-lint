@@ -169,7 +169,6 @@ pkg_superloop_lint_excluded_toml = files(
   'tests/fixtures/census-required-missing.toml',
   'tests/fixtures/census-required-ok.toml',
   'tests/fixtures/census-required-unmatched.toml',
-  'tests/fixtures/claims-policies.toml',
   'tests/fixtures/root-owner.toml',
 )
 

@@ -26,7 +26,9 @@ Matrix freshness derives names from full package names when the optional owner-n
 
 Test indexes retain linked rows. An absent crate-root `src/lib.rs` index stays absent because links to test functions cannot resolve in Rustdoc; new indexes in other sources follow the module documentation after a license header.
 
-A claim's projected gloss is the introductory prose before the first trimmed `# ` rustdoc heading. Section headings and their bodies remain in the source documentation but do not enter the test index or folder matrix claim cell.
+A test statement is the introductory text before the first trimmed `# ` heading, excluding blank lines and lines holding only label occurrences of any kind, with or without an owner in brackets, one or several. `profile.claims-conform` reports a covered test that has neither a statement nor a citation of another test's claim. The statement appears in the index and folder matrix even when the test has no claim label. A citation occupies the cell in place of a local statement. Section headings and their bodies remain in source documentation but do not enter the cell.
+
+Keep a cited label on a line with words when those words belong to the statement; a line holding only a label is omitted when the statement is read.
 
 The commands divide by whether they judge. The check, the assembly, the burn census, the Meson graph census, the projection verification, `fmt --check` and the fix sweep exit 3 when their reports carry failures or, for formatter check, files that would change; formatter write mode likewise exits 3 when it records a rejection, while successfully applying guarded changes exits zero. The report, the coverage and the shape commands describe and exit zero however long their listings run, because a mint nobody cites, a promise nobody has kept and a long environment are all ordinary and none of them is a defect.
 
@@ -37,9 +39,9 @@ Every judging command result carries its wall time as top-level `elapsed_micros`
 Package attribution follows the declared partition's attribution of the package manifest, uses the declared root owner for the root package and carrier, and falls back to package-derived ownership only for uncovered packages; test, claim and todo profiles census only packages whose attributed owners activate their respective policies, and test and todo fixes use those same selections.
 
 ```sh
-linter check --root . | jq .
-linter coverage --root . | jq .
-linter project --root . --write | jq .
+superloop-lint check --root . | jq .
+superloop-lint coverage --root . | jq .
+superloop-lint project --root . --write | jq .
 ```
 
 ## Declared TOML citations
@@ -130,7 +132,7 @@ Every `check` attempt except one that panics ends with one identified `kind: obs
 
 ## Meson graph census · `sec:indexlinter:meson-graph-census`
 
-`linter census --root ROOT --declared FILE --excluded FILE --pattern REGEX [--required FILE]` audits the two newline-delimited repository-relative path lists and a Rust regex against the tracked-exclusive corpus; the optional TOML contract has a version array and rows carrying exactly `path`, `purpose`, `required` and `template`, and it lists required files, directory paths ending in `/` that must contain a tracked regular file, and last-component `*` patterns, while rows with `required = false` are ignored. It refuses an unlisted tracked path (`missing_path`), an untracked checkout path outside the shape's ignore rows (`untracked_path`), a missing tracked checkout path (`missing_tracked_path`), a stale declared or excluded path (`stale_declared_path`, `stale_excluded_path`), a declared path also matched by the pattern (`declared_pattern_overlap`), a repeated declared path (`duplicate_declared_path`), an index mode other than 100644 or 100755 (`invalid_tracked_mode`), a traversal failure (`traversal_failure`), a missing required file or directory (`missing_required_path`), an unmatched required pattern (`unmatched_required_pattern`), an invalid required list (`invalid_required_list`), and a required pattern with more than one `*` or a `*` outside its last component (`invalid_required_pattern`). The report names each refusal, and any refusal exits 3. Meson writes the two list files from its explicit graph lists at configuration; the census reads them on every build, including when no declared input changed.
+`superloop-lint census --root ROOT --declared FILE --excluded FILE --pattern REGEX [--required FILE]` audits the two newline-delimited repository-relative path lists and a Rust regex against the tracked-exclusive corpus; the optional TOML contract has a version array and rows carrying exactly `path`, `purpose`, `required` and `template`, and it lists required files, directory paths ending in `/` that must contain a tracked regular file, and last-component `*` patterns, while rows with `required = false` are ignored. It refuses an unlisted tracked path (`missing_path`), an untracked checkout path outside the shape's ignore rows (`untracked_path`), a missing tracked checkout path (`missing_tracked_path`), a stale declared or excluded path (`stale_declared_path`, `stale_excluded_path`), a declared path also matched by the pattern (`declared_pattern_overlap`), a repeated declared path (`duplicate_declared_path`), an index mode other than 100644 or 100755 (`invalid_tracked_mode`), a traversal failure (`traversal_failure`), a missing required file or directory (`missing_required_path`), an unmatched required pattern (`unmatched_required_pattern`), an invalid required list (`invalid_required_list`), and a required pattern with more than one `*` or a `*` outside its last component (`invalid_required_pattern`). The report names each refusal, and any refusal exits 3. Meson writes the two list files from its explicit graph lists at configuration; the census reads them on every build, including when no declared input changed.
 
 ## Public-pack burn contract · `sec:indexlinter:public-pack-burn-contract`
 
@@ -160,7 +162,7 @@ values = [
 Normal mode requires that repository document and refuses the command when it is absent, unreadable, malformed, or empty. For an extracted tree, the global `--public-pack` flag selects superloop-pack snapshot mode; if the repository document is absent, `--burn-input PATH` supplies its read-only replacement and must resolve outside the repository. `--burn-input` is invalid without `--public-pack`, while superloop-pack mode needs it only when an activated family has lost its repository document:
 
 ```sh
-linter --public-pack --burn-input /read-only/example-burn.toml check --root extracted
+superloop-lint --public-pack --burn-input /read-only/example-burn.toml check --root extracted
 ```
 
 An owner may explicitly add `activation = "public-pack"` to this policy's table. Normal mode then validates the declaration without reading the private values document or emitting a measured external family. Public-pack mode retains the non-empty document requirement and outside-tree input validation. Omitting `activation` retains the normal-mode requirement above. The only accepted selector is `public-pack`; unknown owner fields, selections, selector values and selector types refuse even in normal mode. The closed owner vocabulary is `surface`, `values`, `exclude` and `activation`.
@@ -349,11 +351,11 @@ If this fails: the checker reads documentation as bytes rather than as prose, an
 
 If this fails: the vocabulary of environments stops being the recorded one. The classification relation is read from the decision record's own tables rather than transcribed, and the embedded edition is held against the committed document, so the two cannot drift apart unnoticed — a transcription would go stale in silence, and head validation would then reject names the record plainly catalogues. Presentation reduction is where the subtlety sits: prose must be free to qualify, number and nest a name without stepping outside the vocabulary, while a name catalogued in its own right has to beat the reduction that would strip it back to something it is not.
 
-``linter export --root . --owner EXAMPLE --out labels.toml`` writes one local owner's labels in label order as deterministic TOML. Its ``namespace`` is ``class.linter.labels`` and its version identifies the format edition; an import under another namespace is refused with both the offending and expected namespaces. The ``source`` carries the owner and the exporting tree's full Git commit or ``unknown`` outside a checkout, ``kinds`` carries the declared environment, extension and reserved-kind relations, and each inline ``labels`` row names the label, its head, kind and repository-relative file. The importing corpus's entire ``kinds`` relation must equal the document's; a changed relation refuses the import before citation resolution.
+``superloop-lint export --root . --owner EXAMPLE --out labels.toml`` writes one local owner's labels in label order as deterministic TOML. Its ``namespace`` is ``class.linter.labels`` and its version identifies the format edition; an import under another namespace is refused with both the offending and expected namespaces. The ``source`` carries the owner and the exporting tree's full Git commit or ``unknown`` outside a checkout, ``kinds`` carries the declared environment, extension and reserved-kind relations, and each inline ``labels`` row names the label, its head, kind and repository-relative file. The importing corpus's entire ``kinds`` relation must equal the document's; a changed relation refuses the import before citation resolution.
 
 Export refuses before writing if any selected label row would be malformed for the registry reader; the refusal names each invalid label, its file and the row's problem.
 
-The generic repository's bare checkout requires the public-pack snapshot configuration for export: run `orchestration-linter --public-pack --burn-input "$BURN" export --root . --owner ORCHESTRATION --out "$LABELS"` from that checkout. `$BURN` is a nonempty burn-values file outside the exporting tree, prepared from the generic repository's `docs/examples/linter/public-pack-burn.toml`; the public-pack burn contract governs its validation (`sec:indexlinter:public-pack-burn-contract`). Export without the snapshot configuration can refuse before writing labels, and a consumer's previously committed import does not establish that it matches the current generic label set.
+The generic repository's bare checkout requires the public-pack snapshot configuration for export: run `superloop-lint --public-pack --burn-input "$BURN" export --root . --owner ORCHESTRATION --out "$LABELS"` from that checkout. `$BURN` is a nonempty burn-values file outside the exporting tree, prepared from the generic repository's `docs/examples/linter/public-pack-burn.toml`; the public-pack burn contract governs its validation (`sec:indexlinter:public-pack-burn-contract`). Export without the snapshot configuration can refuse before writing labels, and a consumer's previously committed import does not establish that it matches the current generic label set.
 
 **Section (report)** · `sec:indexlinter:area-report`
 

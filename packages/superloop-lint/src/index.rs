@@ -4,7 +4,7 @@
 //! The in-file test index of ADR-T-017: one generated table per test-carrying
 //! Rust source, in that source's module documentation.
 //!
-//! The index is a projection of the two labels and of nothing else, so it is
+//! The index projects test identity, statement or citation, and optional authored area, so it is
 //! written by the fix mode and compared byte for byte by the check. A hand-edit
 //! inside it is indistinguishable from staleness and is treated as staleness:
 //! the check reports it and the fix overwrites it, which is the ordinary
@@ -17,7 +17,7 @@
 //! a navigation surface rather than a list of strings; and it keeps the derived
 //! test label out of the cells, so ADR-T-015's misplaced-label rule never engages
 //! against a table that is not a standard place. The Area and Claim cells are the
-//! claim's area and the test's gloss, computed once beside the claim profile so
+//! optional authored area and the test's statement or citation, computed once beside the claim profile so
 //! that a file's index and its folder's matrix can never say different things
 //! about one test.
 //!
@@ -47,10 +47,10 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`crate_root_index_is_not_bootstrapped`] |  | — |
+//! | [`crate_root_index_is_not_bootstrapped`] |  | An absent crate root index stays absent because its test links would have no targets on the published Rustdoc page. |
 //! | [`renders_the_records_displayed_index`] | projection | An in-file index renders as a titled table of three columns, one row per covered test, naming the test as a documentation link and carrying its area and the author's own gloss. The reader of the source meets the statements its tests establish before meeting the tests. |
 //! | [`renders_a_citing_test_as_its_citation`] | projection | A citing test renders as the citation itself rather than as a copy of the statement, so a reader scanning the table sees at once that the statement is established elsewhere and exactly where — and the citation is a real one, in the code syntax of the surface it stands on, so the checker resolves it against the claim it names. The word naming the relation stays outside the parenthesis, which hugs the label alone. |
-//! | [`renders_an_unclaimed_test_with_a_placeholder`] | projection | A test with no claim yet renders with an empty area and a placeholder rather than a blank cell, so a reader sees that the statement is unwritten rather than that the generator lost it. |
+//! | [`renders_a_silent_test_with_a_placeholder`] | projection | A test without a statement renders with an empty area and an em dash. |
 //! | [`escapes_a_pipe_in_a_gloss`] | projection | A gloss may say anything its author needs it to, mathematics included: a character that would otherwise end the cell early is escaped, which is the only change a projection makes to an author's words. |
 //! | [`finds_a_committed_index_by_its_header_row`] | projection | A committed index is recognised by its header row rather than by where it sits, and its extent is recovered exactly, so an index can be found and replaced wherever an author has left it in the documentation. |
 //! | [`reads_no_index_where_the_header_row_is_nearly_right`] | projection | Recognition is by exact equality: a header differing by a single letter is not the projection, so the generator never claims ownership of a table it did not write. |
@@ -68,7 +68,7 @@
 //! | [`writes_an_index_into_a_source_with_no_documentation`] | projection | A source with no module documentation at all gains the index at its top, with a blank line between the index and the code, so the result is a well-formed source rather than a table pressed against a function. |
 //! | [`writes_nothing_over_a_current_index`] | projection | cites (´claim:projection:projection-settles-after-one-pass´) |
 //! | [`writes_an_index_after_a_license_header`] | projection | A licence header stays the first thing in the file and the index follows it, so the legal notice tooling expects at the top is never displaced, and the placement settles on the first pass. |
-//! | [`bootstraps_after_module_docs_below_license`] |  | — |
+//! | [`bootstraps_after_module_docs_below_license`] |  | A license header does not hide module documentation from bootstrap; the index follows the description readers meet first. |
 //! | [`rewrites_a_misplaced_index_after_a_license_header`] | projection | An index left above a licence header by an earlier bootstrap is moved below it, and the repositioned source then settles: rewriting repairs the misplacement rather than perpetuating it. |
 //! | [`keeps_the_index_first_when_the_source_opens_with_an_attribute`] | projection | It is the licence header and only the licence header that the index yields to: a source opening with an inner attribute and no header still takes the index first. |
 
@@ -632,14 +632,12 @@ mod tests {
         );
     }
 
-    /// A test with no claim yet renders with an empty area and a placeholder
-    /// rather than a blank cell, so a reader sees that the statement is
-    /// unwritten rather than that the generator lost it.
+    /// A test without a statement renders with an empty area and an em dash.
     ///
-    /// ´claim:projection:an-unclaimed-test-renders-with-a-placeholder´
-    /// ´test:unit:renders-an-unclaimed-test-with-a-placeholder´
+    /// ´claim:projection:a-silent-test-renders-with-a-placeholder´
+    /// ´test:unit:renders-a-silent-test-with-a-placeholder´
     #[test]
-    fn renders_an_unclaimed_test_with_a_placeholder() {
+    fn renders_a_silent_test_with_a_placeholder() {
         let lines = rendered(&format!(
             "/// {ACUTE}test:crate:not-claimed-yet{ACUTE}\n#[test]\nfn not_claimed_yet() {{}}\n"
         ));

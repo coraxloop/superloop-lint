@@ -14,6 +14,8 @@ Design as built for 0.34.0. A configuration refusal tells a reader which authore
 
 The list decoder returns separate shape defects. Snapshot loading renders each malformed shape as a `Declaration` refusal, each grouped retired allowance as a `Retired` refusal, and each other reported defect as its own record. Normal, deferred-policy and maintenance readers use the same decoder. No partial snapshot is admitted. Malformed TOML cannot yield independently decoded rows; already parsed independent families can. Two broken deferred lists produce two records.
 
+An undecodable document is set aside so later list checks cannot make claims about declarations it might have contained; independently decoded documents still supply pairing hints. When two documents claim the same namespace, the first loaded document supplies that namespace and the duplicate receives a refusal.
+
 The decoder preserves singleton and family interpretation. A family map has a table value and no non-table codec-key value; an empty table is a singleton. `paths`, `allowances` and `path_counts` remain valid family names when their values are tables. `allowance = []` remains an unknown singleton field. One grouped retired-allowance repair instructs the reader to delete every listed row before `burn --append`; the command renders the shared sentence. Assembly and projection repairs identify the authored defect before suggesting regeneration. The import repair names the retired owner key and its replacement, preserving the assertion made by each rename key.
 
 ## Output and choices

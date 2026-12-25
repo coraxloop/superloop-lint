@@ -2,14 +2,14 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`public_register_paths_are_explicit_and_safe`] |  | — |
-//! | [`scoped_public_set_isolates_the_source_tree`] |  | — |
-//! | [`scoped_public_set_refuses_incomplete_or_ambiguous_selection`] |  | — |
-//! | [`scoped_public_set_refuses_unsafe_paths_and_relocation_collisions`] |  | — |
-//! | [`scoped_public_set_refuses_invalid_scope_and_relocations`] |  | — |
-//! | [`scoped_public_set_refuses_reserved_and_public_paths`] |  | — |
-//! | [`scoped_public_set_refuses_redundant_rows_and_missing_member_manifests`] |  | — |
-//! | [`scoped_public_set_refuses_file_directory_collisions`] |  | — |
+//! | [`public_register_paths_are_explicit_and_safe`] |  | Public register destinations are optional, explicit, relative and distinct from required inputs. |
+//! | [`scoped_public_set_isolates_the_source_tree`] |  | Scoped selection includes the declared package and relocation while excluding its selected private input; the whole-tree decoder rejects scoped syntax. |
+//! | [`scoped_public_set_refuses_incomplete_or_ambiguous_selection`] |  | A scoped declaration reports missing inputs, missing package manifests, unclassified files and ambiguous classification. |
+//! | [`scoped_public_set_refuses_unsafe_paths_and_relocation_collisions`] |  | Scoped paths and relocations are literal, unique and cannot replace selected entries. |
+//! | [`scoped_public_set_refuses_invalid_scope_and_relocations`] |  | Scoped declaration errors identify the field that cannot enter a publication. |
+//! | [`scoped_public_set_refuses_reserved_and_public_paths`] |  | Reserved generated paths, public paths, and relocation uniqueness are checked at decode. |
+//! | [`scoped_public_set_refuses_redundant_rows_and_missing_member_manifests`] |  | Scoped rows cannot claim named inputs, omit member manifests, or classify outsiders. |
+//! | [`scoped_public_set_refuses_file_directory_collisions`] |  | A relocation cannot turn a file into a directory or a directory into a file. |
 
 /// Public register destinations are optional, explicit, relative and distinct from required inputs.
 ///
@@ -103,8 +103,8 @@ fn scoped_public_set_paths() -> Vec<String> {
     .to_vec()
 }
 
-/// Scoped selection classifies only named inputs and package roots, while preserving
-/// the whole-tree reader's existing behavior.
+/// Scoped selection includes the declared package and relocation while excluding
+/// its selected private input; the whole-tree decoder rejects scoped syntax.
 ///
 /// # Panics
 /// Panics only if the parser or selector violates the fixture expectations.
@@ -129,7 +129,7 @@ fn scoped_public_set_isolates_the_source_tree() {
     assert_eq!(manifest.relocations()[0].destination, "README.md");
 }
 
-/// A scoped declaration refuses missing inputs, ambiguous classification and dead rows.
+/// A scoped declaration reports missing inputs, missing package manifests, unclassified files and ambiguous classification.
 ///
 /// # Panics
 /// Panics only if the selector omits an expected refusal.

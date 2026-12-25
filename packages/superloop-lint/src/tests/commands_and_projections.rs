@@ -246,7 +246,7 @@ fn counts_both_projections_without_writing_anything() {
     assert_eq!(report.matrix.bootstrapped, 2);
     assert_eq!(
         report.failures, 0,
-        "the staging reports nothing: {:?}",
+        "projection reports no finding: {:?}",
         report.findings
     );
     assert_eq!(

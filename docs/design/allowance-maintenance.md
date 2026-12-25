@@ -78,7 +78,7 @@ The following inventory covers the seven current fingerprint observer families t
 |MissingInventoryLabel, MisplacedInventoryLabel, OrphanTodoLabel, OrphanLegacyLabel|`label`, already carried.|
 |WrongInventoryLabel|`label` from expected, plus `found_label` from found: a wrong attestation names both labels.|
 |CollidingDerivation|`asset`, `labels`: exact bare asset identifier and sorted unique set of first/second labels. No traversal-order distinction.|
-|UnfixableStandardPlace, UnderivableAssetName, MissingClaimLabel|`asset`, the existing bare identifier; no label exists to name the absent or underivable statement.|
+|UnfixableStandardPlace, UnderivableAssetName, MissingClaimStatement|`asset`, the existing bare identifier; no label exists to name the absent or underivable statement.|
 |DefectiveClaimLine|`asset`, plus `labels`, a sorted unique list of parsed claim labels exposed by the claim producer (possibly empty). Do not recover labels from its defect message.|
 |DuplicateClaimMint, UnresolvedClaimCitation|`label`, already carried.|
 |UncataloguedPinningProgram|`label` from cited.|

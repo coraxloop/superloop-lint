@@ -801,7 +801,7 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// Each independent defect with the root containing it.
+    /// Each reported defect with the root containing it.
     #[must_use]
     pub fn leaves(&self) -> Vec<(String, &Self)> {
         fn collect<'a>(refusal: &'a Refusal, root: &str, leaves: &mut Vec<(String, &'a Refusal)>) {
@@ -1801,8 +1801,9 @@ impl Configuration {
 ///
 /// The five files are read as one. Every refusal the snapshot carries is
 /// collected rather than only the first, because a caller repairing a
-/// declaration wants the whole list and a second run to find out there is more
-/// is a poor way to learn it.
+/// declaration wants the whole available list. Broken envelopes, core files,
+/// and undecodable policy documents defer checks that depend on their contents.
+/// A namespace defect also defers list checks because its document was set aside.
 #[must_use]
 pub fn configuration(root: &Path) -> Configuration {
     configuration_with_mode(root, SnapshotMode::Normal)
@@ -2414,11 +2415,11 @@ fn load(
     // relations between them are asked over the union rather than through a
     // privileged file, and a document found by its namespace has to be found
     // before it can be asked for (´rule:lintcontracts:isolation´).
-    let before_documents = refusals.len();
-    let documents = declared_documents_from_ast(&surface, &members, &mut refusals);
-    if refusals.len() != before_documents {
+    let Some((documents, namespace_defect)) =
+        declared_documents_from_ast(&surface, &members, &mut refusals)
+    else {
         return Err(refusals);
-    }
+    };
     if let Some(document) = documents.get(OWNER_NAMES_NAMESPACE) {
         let valid = document.set(NAME_PREFIX_IGNORE_SET).is_some_and(|set| {
             set.entries().len() == 1
@@ -2461,6 +2462,12 @@ fn load(
         &policies,
         &mut refusals,
     );
+
+    // Lists may name a declaration in the document just set aside, so their
+    // comparison cannot speak for this snapshot.
+    if namespace_defect {
+        return Err(refusals);
+    }
 
     let lists = match raw_lists {
         Some(raw_lists) => list_tables(
@@ -2702,8 +2709,10 @@ fn declared_documents_from_ast(
     surface: &SurfaceAst,
     members: &BTreeSet<String>,
     refusals: &mut Vec<Refusal>,
-) -> BTreeMap<String, Declaration> {
+) -> Option<(BTreeMap<String, Declaration>, bool)> {
     let mut documents: BTreeMap<String, Declaration> = BTreeMap::new();
+    let mut undecodable = false;
+    let mut namespace_defect = false;
 
     for name in members {
         if !is_policy_document(name) {
@@ -2722,9 +2731,13 @@ fn declared_documents_from_ast(
                     error,
                 });
 
+                undecodable = true;
                 continue;
             }
-            Err(DocumentDefect::Malformed(_)) => continue,
+            Err(DocumentDefect::Malformed(_)) => {
+                undecodable = true;
+                continue;
+            }
         };
 
         let decoded = match document.table() {
@@ -2737,6 +2750,7 @@ fn declared_documents_from_ast(
         match decoded {
             Ok(declaration) => {
                 if !declaration.namespace().starts_with(POLICY_NAMESPACE) {
+                    namespace_defect = true;
                     refusals.push(Refusal::Declaration {
                         document: name.clone(),
                         message: format!(
@@ -2749,6 +2763,7 @@ fn declared_documents_from_ast(
                 }
 
                 if documents.contains_key(declaration.namespace()) {
+                    namespace_defect = true;
                     refusals.push(Refusal::DuplicateNamespace {
                         namespace: declaration.namespace().to_owned(),
                         first: documents
@@ -2766,6 +2781,7 @@ fn declared_documents_from_ast(
                 );
             }
             Err(defects) => {
+                undecodable = true;
                 for defect in defects {
                     refusals.push(Refusal::Declaration {
                         document: name.clone(),
@@ -2776,7 +2792,9 @@ fn declared_documents_from_ast(
         }
     }
 
-    documents
+    // Namespace defects keep the first decoded document and permit pairing hints.
+    // Missing decoded content leaves no sound basis for those checks.
+    (!undecodable).then_some((documents, namespace_defect))
 }
 
 /// The owners whose activation of one program the activation document declares.

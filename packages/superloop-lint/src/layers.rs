@@ -61,9 +61,9 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`two_crateless_owners_cite_through_a_declared_edge`] |  | — |
-//! | [`root_to_crateless_owner_names_local_heads`] |  | — |
-//! | [`crate_owner_reaches_crateless_root_only_by_declared_edge`] |  | — |
+//! | [`two_crateless_owners_cite_through_a_declared_edge`] |  | Two crateless owners cannot cite across ownership until a declared reach edge admits the citation. |
+//! | [`root_to_crateless_owner_names_local_heads`] |  | A root document citing a crateless owner is refused although the edge is declared, and the message names it as a local owner. |
+//! | [`crate_owner_reaches_crateless_root_only_by_declared_edge`] |  | A crate's document may cite a crateless root owner only when that edge is declared; otherwise the finding names the edge to add. |
 //! | [`a_crateless_prefix_requires_its_declared_edge`] | layers | A crate can resolve a crateless owner's prefix, but the cross-owner citation is reached only when the owner surface declares that edge. Without it the verdict is a reach violation, not an unregistered prefix. |
 //! | [`a_crateless_source_reaches_by_its_declared_edge`] | layers | A crateless owner may cite a crate through an explicit may-cite row even though its source endpoint has no manifest in which a dependency could stand. The declaration is authoritative for reconciliation and reach. |
 //! | [`keeps_crate_bearing_reconciliation_bidirectional`] | layers | Crate-bearing owners continue to reconcile in both directions against manifests: the exact relation passes, a declaration-only edge diverges, and the existing manifest-only divergence case remains covered elsewhere. When an owner covers two crates, both directories resolve as dependency targets and both manifests contribute edges, independent of member order. Removing an edge from either manifest removes that owner's reach. |
@@ -771,6 +771,7 @@ mod tests {
         (findings, engine_codes)
     }
 
+    /// Two crateless owners cannot cite across ownership until a declared reach edge admits the citation.
     /// ´test:unit:two-crateless-owners-cite-through-a-declared-edge´
     #[test]
     fn two_crateless_owners_cite_through_a_declared_edge() {
@@ -843,6 +844,7 @@ mod tests {
         );
     }
 
+    /// A root document citing a crateless owner is refused although the edge is declared, and the message names it as a local owner.
     /// ´test:unit:root-to-crateless-owner-names-local-heads´
     #[test]
     fn root_to_crateless_owner_names_local_heads() {
@@ -873,6 +875,7 @@ mod tests {
         assert!(findings[0].to_string().contains("local owner POLICY"));
     }
 
+    /// A crate's document may cite a crateless root owner only when that edge is declared; otherwise the finding names the edge to add.
     /// ´test:unit:crate-owner-reaches-crateless-root-only-by-declared-edge´
     #[test]
     fn crate_owner_reaches_crateless_root_only_by_declared_edge() {

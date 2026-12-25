@@ -14,12 +14,12 @@
 //! authored label names the statement the function establishes, and one asset
 //! carries one facet of each.
 //!
-//! # The two labels, in one fixed order
+//! # Statement and labels
 //!
-//! A covered test's documentation comment carries the gloss, then the claim, then
-//! the derived test label, and the last of those is the final line exactly as
-//! ADR-T-015 already fixes. The claim goes above it and never after it, so a
-//! claim written last is a defect of placement reported as one.
+//! A covered test's documentation comment carries a statement, an optional claim
+//! mint or citation, then the derived test label. The test label is the final
+//! line as ADR-T-015 fixes. A written claim goes directly above it; a claim
+//! written last is a placement defect.
 //!
 //! A claim occurrence is one of two forms. A mint stands bare in the code syntax
 //! of the calculus and names a statement this test is the first to establish. A
@@ -28,18 +28,15 @@
 //! covered by five tests is one mint and four citations, and the count is a query
 //! rather than a reading of five files.
 //!
-//! # What is staged and what is not
+//! # Activation and coverage
 //!
-//! The scale of the corpus is the reason the claims are staged and the reason the
-//! staging is a coverage figure rather than a new register. A covered test with no
-//! claim line is counted here and reported nowhere, until the commit that closes
-//! its package's authoring wave activates that package's owner for the claims
-//! profile; from that commit the package is held to the whole requirement.
+//! Every covered test is counted. An activated owner requires each test to have
+//! introductory text or a valid citation; a claim label is optional. The
+//! `unclaimed` count still measures labels, while `undocumented` measures silent
+//! tests. The selected package count retains its existing wire name.
 //!
-//! A claim that is written is held to everything from its first commit. The
-//! staging concerns the claims not yet written and nothing else, so a citation
-//! resolving nowhere, a collision, a malformed line, or a label out of place is a
-//! failure whether it was written during the staging or after it.
+//! Written labels are checked for activated owners. An unresolved citation,
+//! collision, malformed line, or misplaced label is a separate defect.
 //!
 //! # Areas start free
 //!
@@ -53,12 +50,22 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`an_unlabelled_statement_passes_and_projects_without_an_area`] |  | An unlabelled sentence satisfies an activated package and fills both projection cell forms without supplying an authored area. |
+//! | [`a_label_without_a_statement_is_reported_once`] |  | A valid claim label without introductory text receives one statement finding. |
+//! | [`two_labels_on_one_line_are_not_a_statement`] |  | Two valid labels on one line cannot satisfy the statement rule, while words beside a label remain introductory text. |
+//! | [`a_heading_before_a_label_does_not_supply_a_statement`] |  | Text below the first heading does not make a label-only introduction a statement. |
+//! | [`a_citation_of_a_silent_mint_reports_only_the_mint`] |  | Citing a silent mint leaves one statement finding at the mint. |
+//! | [`a_defective_claim_line_gets_one_finding`] |  | A malformed claim line produces its own finding without a second silence finding. |
+//! | [`a_defective_claim_projects_a_placeholder`] |  | A defective claim line cannot become a bare generated label in either table. |
+//! | [`a_statement_without_a_test_label_projects_consistently`] |  | A statement after a claim still reaches the table when the test label is missing. |
+//! | [`a_malformed_test_label_stays_out_of_a_claimed_table_cell`] |  | A malformed final test label stays out of a claimed table cell when a sentence stands above the claim. |
+//! | [`rust_doc_attributes_and_python_docstrings_share_the_statement_reader`] |  | Rust doc attributes and a Python docstring yield the same introductory sentence. |
 //! | [`reads_a_mint_above_the_test_label`] | claim | A claim standing bare on the line above the derived test label is a mint, and the prose above it is read as the statement it names. The three parts — gloss, claim, derived label — are recovered from one documentation comment in the order the convention fixes them. |
 //! | [`reads_a_citation_above_the_test_label`] | claim | The same line parenthesised is a citation instead, and a citing test needs no gloss of its own: the statement is said where it was minted, which is the whole point of citing rather than restating it. |
 //! | [`joins_a_wrapped_gloss_into_one_line`] | claim | A gloss wrapped across several documentation lines joins into one line for projection, because a documentation comment wraps where its author wrapped it and a table cell cannot. The author writes prose; the generator gets a sentence. |
 //! | [`rustdoc_sections_end_the_projected_gloss`] | claim | A rustdoc section ends the claim's introductory gloss without moving its claim or test labels, and both projection syntaxes use that gloss. |
 //! | [`rustdoc_nonboundary_hashes_remain_in_the_gloss`] | claim | Only a trimmed level-one heading starts the rustdoc section boundary; inline hashes and other hash prefixes remain authored gloss text. |
-//! | [`counts_a_test_with_no_claim_rather_than_reporting_it`] | claim | A covered test carrying no claim is counted and reported nowhere, and counted against its own package. That is the whole of the staging: the scale of the corpus is met with a coverage figure rather than with thousands of findings nobody can act on at once. |
+//! | [`counts_a_test_with_no_claim_rather_than_reporting_it`] | claim | A covered test without a claim is counted for its package; when no package is selected for statement conformance, it produces no statement finding. |
 //! | [`reports_a_claim_written_last`] | claim | A claim written below the derived test label is a placement defect: the derived label is the final line, and a claim after it is reported rather than read. |
 //! | [`reports_a_claim_above_the_gloss`] | claim | Any other placement is a defect too: a claim standing above its own gloss is misplaced, because the standard place is the line directly above the derived label and nowhere else. |
 //! | [`reports_a_claim_sharing_its_line`] | claim | A claim sharing its line with other words is a defect: the standard place holds the occurrence and nothing else, so a label mentioned in passing inside a sentence is never mistaken for the test's own claim. |
@@ -69,8 +76,7 @@
 //! | [`fails_two_mints_of_one_claim_with_both_locations`] | claim | A statement is minted once within an owner: minting it twice is a failure carrying both locations, so the author is shown the pair to choose between rather than told a name is taken. |
 //! | [`leaves_one_claim_minted_in_two_owners_alone`] | claim | Uniqueness is per owner, so two packages may mint the same claim name without colliding: ownership disambiguates, and neither package needs to know what the other has named its statements. |
 //! | [`censuses_the_area_vocabulary`] | claim | The area vocabulary is censused rather than fixed: how many areas are in use and how many claims stand in each is measured from the claims actually written. Fixing the set first would fix it from a taxonomy that had met no sentence. |
-//! | [`holds_a_closed_package_to_the_whole_requirement`] | claim | The staging is the set of packages whose waves have closed and nothing more: one claimless test is counted either way, reported nowhere while its package's wave is open, and held to the whole requirement from the moment that package joins the set. The number held is exactly the size of the set the caller passed, so the pass carries no roster of its own to disagree with the corpus. |
-//! | [`closes_the_waves_the_retired_roster_named`] | claim | The set the check closes is exactly the fixture roster: its member names derive the owners activated for the claims profile in both directions, unrelated activations do not join the set, and the derivation carries every member back into the closed set. |
+//! | [`selected_package_reports_silent_test`] | claim | Selection determines whether a silent test receives a finding. The coverage count includes it either way, and the selected-package count equals the caller's set without consulting a separate roster. |
 //! | [`leaves_a_claimless_corpus_clean`] | claim | A corpus in which nothing is claimed yet is clean: its tests are counted, no area is in use, and nothing is reported. The machinery can therefore land before a single claim is written. |
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,11 +86,8 @@ use serde::Serialize;
 use crate::census::DocComment;
 use crate::finding::Finding;
 use crate::label::Label;
-use crate::occurrence::Syntax;
+use crate::occurrence::{Reading, Syntax, read_span};
 use crate::profile::{ACUTE, CodeSpan, CoveredAsset, code_spans};
-use crate::roster::OwnerNames;
-use crate::snapshot::Pair;
-use crate::workspace::Package;
 
 /// The kind token this profile reads.
 ///
@@ -95,9 +98,6 @@ use crate::workspace::Package;
 /// ´const:indexlinter:claim-kind-token´ (´[ORCHESTRATION-alg:const:word]´)
 /// ´const:indexlinter:claim-kind-token-word-claim´
 pub const CLAIM_KIND: &str = "claim";
-
-/// The activation an owner's closed wave is stated by.
-const CLAIMS_POLICY: &str = "profile.claims-conform";
 
 /// Which form a claim occurrence took.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -226,10 +226,15 @@ pub fn read_claim(asset: &CoveredAsset) -> Standing {
         return Standing::Defective(ClaimDefect::NotAloneOnItsLine);
     }
 
+    let above_claim = statement_lines(&lines[..*line]);
     Standing::Claimed(ClaimLine {
         label: label.clone(),
         form,
-        gloss: gloss_above(lines, *line),
+        gloss: if above_claim.is_empty() {
+            statement_lines(lines)
+        } else {
+            above_claim
+        },
     })
 }
 
@@ -263,30 +268,58 @@ fn is_sole_occurrence(line: &str, label: &Label, parenthesized: bool) -> bool {
     }
 }
 
-/// The gloss standing above a claim line: the prose, joined into one line.
+/// Read introductory text for a covered test, regardless of authored claim label.
 ///
-/// Blank documentation lines separate the gloss from the claim below it and are
-/// dropped; a blank line inside the prose joins its two halves with one space,
-/// because a table cell has one line to say the statement in. The first trimmed
-/// level-one rustdoc heading ends that introductory prose; section content is
-/// documentation of the test, not part of the statement it establishes.
-fn gloss_above(lines: &[String], claim: usize) -> String {
-    lines[..claim]
+/// Blank lines and lines holding only label occurrences do not say what the test shows.
+/// A trimmed level-one heading ends the introduction. This reader supplies both
+/// conformance and generated test-table cells.
+pub fn statement(asset: &CoveredAsset) -> String {
+    let Some(doc) = asset.test().doc() else {
+        return String::new();
+    };
+    statement_lines(doc.lines())
+}
+
+fn statement_lines(lines: &[String]) -> String {
+    lines
         .iter()
         .map(|line| line.trim())
         .take_while(|line| !line.starts_with("# "))
         .filter(|line| !line.is_empty())
+        .filter(|line| !label_only_line(line))
         .collect::<Vec<&str>>()
         .join(" ")
 }
 
-/// The placeholder a projection writes where a test has no claim yet.
+fn label_only_line(line: &str) -> bool {
+    let spans = code_spans(line);
+    if spans.is_empty() {
+        return false;
+    }
+    let mut cursor = 0;
+    for span in spans {
+        if !matches!(
+            read_span(span.interior, span.parenthesized),
+            Reading::Occurrence { .. } | Reading::NonParenthesizedImport { .. }
+        ) {
+            return false;
+        }
+        let start = span.start - usize::from(span.parenthesized);
+        let end = span.end + usize::from(span.parenthesized);
+        if !line[cursor..start].trim().is_empty() {
+            return false;
+        }
+        cursor = end;
+    }
+    line[cursor..].trim().is_empty()
+}
+
+/// The placeholder a projection writes for a silent or defective test.
 ///
 /// An em dash rather than an empty cell: a reader scanning the index sees that
-/// the statement is unwritten rather than that the generator lost it, and the
-/// coverage figure the staging turns on is the same fact counted.
+/// the statement is unwritten or unusable rather than that the generator lost it.
 ///
-/// TODO ´todo:code:the-record-fixes-that-an-unclaimed´: the record fixes that an unclaimed cell carries a placeholder, but no
+/// TODO ´todo:code:the-record-fixes-that-a-silent´: the record fixes that a silent cell carries a placeholder, but no
 /// record fixes which character it is. (´rule:lintcontracts:projections´) marks an absent entry of its
 /// own class column with an em dash, which is a precedent rather than a rule
 /// reaching this table; promoting it to one is a record edit, not a code edit.
@@ -330,7 +363,7 @@ pub const TABLE_DELIMITER: &str = "|------|------|-------|";
 /// things about one test.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedCells {
-    /// The claim's area, or empty where no claim stands yet.
+    /// The claim's area, or empty where no valid claim stands.
     pub area: String,
     /// The gloss, the citation, or the placeholder.
     pub claim: String,
@@ -367,7 +400,14 @@ pub fn project_cells(asset: &CoveredAsset, syntax: Syntax) -> ProjectedCells {
                 Syntax::Code => format!("cites ({ACUTE}{}{ACUTE})", claim.label),
             },
         },
-        Standing::Unclaimed | Standing::Defective(_) => ProjectedCells {
+        Standing::Unclaimed => ProjectedCells {
+            area: String::new(),
+            claim: match statement(asset).as_str() {
+                "" => NO_CLAIM_YET.to_owned(),
+                text => escape_cell(text),
+            },
+        },
+        Standing::Defective(_) => ProjectedCells {
             area: String::new(),
             claim: NO_CLAIM_YET.to_owned(),
         },
@@ -409,9 +449,11 @@ impl CoveredClaim {
 pub struct ClaimAnalysis {
     /// How many covered tests the pass considered.
     pub covered: usize,
+    /// Covered tests with neither a statement nor a citation.
+    pub undocumented: usize,
     /// How many carry a claim label at the standard place.
     pub claimed: usize,
-    /// How many carry none, which the staging counts rather than reports.
+    /// How many carry no authored claim label.
     pub unclaimed: usize,
     /// How many of the claims mint a statement.
     pub mints: usize,
@@ -421,13 +463,9 @@ pub struct ClaimAnalysis {
     pub areas: usize,
     /// How many claims stand in each area, which the area register is curated from.
     pub by_area: BTreeMap<String, usize>,
-    /// How many covered tests of each package carry no claim yet.
-    ///
-    /// The coverage figure the staging is instrumented by, per owner rather than
-    /// per area: an unclaimed test has no claim area to be counted under, and
-    /// the wave that will write its claim is a package's.
+    /// How many covered tests of each package carry no authored claim label.
     pub unclaimed_by_package: BTreeMap<String, usize>,
-    /// How many packages the staging holds to the whole requirement.
+    /// How many packages the caller selected for claim conformance.
     pub packages_closed: usize,
     /// How many claim lines are defective in placement or shape.
     pub defective: usize,
@@ -439,41 +477,6 @@ pub struct ClaimAnalysis {
     pub glossless: usize,
 }
 
-/// Resolve claim activations through the legacy crate-name roster.
-///
-/// This helper serves callers whose owner identities come from `OwnerNames`;
-/// without a roster it returns no packages. It does not implement declared
-/// partition attribution. The check instead selects packages by their manifest
-/// owners and applies the claim requirement to every test in that selection.
-/// Tests outside the activated selection, including their claim lines, are not
-/// validated by the check's claim pass; the coverage command still counts them.
-#[must_use]
-pub fn closed_waves(
-    packages: &[Package],
-    names: Option<&OwnerNames>,
-    pairs: &[Pair],
-) -> Vec<String> {
-    let Some(names) = names else {
-        return Vec::new();
-    };
-
-    let closed: BTreeSet<&str> = pairs
-        .iter()
-        .filter(|pair| pair.policy == CLAIMS_POLICY)
-        .map(|pair| pair.owner.as_str())
-        .collect();
-
-    packages
-        .iter()
-        .filter(|package| {
-            names
-                .derive(package.name())
-                .is_some_and(|owner| closed.contains(owner.as_str()))
-        })
-        .map(|package| package.name().to_owned())
-        .collect()
-}
-
 /// Run the claim pass over the covered assets of a workspace.
 ///
 /// Resolution is staged exactly as the calculus stages it generally: every mint
@@ -481,24 +484,52 @@ pub fn closed_waves(
 /// resolve, so the order the corpus is read in decides nothing and a test may
 /// cite a sibling that stands below it in the same file.
 ///
-/// The closed set is passed in rather than known here, because which waves have
-/// closed is the corpus's statement and this pass is any workspace's.
+/// Selected packages are passed in by the caller so this pass can be used for any workspace.
 #[must_use]
 pub fn analyze_claims(
     assets: &[CoveredAsset],
-    closed: &[String],
+    selected: &[String],
 ) -> (ClaimAnalysis, Vec<CoveredClaim>, Vec<Finding>) {
     let mut analysis = ClaimAnalysis::default();
     let mut findings = Vec::new();
     let mut claims: Vec<CoveredClaim> = Vec::new();
-    let closed: BTreeSet<&str> = closed.iter().map(String::as_str).collect();
+    let selected: BTreeSet<&str> = selected.iter().map(String::as_str).collect();
 
-    analysis.packages_closed = closed.len();
+    analysis.packages_closed = selected.len();
 
     for asset in assets {
         analysis.covered += 1;
 
-        match read_claim(asset) {
+        let standing = read_claim(asset);
+        let silent = statement(asset).is_empty()
+            && !matches!(
+                &standing,
+                Standing::Claimed(ClaimLine {
+                    form: ClaimForm::Citation,
+                    ..
+                })
+            );
+        if silent {
+            analysis.undocumented += 1;
+            if selected.contains(asset.test().package())
+                && matches!(
+                    &standing,
+                    Standing::Unclaimed
+                        | Standing::Claimed(ClaimLine {
+                            form: ClaimForm::Mint,
+                            ..
+                        })
+                )
+            {
+                findings.push(Finding::MissingClaimStatement {
+                    owner: asset.test().package().to_owned(),
+                    asset: asset.test().function().to_owned(),
+                    location: asset.test().location().clone(),
+                });
+            }
+        }
+
+        match standing {
             Standing::Claimed(claim) => {
                 analysis.claimed += 1;
                 claims.push(CoveredClaim {
@@ -512,14 +543,6 @@ pub fn analyze_claims(
                     .unclaimed_by_package
                     .entry(asset.test().package().to_owned())
                     .or_default() += 1;
-
-                if closed.contains(asset.test().package()) {
-                    findings.push(Finding::MissingClaimLabel {
-                        owner: asset.test().package().to_owned(),
-                        asset: asset.test().function().to_owned(),
-                        location: asset.test().location().clone(),
-                    });
-                }
             }
             Standing::Defective(defect) => {
                 analysis.defective += 1;
@@ -618,28 +641,20 @@ fn registries(claims: &[CoveredClaim], analysis: &mut ClaimAnalysis, findings: &
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use std::path::Path;
 
-    use super::{ClaimAnalysis, ClaimDefect, ClaimForm, Standing, analyze_claims, read_claim};
+    use super::{
+        ClaimAnalysis, ClaimDefect, ClaimForm, NO_CLAIM_YET, Standing, analyze_claims,
+        project_cells, read_claim, statement,
+    };
     use crate::census::{Census, scan_source};
     use crate::finding::Finding;
+    use crate::occurrence::Syntax;
     use crate::profile::{CoveredAsset, cover};
-    use crate::roster::{OwnerNames, derive_owner};
-    use crate::snapshot::Pair;
     use crate::workspace::Package;
 
     /// The acute the code syntax delimits an occurrence with.
     const ACUTE: char = '\u{b4}';
-
-    /// A fictional activation relation owned by this test.
-    const POLICIES_DOCUMENT: &str = include_str!("../tests/fixtures/claims-policies.toml");
-
-    /// The project namespace this repository's own crate names carry.
-    const NAMESPACE: &str = "example-";
-
-    /// The fictional members whose claims waves the fixture closes.
-    const FIXTURE_MEMBERS: &[&str] = &["example-river", "example-valley"];
 
     /// Cover one package's sources the way the check covers them.
     fn assets_of(sources: &[(&str, &str)]) -> Vec<CoveredAsset> {
@@ -674,6 +689,195 @@ mod tests {
         };
 
         read_claim(asset)
+    }
+
+    /// An unlabelled sentence satisfies an activated package and fills both
+    /// projection cell forms without supplying an authored area.
+    /// ´test:unit:an-unlabelled-statement-passes-and-projects-without-an-area´
+    #[test]
+    fn an_unlabelled_statement_passes_and_projects_without_an_area() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// Given rain, the gauge fills.\n/// {ACUTE}test:crate:covered{ACUTE}\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        let (analysis, _, findings) = analyze_claims(&assets, &["example-demo".to_owned()]);
+        assert_eq!(analysis.undocumented, 0);
+        assert!(findings.is_empty(), "{findings:?}");
+        for syntax in [Syntax::Code, Syntax::Prose] {
+            let cells = project_cells(&assets[0], syntax);
+            assert_eq!(cells.area, "");
+            assert_eq!(cells.claim, "Given rain, the gauge fills.");
+        }
+    }
+
+    /// A valid claim label without introductory text receives one statement finding.
+    /// ´test:unit:a-label-without-a-statement-is-reported-once´
+    #[test]
+    fn a_label_without_a_statement_is_reported_once() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// {ACUTE}claim:area:covered{ACUTE}\n/// {ACUTE}test:crate:covered{ACUTE}\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        let (analysis, _, findings) = analyze_claims(&assets, &["example-demo".to_owned()]);
+        assert_eq!(analysis.undocumented, 1);
+        assert!(matches!(
+            findings.as_slice(),
+            [Finding::MissingClaimStatement { .. }]
+        ));
+    }
+
+    /// Two valid labels on one line cannot satisfy the statement rule, while
+    /// words beside a label remain introductory text.
+    /// ´test:unit:two-labels-on-one-line-are-not-a-statement´
+    #[test]
+    fn two_labels_on_one_line_are_not_a_statement() {
+        let labels = format!("({ACUTE}claim:area:covered{ACUTE}) {ACUTE}test:unit:covered{ACUTE}");
+        assert_eq!(super::statement_lines(std::slice::from_ref(&labels)), "");
+        let owned = format!("({ACUTE}[ORCHESTRATION-conv:testdocs:two-labels]{ACUTE})");
+        assert_eq!(super::statement_lines(std::slice::from_ref(&owned)), "");
+        let bare_owned = format!("{ACUTE}[ORCHESTRATION-conv:testdocs:two-labels]{ACUTE}");
+        assert_eq!(super::statement_lines(&[bare_owned]), "");
+        assert_eq!(super::statement_lines(&[format!("{owned} {labels}")]), "");
+        assert_eq!(
+            super::statement_lines(&[format!("Words before {labels}")]),
+            format!("Words before {labels}")
+        );
+    }
+
+    /// Text below the first heading does not make a label-only introduction a statement.
+    /// ´test:unit:a-heading-before-a-label-does-not-supply-a-statement´
+    #[test]
+    fn a_heading_before_a_label_does_not_supply_a_statement() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// # Details\n/// This is below the heading.\n/// {ACUTE}claim:area:covered{ACUTE}\n/// {ACUTE}test:crate:covered{ACUTE}\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        assert_eq!(statement(&assets[0]), "");
+        let (_, _, findings) = analyze_claims(&assets, &["example-demo".to_owned()]);
+        assert!(matches!(
+            findings.as_slice(),
+            [Finding::MissingClaimStatement { .. }]
+        ));
+    }
+
+    /// Citing a silent mint leaves one statement finding at the mint.
+    /// ´test:unit:a-citation-of-a-silent-mint-reports-only-the-mint´
+    #[test]
+    fn a_citation_of_a_silent_mint_reports_only_the_mint() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// {ACUTE}claim:area:shared{ACUTE}\n/// {ACUTE}test:crate:mint{ACUTE}\n#[test]\nfn mint() {{}}\n\n\
+             /// ({ACUTE}claim:area:shared{ACUTE})\n/// {ACUTE}test:crate:cite{ACUTE}\n#[test]\nfn cite() {{}}\n"
+            ),
+        )]);
+        let (analysis, _, findings) = analyze_claims(&assets, &["example-demo".to_owned()]);
+        assert_eq!(analysis.undocumented, 1);
+        assert!(
+            matches!(findings.as_slice(), [Finding::MissingClaimStatement { asset, .. }] if asset == "mint")
+        );
+    }
+
+    /// A malformed claim line produces its own finding without a second silence finding.
+    /// ´test:unit:a-defective-claim-line-gets-one-finding´
+    #[test]
+    fn a_defective_claim_line_gets_one_finding() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// {ACUTE}claim:area:shared{ACUTE}\n///\n/// {ACUTE}test:crate:covered{ACUTE}\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        let (_, _, findings) = analyze_claims(&assets, &["example-demo".to_owned()]);
+        assert!(matches!(
+            findings.as_slice(),
+            [Finding::DefectiveClaimLine { .. }]
+        ));
+        assert_eq!(project_cells(&assets[0], Syntax::Code).claim, NO_CLAIM_YET);
+    }
+
+    /// A defective claim line cannot become a bare generated label in either table.
+    /// ´test:unit:a-defective-claim-projects-a-placeholder´
+    #[test]
+    fn a_defective_claim_projects_a_placeholder() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// {ACUTE}claim:area:shared{ACUTE} other words\n/// {ACUTE}test:crate:covered{ACUTE}\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        assert_eq!(project_cells(&assets[0], Syntax::Code).claim, NO_CLAIM_YET);
+        assert_eq!(project_cells(&assets[0], Syntax::Prose).claim, NO_CLAIM_YET);
+    }
+
+    /// A statement after a claim still reaches the table when the test label is missing.
+    /// ´test:unit:a-statement-without-a-test-label-projects-consistently´
+    #[test]
+    fn a_statement_without_a_test_label_projects_consistently() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// {ACUTE}claim:area:covered{ACUTE}\n/// Given rain, the gauge fills.\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        assert_eq!(statement(&assets[0]), "Given rain, the gauge fills.");
+        assert_eq!(
+            project_cells(&assets[0], Syntax::Code).claim,
+            "Given rain, the gauge fills."
+        );
+    }
+
+    /// A malformed final test label stays out of a claimed table cell when a sentence stands above the claim.
+    /// ´test:unit:a-malformed-test-label-stays-out-of-a-claimed-table-cell´
+    #[test]
+    fn a_malformed_test_label_stays_out_of_a_claimed_table_cell() {
+        let assets = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// Given rain, the gauge fills.\n/// {ACUTE}claim:area:fills{ACUTE}\n/// {ACUTE}test:unit:covered{ACUTE} extra\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        assert_eq!(
+            project_cells(&assets[0], Syntax::Code).claim,
+            "Given rain, the gauge fills."
+        );
+
+        let no_claim = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "/// Given rain, the gauge fills.\n/// {ACUTE}test:unit:covered{ACUTE} extra\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        assert_eq!(
+            project_cells(&no_claim[0], Syntax::Code).claim,
+            format!("Given rain, the gauge fills. {ACUTE}test:unit:covered{ACUTE} extra")
+        );
+    }
+
+    /// Rust doc attributes and a Python docstring yield the same introductory sentence.
+    /// ´test:unit:rust-doc-attributes-and-python-docstrings-share-the-statement-reader´
+    #[test]
+    fn rust_doc_attributes_and_python_docstrings_share_the_statement_reader() {
+        let rust = assets_of(&[(
+            "packages/demo/src/tests/demo.rs",
+            &format!(
+                "#[doc = \"Given rain, the gauge fills.\"]\n#[doc = \"{ACUTE}test:crate:covered{ACUTE}\"]\n#[test]\nfn covered() {{}}\n"
+            ),
+        )]);
+        let python = assets_of(&[(
+            "packages/demo/tests/test_demo.py",
+            &format!(
+                "def test_covered():\n    \"\"\"Given rain, the gauge fills.\n\n    {ACUTE}test:integration:test-covered{ACUTE}\n    \"\"\"\n    pass\n"
+            ),
+        )]);
+        assert_eq!(statement(&rust[0]), "Given rain, the gauge fills.");
+        assert_eq!(statement(&python[0]), statement(&rust[0]));
     }
 
     /// A claim standing bare on the line above the derived test label is a
@@ -822,10 +1026,8 @@ mod tests {
         }
     }
 
-    /// A covered test carrying no claim is counted and reported nowhere, and
-    /// counted against its own package. That is the whole of the staging: the
-    /// scale of the corpus is met with a coverage figure rather than with
-    /// thousands of findings nobody can act on at once.
+    /// A covered test without a claim is counted for its package; when no
+    /// package is selected for statement conformance, it produces no statement finding.
     ///
     /// ´claim:claim:an-unclaimed-test-is-counted-against-its-package-and-not-reported´
     /// ´test:unit:counts-a-test-with-no-claim-rather-than-reporting-it´
@@ -842,7 +1044,7 @@ mod tests {
         assert_eq!(analysis.unclaimed_by_package["example-demo"], 1);
         assert!(
             findings.is_empty(),
-            "the staging counts rather than reports: {findings:?}"
+            "an unselected package has no statement finding: {findings:?}"
         );
     }
 
@@ -988,7 +1190,7 @@ mod tests {
     /// ´test:unit:fails-a-citation-of-a-claim-nobody-minted´
     #[test]
     fn fails_a_citation_of_a_claim_nobody_minted() {
-        let (analysis, findings) = analyze(&[(
+        let assets = assets_of(&[(
             "packages/demo/src/tests/demo.rs",
             &format!(
                 "/// ({ACUTE}claim:resonance:nobody-minted-this{ACUTE})\n\
@@ -996,6 +1198,7 @@ mod tests {
                  #[test]\nfn cites() {{}}\n"
             ),
         )]);
+        let (analysis, _, findings) = analyze_claims(&assets, &["example-demo".to_owned()]);
 
         assert_eq!(analysis.unresolved, 1);
 
@@ -1111,105 +1314,41 @@ mod tests {
         assert_eq!(analysis.by_area["decay"], 1);
     }
 
-    /// The staging is the set of packages whose waves have closed and nothing
-    /// more: one claimless test is counted either way, reported nowhere while
-    /// its package's wave is open, and held to the whole requirement from the
-    /// moment that package joins the set. The number held is exactly the size
-    /// of the set the caller passed, so the pass carries no roster of its own to
-    /// disagree with the corpus.
+    /// Selection determines whether a silent test receives a finding. The
+    /// coverage count includes it either way, and the selected-package count
+    /// equals the caller's set without consulting a separate roster.
     ///
-    /// ´claim:claim:the-staging-is-the-set-of-closed-packages-and-nothing-else´
-    /// ´test:unit:holds-a-closed-package-to-the-whole-requirement´
+    /// ´claim:claim:selection-controls-statement-findings-without-changing-coverage´
+    /// ´test:unit:selected-package-reports-silent-test´
     #[test]
-    fn holds_a_closed_package_to_the_whole_requirement() {
+    fn selected_package_reports_silent_test() {
         let assets = assets_of(&[(
             "packages/demo/src/tests/demo.rs",
             &format!("/// {ACUTE}test:crate:covered{ACUTE}\n#[test]\nfn covered() {{}}\n"),
         )]);
 
-        let (open, _claims, unreported) = analyze_claims(&assets, &[]);
+        let (unselected, _claims, unreported) = analyze_claims(&assets, &[]);
 
-        assert_eq!(open.unclaimed, 1);
-        assert_eq!(open.packages_closed, 0);
+        assert_eq!(unselected.unclaimed, 1);
+        assert_eq!(unselected.packages_closed, 0);
         assert!(
             unreported.is_empty(),
-            "an open wave reports nothing: {unreported:?}"
+            "an unselected package has no statement finding: {unreported:?}"
         );
 
-        let (closed, _claims, reported) = analyze_claims(&assets, &["example-demo".to_owned()]);
+        let (selected, _claims, reported) = analyze_claims(&assets, &["example-demo".to_owned()]);
 
         assert_eq!(
-            closed.unclaimed, 1,
+            selected.unclaimed, 1,
             "the coverage figure is taken either way"
         );
-        assert_eq!(closed.packages_closed, 1);
+        assert_eq!(selected.packages_closed, 1);
         assert!(
             matches!(
                 reported.as_slice(),
-                [Finding::MissingClaimLabel { owner, .. }] if owner == "example-demo"
+                [Finding::MissingClaimStatement { owner, .. }] if owner == "example-demo"
             ),
-            "a closed wave holds the same test to the requirement: {reported:?}"
-        );
-    }
-
-    /// The set the check closes is exactly the fixture roster: its member names
-    /// derive the owners activated for the claims profile in both directions,
-    /// unrelated activations do not join the set, and the derivation carries
-    /// every member back into the closed set.
-    ///
-    /// ´claim:claim:the-declared-activations-close-the-waves-the-roster-named´
-    /// ´test:unit:closes-the-waves-the-retired-roster-named´
-    #[test]
-    fn closes_the_waves_the_retired_roster_named() {
-        let activated: BTreeSet<String> = toml::from_str::<toml::Table>(POLICIES_DOCUMENT)
-            .expect("the declaration parses")
-            .get("policies")
-            .and_then(toml::Value::as_array)
-            .expect("the activation relation")
-            .iter()
-            .filter(|row| {
-                row.get("policy").and_then(toml::Value::as_str) == Some(super::CLAIMS_POLICY)
-            })
-            .map(|row| {
-                row.get("owner")
-                    .and_then(toml::Value::as_str)
-                    .expect("an owner on every row")
-                    .to_owned()
-            })
-            .collect();
-
-        let derived: BTreeSet<String> = FIXTURE_MEMBERS
-            .iter()
-            .map(|crate_name| {
-                derive_owner(NAMESPACE, crate_name)
-                    .expect("a well-formed spelling")
-                    .as_str()
-                    .to_owned()
-            })
-            .collect();
-
-        assert_eq!(
-            derived, activated,
-            "the roster and the activations name one set"
-        );
-
-        let members: Vec<Package> = FIXTURE_MEMBERS
-            .iter()
-            .map(|crate_name| Package::new(*crate_name, "."))
-            .collect();
-        let pairs: Vec<Pair> = activated
-            .iter()
-            .map(|owner| Pair {
-                owner: owner.clone(),
-                policy: super::CLAIMS_POLICY.to_owned(),
-                family: None,
-            })
-            .collect();
-
-        assert_eq!(
-            super::closed_waves(&members, Some(&OwnerNames::new(NAMESPACE, [])), &pairs),
-            FIXTURE_MEMBERS,
-            "and every fixture member is carried back into the closed set"
+            "a selected package reports the silent test: {reported:?}"
         );
     }
 

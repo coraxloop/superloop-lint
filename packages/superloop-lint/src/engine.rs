@@ -61,7 +61,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`resolution_counts_citations_without_mint_probes`] |  | — |
+//! | [`resolution_counts_citations_without_mint_probes`] |  | Mint seeding is outside resolution; one live and one dangling citation make two requests. |
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 

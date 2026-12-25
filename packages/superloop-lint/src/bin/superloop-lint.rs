@@ -63,7 +63,7 @@
 //! authorship warrant: the author of a test chooses what the test establishes and
 //! what to call that statement, and no rule computes it. A sweep that wrote claims
 //! would be inventing the one thing the policy asks a person for. The check runs
-//! the claim pass automatically, staged, like every other pass it runs.
+//! the claim pass automatically for selected packages.
 //!
 //! The report, coverage, and shape commands are informational and therefore never
 //! produce code 3. The report describes the reference graph and decides nothing about

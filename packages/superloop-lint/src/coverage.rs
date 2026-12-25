@@ -4,15 +4,12 @@
 //! The claim-coverage report: what is claimed, what witnesses it, and what does
 //! not.
 //!
-//! ADR-T-017 names the coverage report twice and gives it two jobs. It is the
-//! staging instrument — a covered test with no claim is counted here and reported
-//! nowhere until its package's authoring wave closes — and it is the instrument
-//! the scenario matrix retires behind, the thing that proves nothing was dropped
-//! when a document carrying ninety-one promises stops existing.
+//! ADR-T-017 names the coverage report twice and gives it two jobs. It counts
+//! covered tests and their written claims, and it records the intents whose
+//! witnesses replace a scenario matrix when that document stops existing.
 //!
-//! The first job the claim profile already does, per package, in the counts it
-//! keeps. This module does the second, and the second needs one fact the first
-//! cannot hold: an intent.
+//! The claim profile already counts covered tests per package. This module
+//! records intents and their witnesses.
 //!
 //! # An intent is a claim nothing witnesses
 //!
@@ -118,7 +115,7 @@ pub struct CoverageSummary {
     pub covered: usize,
     /// How many of them carry a claim at the standard place.
     pub claimed: usize,
-    /// How many carry none, which the staging counts rather than reports.
+    /// How many carry no authored claim label.
     pub unclaimed: usize,
     /// How many statements the corpus's tests mint.
     pub mints: usize,

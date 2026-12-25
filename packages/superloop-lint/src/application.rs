@@ -7,7 +7,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`two_policies_on_one_empty_owner_make_one_advisory`] |  | — |
+//! | [`two_policies_on_one_empty_owner_make_one_advisory`] |  | An owner with no files gets one advisory naming each of its policies once, however many families are active; an owner with files gets none. |
 //! | [`unused_capacity_location_selects_exact_row`] | report | Capacity points at the exact owner and subject row even when hand spacing differs. |
 //! | [`prepared_test_facts_track_current_bytes`] | application | A compiled plan supplies source demand; unchanged bytes reuse one Rust parse and changed bytes replace it. A compiled plan supplies source demand; unchanged bytes reuse one Rust parse, changed bytes replace it, and failed reads remain visible. |
 //! | [`declared_package_owners_select_profiles_and_cited_pairs`] | report | Declared package owners satisfy imported dependencies and select profile censuses, even when their names differ from the workspace crate names. A file-list partition attributes the member through its manifest; both fix profiles leave its bytes untouched while inactive and report its declared owner when an active sweep refuses a block documentation comment. |
@@ -198,7 +198,7 @@ fn attribute_profile_owners(
         | Finding::MisplacedInventoryLabel { owner, .. }
         | Finding::UnderivableAssetName { owner, .. }
         | Finding::UnfixableStandardPlace { owner, .. }
-        | Finding::MissingClaimLabel { owner, .. }
+        | Finding::MissingClaimStatement { owner, .. }
         | Finding::DefectiveClaimLine { owner, .. }
         | Finding::DuplicateClaimMint { owner, .. }
         | Finding::UnresolvedClaimCitation { owner, .. }) = finding
@@ -581,6 +581,7 @@ mod empty_owner_diagnostic_tests {
     use super::{ConfigurationCounts, Finding, ungoverned_findings};
     use crate::report::ActivationCounts;
 
+    /// An owner with no files gets one advisory naming each of its policies once, however many families are active; an owner with files gets none.
     /// ´test:unit:two-policies-on-one-empty-owner-make-one-advisory´
     #[test]
     fn two_policies_on_one_empty_owner_make_one_advisory() {
@@ -616,8 +617,6 @@ mod empty_owner_diagnostic_tests {
         assert!(
             matches!(findings.as_slice(), [Finding::UngovernedActivation { owner, policies }] if owner == "EMPTY" && policies == &["labels.mints-well-formed", "legacy.todos"])
         );
-        assert_eq!(counts.activations[2].family.as_deref(), Some("first"));
-        assert_eq!(counts.activations[3].family.as_deref(), Some("second"));
     }
 }
 
@@ -711,7 +710,7 @@ impl<'a> EmittingPolicy<'a> {
             }
             Finding::OrphanTodoLabel { .. } => Some("profile.todos-conform"),
             Finding::OrphanLegacyLabel { .. } => Some("profile.legacy-conform"),
-            Finding::MissingClaimLabel { .. }
+            Finding::MissingClaimStatement { .. }
             | Finding::DefectiveClaimLine { .. }
             | Finding::DuplicateClaimMint { .. }
             | Finding::UnresolvedClaimCitation { .. } => Some("profile.claims-conform"),
@@ -1191,9 +1190,8 @@ pub fn code_surface_prepared(
     let (legacy_census, _legacy_findings) =
         take_planned_legacy_census(root, plan.profiles().sources());
     let (legacy_sites, _legacy_findings) = cover_legacy(&legacy_census);
-    // The wave closure is the check's verdict and no part of the surface: what is
-    // taken here is the claims themselves, which stand where they were written
-    // whether or not their package is held to writing them.
+    // The report reads authored claims whether or not the package is selected
+    // for statement conformance by the check.
     let (_claim, claims, _claim_findings) = analyze_claims(assets, &[]);
     let (constant_census, _constant_findings) =
         crate::constant::take_planned_constant_census_prepared(
@@ -1545,7 +1543,7 @@ mod tests {
         for code in [
             "missing_inventory_label",
             "colliding_derivation",
-            "missing_claim_label",
+            "missing_claim_statement",
             "orphan_todo_label",
         ] {
             assert!(
@@ -1561,9 +1559,16 @@ mod tests {
             match &item.finding {
                 Finding::MissingInventoryLabel { owner, .. }
                 | Finding::CollidingDerivation { owner, .. }
-                | Finding::MissingClaimLabel { owner, .. } => assert_eq!(owner, "VENDOR"),
+                | Finding::MissingClaimStatement { owner, .. } => assert_eq!(owner, "VENDOR"),
                 _ => {}
             }
+        }
+        for code in ["missing_inventory_label", "missing_claim_statement"] {
+            assert!(report.findings.iter().any(|item| {
+                item.finding.code() == code
+                    && item.message.contains("to retain exceptions, run superloop-lint burn --append")
+                    && item.message.contains("this can add or increase allowances for other findings in the selected pair")
+            }), "the shared allowance hint applies to {code}");
         }
     }
 

@@ -412,7 +412,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan) -> CheckReport {
                 }) {
                     let _ignored = write!(
                         reported.message,
-                        "; review growth with superloop-lint burn --append --root {} --owner {} --policy {}",
+                        "; to retain exceptions, run superloop-lint burn --append --root {} --owner {} --policy {} and review the diff; this can add or increase allowances for other findings in the selected pair.",
                         root.display(),
                         pair.owner,
                         pair.policy

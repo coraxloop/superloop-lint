@@ -37,7 +37,7 @@
 |(`test:unit:unites-the-repository-prose-with-the-root-package`)|adoption|The root package and the repository's own prose are one owner under one prefix, not two owners contending for it. Package prose citing a repository record therefore writes a prefix that reaches exactly one registry, and the root crate's name is no owner of its own.|
 |(`test:unit:reserves-the-inventory-kinds`)|registry|cites (`claim:registry:the-reserved-kinds-are-the-assets-conventions-kinds`)|
 |(`test:unit:leaves-authored-kinds-unreserved`)|registry|cites (`claim:registry:the-reserved-kinds-are-the-assets-conventions-kinds`)|
-|(`test:unit:two-policies-on-one-empty-owner-make-one-advisory`)||—|
+|(`test:unit:two-policies-on-one-empty-owner-make-one-advisory`)||An owner with no files gets one advisory naming each of its policies once, however many families are active; an owner with files gets none.|
 |(`test:unit:unused-capacity-location-selects-exact-row`)|report|Capacity points at the exact owner and subject row even when hand spacing differs.|
 |(`test:unit:prepared-test-facts-track-current-bytes`)|application|A compiled plan supplies source demand; unchanged bytes reuse one Rust parse and changed bytes replace it. A compiled plan supplies source demand; unchanged bytes reuse one Rust parse, changed bytes replace it, and failed reads remain visible.|
 |(`test:unit:declared-package-owners-select-profiles-and-cited-pairs`)|report|Declared package owners satisfy imported dependencies and select profile censuses, even when their names differ from the workspace crate names. A file-list partition attributes the member through its manifest; both fix profiles leave its bytes untouched while inactive and report its declared owner when an active sweep refuses a block documentation comment.|
@@ -99,12 +99,22 @@
 |(`test:unit:records-the-indentation-of-the-first-attribute`)|census|The indentation a test is written at is recorded with it, so a line inserted above it can be laid out to match rather than arriving flush against the margin inside a nested module.|
 |(`test:unit:reports-a-source-it-cannot-parse`)|census|A source that will not parse is refused with the parser's own explanation rather than read as a file containing no tests, so a broken file shrinks no census silently.|
 |(`test:unit:computes-byte-offsets-from-lines-and-columns`)|census|A line and column convert back to a byte offset in the source, counting characters rather than bytes, so a position taken from a line carrying text outside ASCII still lands where that text actually begins.|
+|(`test:unit:an-unlabelled-statement-passes-and-projects-without-an-area`)||An unlabelled sentence satisfies an activated package and fills both projection cell forms without supplying an authored area.|
+|(`test:unit:a-label-without-a-statement-is-reported-once`)||A valid claim label without introductory text receives one statement finding.|
+|(`test:unit:two-labels-on-one-line-are-not-a-statement`)||Two valid labels on one line cannot satisfy the statement rule, while words beside a label remain introductory text.|
+|(`test:unit:a-heading-before-a-label-does-not-supply-a-statement`)||Text below the first heading does not make a label-only introduction a statement.|
+|(`test:unit:a-citation-of-a-silent-mint-reports-only-the-mint`)||Citing a silent mint leaves one statement finding at the mint.|
+|(`test:unit:a-defective-claim-line-gets-one-finding`)||A malformed claim line produces its own finding without a second silence finding.|
+|(`test:unit:a-defective-claim-projects-a-placeholder`)||A defective claim line cannot become a bare generated label in either table.|
+|(`test:unit:a-statement-without-a-test-label-projects-consistently`)||A statement after a claim still reaches the table when the test label is missing.|
+|(`test:unit:a-malformed-test-label-stays-out-of-a-claimed-table-cell`)||A malformed final test label stays out of a claimed table cell when a sentence stands above the claim.|
+|(`test:unit:rust-doc-attributes-and-python-docstrings-share-the-statement-reader`)||Rust doc attributes and a Python docstring yield the same introductory sentence.|
 |(`test:unit:reads-a-mint-above-the-test-label`)|claim|A claim standing bare on the line above the derived test label is a mint, and the prose above it is read as the statement it names. The three parts — gloss, claim, derived label — are recovered from one documentation comment in the order the convention fixes them.|
 |(`test:unit:reads-a-citation-above-the-test-label`)|claim|The same line parenthesised is a citation instead, and a citing test needs no gloss of its own: the statement is said where it was minted, which is the whole point of citing rather than restating it.|
 |(`test:unit:joins-a-wrapped-gloss-into-one-line`)|claim|A gloss wrapped across several documentation lines joins into one line for projection, because a documentation comment wraps where its author wrapped it and a table cell cannot. The author writes prose; the generator gets a sentence.|
 |(`test:unit:rustdoc-sections-end-the-projected-gloss`)|claim|A rustdoc section ends the claim's introductory gloss without moving its claim or test labels, and both projection syntaxes use that gloss.|
 |(`test:unit:rustdoc-nonboundary-hashes-remain-in-the-gloss`)|claim|Only a trimmed level-one heading starts the rustdoc section boundary; inline hashes and other hash prefixes remain authored gloss text.|
-|(`test:unit:counts-a-test-with-no-claim-rather-than-reporting-it`)|claim|A covered test carrying no claim is counted and reported nowhere, and counted against its own package. That is the whole of the staging: the scale of the corpus is met with a coverage figure rather than with thousands of findings nobody can act on at once.|
+|(`test:unit:counts-a-test-with-no-claim-rather-than-reporting-it`)|claim|A covered test without a claim is counted for its package; when no package is selected for statement conformance, it produces no statement finding.|
 |(`test:unit:reports-a-claim-written-last`)|claim|A claim written below the derived test label is a placement defect: the derived label is the final line, and a claim after it is reported rather than read.|
 |(`test:unit:reports-a-claim-above-the-gloss`)|claim|Any other placement is a defect too: a claim standing above its own gloss is misplaced, because the standard place is the line directly above the derived label and nowhere else.|
 |(`test:unit:reports-a-claim-sharing-its-line`)|claim|A claim sharing its line with other words is a defect: the standard place holds the occurrence and nothing else, so a label mentioned in passing inside a sentence is never mistaken for the test's own claim.|
@@ -115,8 +125,7 @@
 |(`test:unit:fails-two-mints-of-one-claim-with-both-locations`)|claim|A statement is minted once within an owner: minting it twice is a failure carrying both locations, so the author is shown the pair to choose between rather than told a name is taken.|
 |(`test:unit:leaves-one-claim-minted-in-two-owners-alone`)|claim|Uniqueness is per owner, so two packages may mint the same claim name without colliding: ownership disambiguates, and neither package needs to know what the other has named its statements.|
 |(`test:unit:censuses-the-area-vocabulary`)|claim|The area vocabulary is censused rather than fixed: how many areas are in use and how many claims stand in each is measured from the claims actually written. Fixing the set first would fix it from a taxonomy that had met no sentence.|
-|(`test:unit:holds-a-closed-package-to-the-whole-requirement`)|claim|The staging is the set of packages whose waves have closed and nothing more: one claimless test is counted either way, reported nowhere while its package's wave is open, and held to the whole requirement from the moment that package joins the set. The number held is exactly the size of the set the caller passed, so the pass carries no roster of its own to disagree with the corpus.|
-|(`test:unit:closes-the-waves-the-retired-roster-named`)|claim|The set the check closes is exactly the fixture roster: its member names derive the owners activated for the claims profile in both directions, unrelated activations do not join the set, and the derivation carries every member back into the closed set.|
+|(`test:unit:selected-package-reports-silent-test`)|claim|Selection determines whether a silent test receives a finding. The coverage count includes it either way, and the selected-package count equals the caller's set without consulting a separate roster.|
 |(`test:unit:leaves-a-claimless-corpus-clean`)|claim|A corpus in which nothing is claimed yet is clean: its tests are counted, no area is in use, and nothing is reported. The machinery can therefore land before a single claim is written.|
 |(`test:unit:reads-a-parenthesized-span-of-commentary-as-a-citation`)|carrier|A parenthesised occurrence standing in ordinary commentary is a citation the carrier reads, so a comment may point at any statement the corpus has established. Code and prose refer to one corpus.|
 |(`test:unit:reads-no-citation-from-a-bare-span`)|carrier|The carrier never mints: a bare occurrence in commentary yields no mint and no citation from this scanner. What it yields is a report, because no census reaches commentary and a warrantless mint may not pass in silence.|
@@ -184,7 +193,7 @@
 |(`test:unit:writes-the-pins-the-sweep-owes-and-settles`)|constant|The sweep writes the pin lines a constant owes, beneath the identity that warrants them, and settles: a second pass over what it wrote finds nothing to do, so a check run after a sweep means something.|
 |(`test:unit:reads-and-sweeps-a-block-comments-standard-places`)|constant|A constant documented in a block comment carries its standard places like any other: the comment's own continuation asterisks are decoration, so the identity is read through them and the pin is written beside them, in the leaders the identity's own line already uses.|
 |(`test:unit:rewrites-a-stale-pin-and-authors-nothing-else`)|constant|The sweep rewrites a pin that is not the derivation, and writes nothing at all where no identity stands: a warrant, an identity, and a program citation are the judgments the policy asks a person for.|
-|(`test:unit:unsupported-typed-allowance-keeps-repair-anomaly`)||—|
+|(`test:unit:unsupported-typed-allowance-keeps-repair-anomaly`)||A typed row at a policy without an allowance observer retains its anomaly.|
 |(`test:unit:missing-maintenance-route-is-incomplete`)|control|An absent maintenance route explains its unavailability without treating it as observed zero. An absent route is unavailable, explained, and does not fabricate zero.|
 |(`test:unit:fingerprint-observation-is-limited-to-admissible-policies`)|control|Recognition names every admitting fingerprint policy and excludes freshness and roster policies despite their shared list codec.|
 |(`test:unit:a-zero-path-count-ceiling-drops-its-row`)|control|A zero path-count ceiling is not a row the loader can read. The permissive reader drops it and names its reversible path in the encoding anomaly.|
@@ -192,42 +201,42 @@
 |(`test:unit:an-empty-kept-reason-drops-its-row`)|control|An empty kept reason cannot settle a ratchet row. The reader names the encoding defect and drops the row before it can enter the register.|
 |(`test:unit:a-whitespace-only-kept-reason-drops-its-row`)|control|A reason containing only whitespace cannot settle a ratchet row. It raises the same encoding defect as an empty reason and drops the row.|
 |(`test:unit:a-family-less-pair-renders-as-it-always-did`)|control|A pair the corpus declares once renders exactly as it always did: two key components and no third. The family component is what an instanced pair gains, not a spelling every pair now carries, so a declaration holding no instanced pair crosses a rewrite byte for byte.|
-|(`test:unit:malformed-selected-toml-counts-read-and-parse-failure`)||—|
-|(`test:unit:two-rows-acquire-one-toml-source-twice`)||—|
-|(`test:unit:own-owner-values-are-selected-without-touching-metadata`)||—|
-|(`test:unit:check-resolves-an-own-owner-data-citation`)||—|
-|(`test:unit:data-citation-resolves-without-a-minted-source-graph-edge`)||—|
-|(`test:unit:export-and-reverse-lookup-include-toml-without-changing-graph-counts`)||—|
-|(`test:unit:included-toml-citation-resolves-an-unpublished-definition-for-public-cut`)||—|
-|(`test:unit:imported-address-resolves-target-and-reports-root-policy-reach`)||—|
-|(`test:unit:dependency-harvest-includes-a-declared-toml-import`)||—|
-|(`test:unit:unknown-owner-and-missing-label-keep-resolution-findings`)||—|
-|(`test:unit:moved-owner-repair-uses-toml-address-spelling`)||—|
-|(`test:unit:imported-address-without-declared-reach-is-refused`)||—|
-|(`test:unit:root-toml-citation-to-a-member-is-refused-as-prose-reach`)||—|
-|(`test:unit:imported-moved-label-repair-is-blocked-by-prose-reach`)||—|
-|(`test:unit:moved-label-repair-prefers-an-admissible-owner`)||—|
-|(`test:unit:malformed-selected-values-and-missing-keys-are-findings`)||—|
-|(`test:unit:non-string-values-and-nested-array-paths-are-checked`)||—|
-|(`test:unit:mixed-shape-wildcard-and-missing-index-raise-findings`)||—|
-|(`test:unit:unselected-metadata-of-every-toml-type-remains-data`)||—|
-|(`test:unit:malformed-source-and-empty-citation-values-fail-without-scanning-metadata`)||—|
-|(`test:unit:selected-file-read-failure-keeps-the-io-reason`)||—|
-|(`test:unit:owner-mismatch-is-a-finding-before-value-decoding`)||—|
-|(`test:unit:declaration-findings-belong-to-the-declaring-owner`)||—|
-|(`test:unit:empty-array-and-absent-file-have-distinct-findings`)||—|
-|(`test:unit:absent-file-points-to-the-loaded-declaration-member`)||—|
-|(`test:unit:declaration-row-spans-distinguish-repeated-patterns-and-basic-strings`)||—|
-|(`test:unit:ignored-file-is-not-treated-as-an-absent-file`)||—|
-|(`test:unit:quoted-dotted-keys-inline-tables-and-unicode-keep-concrete-locations`)||—|
-|(`test:unit:wildcard-selection-does-not-invent-deleted-elements`)||—|
-|(`test:unit:overlapping-declarations-deduplicate-values-and-keep-both-selectors`)||—|
-|(`test:unit:invalid-literal-path-and-general-pattern-refuse-configuration`)||—|
-|(`test:unit:set-only-declaration-loads-but-unactivated-owner-section-refuses`)||—|
-|(`test:unit:typed-allowance-tolerates-one-bad-data-value`)||—|
-|(`test:unit:family-deployed-data-citation-allowance-stays-unavailable`)||—|
-|(`test:unit:stale-endpoint-allowance-keeps-the-resolution-finding-visible`)||—|
-|(`test:unit:nested-toml-spans-locate-values-and-keep-quoted-keys-whole`)||—|
+|(`test:unit:malformed-selected-toml-counts-read-and-parse-failure`)||A malformed selected source is acquired, then fails exactly one TOML parse.|
+|(`test:unit:two-rows-acquire-one-toml-source-twice`)||Two declaration rows acquire the same source twice. This pins current logical observation accounting, not a requirement to read twice. A future shared source cache can update these counts.|
+|(`test:unit:own-owner-values-are-selected-without-touching-metadata`)||Selecting a same-owner TOML value yields one citation at its source line and ignores unselected metadata.|
+|(`test:unit:check-resolves-an-own-owner-data-citation`)||A selected same-owner TOML citation resolves to the local prose mint without findings.|
+|(`test:unit:data-citation-resolves-without-a-minted-source-graph-edge`)||A data citation resolves to its target without creating a source-graph edge when its source is not minted.|
+|(`test:unit:export-and-reverse-lookup-include-toml-without-changing-graph-counts`)||A TOML citation appears in export and reverse lookup with its location while the prose graph citation count stays zero.|
+|(`test:unit:included-toml-citation-resolves-an-unpublished-definition-for-public-cut`)||A public cut can resolve an included TOML citation to a removed private definition through the unpublished registry.|
+|(`test:unit:imported-address-resolves-target-and-reports-root-policy-reach`)||A TOML address naming another local owner's label resolves, and is still reported because the root owner may not cite another local owner.|
+|(`test:unit:dependency-harvest-includes-a-declared-toml-import`)||Dependency harvesting includes the declared TOML import edge with its source location.|
+|(`test:unit:unknown-owner-and-missing-label-keep-resolution-findings`)||An address with an unknown owner is reported as an unregistered prefix, and one whose label nobody mints as an unresolved citation.|
+|(`test:unit:moved-owner-repair-uses-toml-address-spelling`)||When a TOML address names the wrong owner, the suggested repair names the owner that mints the label, in the TOML form.|
+|(`test:unit:imported-address-without-declared-reach-is-refused`)||A non-root TOML citation to another owner reports missing reach until the owner edge is declared.|
+|(`test:unit:root-toml-citation-to-a-member-is-refused-as-prose-reach`)||A root TOML citation to a member still receives a prose reach refusal, even when the owner declaration names an edge.|
+|(`test:unit:imported-moved-label-repair-is-blocked-by-prose-reach`)||A moved imported label does not receive a repair suggestion when prose reach forbids the target owner.|
+|(`test:unit:moved-label-repair-prefers-an-admissible-owner`)||When both local and forbidden imported owners could repair a moved label, the suggestion selects the admissible local owner.|
+|(`test:unit:malformed-selected-values-and-missing-keys-are-findings`)||A mixed TOML array with malformed selected values and missing keys reports the bad values and missing keys separately.|
+|(`test:unit:non-string-values-and-nested-array-paths-are-checked`)||Nested array selection accepts a string citation and reports a selected numeric value as bad data.|
+|(`test:unit:mixed-shape-wildcard-and-missing-index-raise-findings`)||A wildcard over the wrong TOML shape and a missing array index produce distinct findings while valid sites remain selected.|
+|(`test:unit:unselected-metadata-of-every-toml-type-remains-data`)||Unselected TOML metadata of different value types produces no citation findings while the selected value remains a site.|
+|(`test:unit:malformed-source-and-empty-citation-values-fail-without-scanning-metadata`)||An empty selected citation and a malformed TOML source produce bad-value findings without treating metadata as citations.|
+|(`test:unit:selected-file-read-failure-keeps-the-io-reason`)||When a selected TOML file disappears after planning, its finding retains the file read error.|
+|(`test:unit:owner-mismatch-is-a-finding-before-value-decoding`)||When a selected TOML file belongs to another owner, ownership mismatch is the only finding even if its value is malformed or the file disappears.|
+|(`test:unit:declaration-findings-belong-to-the-declaring-owner`)||An absent-file finding is attributed to the owner that declared the TOML citation row.|
+|(`test:unit:empty-array-and-absent-file-have-distinct-findings`)||An empty selected array is reported as an empty selection, and a missing file as absent.|
+|(`test:unit:absent-file-points-to-the-loaded-declaration-member`)||An absent TOML file points to the loaded declaration member that selected it.|
+|(`test:unit:declaration-row-spans-distinguish-repeated-patterns-and-basic-strings`)||Repeated declaration patterns retain distinct nonzero offsets even with basic strings in the same row.|
+|(`test:unit:ignored-file-is-not-treated-as-an-absent-file`)||An ignored TOML source reports its exclusion instead of an absent-file finding.|
+|(`test:unit:quoted-dotted-keys-inline-tables-and-unicode-keep-concrete-locations`)||Quoted dotted keys, inline tables, and preceding Unicode keep the selected value's concrete line, column, and key path.|
+|(`test:unit:equal-values-at-distinct-array-positions-remain-distinct-sites`)||Two equal TOML values at different array positions remain two citation sites.|
+|(`test:unit:overlapping-declarations-deduplicate-values-and-keep-both-selectors`)||Overlapping TOML declarations retain both selecting entries on one value site without duplicating that site.|
+|(`test:unit:invalid-literal-path-and-general-pattern-refuse-configuration`)||A data-citation row is refused unless its selector begins with a key, its pattern names one literal TOML path inside the repository, and it has no exclusion.|
+|(`test:unit:set-only-declaration-loads-but-unactivated-owner-section-refuses`)||A parameter-only TOML declaration loads, while an owner section without its activated policy refuses.|
+|(`test:unit:typed-allowance-tolerates-one-bad-data-value`)||Appending a typed allowance for one bad selected TOML value makes the next check report it as tolerated.|
+|(`test:unit:family-deployed-data-citation-allowance-stays-unavailable`)||Appending an unsupported family data-citation allowance reports the skipped target and preserves the list bytes.|
+|(`test:unit:stale-endpoint-allowance-keeps-the-resolution-finding-visible`)||A matching allowance leaves the unresolved TOML endpoint visible as a tolerated finding.|
+|(`test:unit:nested-toml-spans-locate-values-and-keep-quoted-keys-whole`)||The span of a nested TOML value covers exactly its source text, and a key containing a dot or a quote is shown as one quoted key.|
 |(`test:unit:configuration-table`)|declaration|Refused selections decode equivalently and reject invalid declared forms.|
 |(`test:unit:decodes-only-closed-toml-citation-segments`)|declaration|A TOML citation path uses only tagged key, index and each segments and begins with a key.|
 |(`test:unit:decodes-data-citation-deployment`)|declaration|A named TOML citation set entry is deployed by an owner's literal-file include row.|
@@ -256,7 +265,7 @@
 |(`test:unit:an-uncited-owner-instantiates-no-edge`)|depend|An owner the requiring owner never cites into instantiates no edge, so a permitted reach that nothing uses obliges no pair. Prospective closure over the whole permitted graph would oblige pairs no source needs.|
 |(`test:unit:presence-satisfies-and-absence-does-not-waive`)|depend|A prerequisite is satisfied by presence and nothing more, and absence of the dependent pair is not a waiver: a policy nobody activated for an owner requires nothing of that owner, while activating it requires the whole of what it rests on.|
 |(`test:unit:findings-are-ordered-by-their-identifiers`)|depend|Findings are ordered by the requiring owner, the requiring policy, the scope and the required pair, before any location — so two runs over one snapshot report the same list in the same order.|
-|(`test:unit:resolution-counts-citations-without-mint-probes`)||—|
+|(`test:unit:resolution-counts-citations-without-mint-probes`)||Mint seeding is outside resolution; one live and one dangling citation make two requests.|
 |(`test:unit:registry-versions-refuse-incompatible-shapes-and-unknown-major`)|export|The envelope selects the wire shape before its payload is decoded; incompatible shapes and major three refuse.|
 |(`test:unit:registry-v2-validates-roster-and-rows`)|export|Version two requires a nonempty sorted unique local-owner roster and well-formed rows assigned to that roster.|
 |(`test:unit:registry-v2-uniqueness-is-scoped-to-owner`)|export|Duplicate owner-label pairs refuse while two owners may publish the same label.|
@@ -344,10 +353,10 @@
 |(`test:unit:fails-a-head-whose-kind-the-registry-denies-its-name`)|head|A head whose name the registry catalogues under a different kind than the one its label carries is a failure, and the report names both the head's base word and the kind the registry actually gives it, so the author is told what to change and to what.|
 |(`test:unit:fails-a-head-the-registry-does-not-catalogue`)|head|A head whose name the registry does not catalogue at all is a failure naming that word, so the vocabulary of environments is the registered one and cannot be widened by inventing a head.|
 |(`test:unit:validates-a-head-through-presentation-reduction`)|head|A head is validated after its presentation is reduced away: a qualified name reduces to the catalogued word it modifies, and a heading at any depth reduces to the division rung. Prose may therefore read naturally without stepping outside the registered vocabulary.|
-|(`test:unit:crate-root-index-is-not-bootstrapped`)||—|
+|(`test:unit:crate-root-index-is-not-bootstrapped`)||An absent crate root index stays absent because its test links would have no targets on the published Rustdoc page.|
 |(`test:unit:renders-the-records-displayed-index`)|projection|An in-file index renders as a titled table of three columns, one row per covered test, naming the test as a documentation link and carrying its area and the author's own gloss. The reader of the source meets the statements its tests establish before meeting the tests.|
 |(`test:unit:renders-a-citing-test-as-its-citation`)|projection|A citing test renders as the citation itself rather than as a copy of the statement, so a reader scanning the table sees at once that the statement is established elsewhere and exactly where — and the citation is a real one, in the code syntax of the surface it stands on, so the checker resolves it against the claim it names. The word naming the relation stays outside the parenthesis, which hugs the label alone.|
-|(`test:unit:renders-an-unclaimed-test-with-a-placeholder`)|projection|A test with no claim yet renders with an empty area and a placeholder rather than a blank cell, so a reader sees that the statement is unwritten rather than that the generator lost it.|
+|(`test:unit:renders-a-silent-test-with-a-placeholder`)|projection|A test without a statement renders with an empty area and an em dash.|
 |(`test:unit:escapes-a-pipe-in-a-gloss`)|projection|A gloss may say anything its author needs it to, mathematics included: a character that would otherwise end the cell early is escaped, which is the only change a projection makes to an author's words.|
 |(`test:unit:finds-a-committed-index-by-its-header-row`)|projection|A committed index is recognised by its header row rather than by where it sits, and its extent is recovered exactly, so an index can be found and replaced wherever an author has left it in the documentation.|
 |(`test:unit:reads-no-index-where-the-header-row-is-nearly-right`)|projection|Recognition is by exact equality: a header differing by a single letter is not the projection, so the generator never claims ownership of a table it did not write.|
@@ -365,7 +374,7 @@
 |(`test:unit:writes-an-index-into-a-source-with-no-documentation`)|projection|A source with no module documentation at all gains the index at its top, with a blank line between the index and the code, so the result is a well-formed source rather than a table pressed against a function.|
 |(`test:unit:writes-nothing-over-a-current-index`)|projection|cites (`claim:projection:projection-settles-after-one-pass`)|
 |(`test:unit:writes-an-index-after-a-license-header`)|projection|A licence header stays the first thing in the file and the index follows it, so the legal notice tooling expects at the top is never displaced, and the placement settles on the first pass.|
-|(`test:unit:bootstraps-after-module-docs-below-license`)||—|
+|(`test:unit:bootstraps-after-module-docs-below-license`)||A license header does not hide module documentation from bootstrap; the index follows the description readers meet first.|
 |(`test:unit:rewrites-a-misplaced-index-after-a-license-header`)|projection|An index left above a licence header by an earlier bootstrap is moved below it, and the repositioned source then settles: rewriting repairs the misplacement rather than perpetuating it.|
 |(`test:unit:keeps-the-index-first-when-the-source-opens-with-an-attribute`)|projection|It is the licence header and only the licence header that the index yields to: a source opening with an inner attribute and no header still takes the index first.|
 |(`test:unit:a-label-is-two-or-more-atoms-over-a-closed-alphabet`)|interchange|A label is two or more dot-separated atoms over the thirty-six-character alphabet and the interior hyphen. One atom is a bare top-level word and no label, an empty atom from a leading, trailing or doubled dot fails, and an atom opening or closing on a hyphen fails because the hyphen is interior. Upper case and the underscore are outside the alphabet, and so is every character that would need escaping in any of the three carriers — which is what lets one label have exactly one byte form in all of them.|
@@ -404,9 +413,9 @@
 |(`test:unit:orders-labels-bytewise`)|label|Labels order lexicographically by kind, then area, then name, which is also the order of their rendered text because the separator sorts below every character a component admits. A sorted registry and a sorted list of label strings therefore agree.|
 |(`test:unit:accepts-well-formed-prefixes`)|label|An owner token has uppercase-letter-led segments joined by single hyphens.|
 |(`test:unit:rejects-ill-formed-prefixes`)|label|Malformed segments, hyphens and other punctuation do not form owner tokens.|
-|(`test:unit:two-crateless-owners-cite-through-a-declared-edge`)||—|
-|(`test:unit:root-to-crateless-owner-names-local-heads`)||—|
-|(`test:unit:crate-owner-reaches-crateless-root-only-by-declared-edge`)||—|
+|(`test:unit:two-crateless-owners-cite-through-a-declared-edge`)||Two crateless owners cannot cite across ownership until a declared reach edge admits the citation.|
+|(`test:unit:root-to-crateless-owner-names-local-heads`)||A root document citing a crateless owner is refused although the edge is declared, and the message names it as a local owner.|
+|(`test:unit:crate-owner-reaches-crateless-root-only-by-declared-edge`)||A crate's document may cite a crateless root owner only when that edge is declared; otherwise the finding names the edge to add.|
 |(`test:unit:a-crateless-prefix-requires-its-declared-edge`)|layers|A crate can resolve a crateless owner's prefix, but the cross-owner citation is reached only when the owner surface declares that edge. Without it the verdict is a reach violation, not an unregistered prefix.|
 |(`test:unit:a-crateless-source-reaches-by-its-declared-edge`)|layers|A crateless owner may cite a crate through an explicit may-cite row even though its source endpoint has no manifest in which a dependency could stand. The declaration is authoritative for reconciliation and reach.|
 |(`test:unit:keeps-crate-bearing-reconciliation-bidirectional`)|layers|Crate-bearing owners continue to reconcile in both directions against manifests: the exact relation passes, a declaration-only edge diverges, and the existing manifest-only divergence case remains covered elsewhere. When an owner covers two crates, both directories resolve as dependency targets and both manifests contribute edges, independent of member order. Removing an edge from either manifest removes that owner's reach.|
@@ -446,7 +455,6 @@
 |(`test:unit:renders-the-empty-statement-at-the-folders-level`)|projection|A folder holding no tests says so in a sentence naming its level, and carries no table at all. Emptiness written down is emptiness a reader can scan, and an empty table would say less than the sentence does.|
 |(`test:unit:finds-a-matrix-head-by-its-label-wherever-it-stands`)|projection|A committed matrix is found by its label wherever it stands in the readme, so a folder may say whatever it likes above its table and the generator still knows which head is its own.|
 |(`test:unit:bounds-the-region-at-the-next-heading`)|projection|The generated region ends at the next heading, so prose an author adds in a section of its own below the matrix is outside the region and survives every regeneration.|
-|(`test:unit:reports-an-underivable-folder-matrix`)||—|
 |(`test:unit:counts-a-folder-with-no-readme-rather-than-reporting-it`)|projection|A folder of tests with no readme at all is counted as lacking a matrix and reported nowhere, so the projection can be adopted gradually rather than failing every folder that has not yet been reached.|
 |(`test:unit:counts-a-readme-with-no-matrix-rather-than-reporting-it`)|projection|A readme of prose alone is likewise counted rather than reported: having a readme and having a matrix are separate facts, and a folder that documents itself without one is not yet a defect.|
 |(`test:unit:matrix-layout-preserves-current-rows`)|projection|Cell padding, optional edge pipes and valid delimiter layout do not change a matrix's rows, and a writer preserves an equivalent layout.|
@@ -497,10 +505,10 @@
 |(`test:unit:the-display-admits-one-spelling-per-path`)|pattern|The display has exactly one spelling per path: a byte that stands for itself may not be written as an escape, and a hexadecimal escape is uppercase. Without that a declared row could be written two ways, and duplicate detection over declared bytes would miss the pair.|
 |(`test:unit:the-display-decodes-only-to-a-relative-path`)|pattern|A display decodes only to a path a walk from the repository root could have produced: never absolute, never carrying a NUL or an empty component, and never carrying a traversal component. A row naming a path outside the tree is refused where it is written rather than silently matching nothing.|
 |(`test:unit:prepared-facts-share-demand-and-isolate-extraction`)|plan|Overlapping Rust facts share one parse, while test-only demand, package identity and extraction failure remain independent. Overlapping test and constant demand shares one parse; test-only fallback, package identity and independent extraction remain complete. Shared demand parses once, while an unplanned constant request remains complete. A test walker failure does not erase independently extracted constants.|
-|(`test:unit:matrix-activation-without-owner-names-plans-folders`)||—|
-|(`test:unit:one-owner-plans-matrices-for-multiple-packages`)||—|
-|(`test:unit:underivable-package-name-reports-a-matrix-finding`)||—|
-|(`test:unit:underivable-folder-name-reports-a-matrix-finding`)||—|
+|(`test:unit:matrix-activation-without-owner-names-plans-folders`)||An activated matrix policy plans the package's folders without an optional prefix-stripping document.|
+|(`test:unit:one-owner-plans-matrices-for-multiple-packages`)||One policy owner can publish matrices for several workspace packages without a prefix-stripping document.|
+|(`test:unit:underivable-package-name-reports-a-matrix-finding`)||A governed package whose name cannot become a label owner reports the gap instead of making the activated matrix policy look clean.|
+|(`test:unit:underivable-folder-name-reports-a-matrix-finding`)||The production folder projection credits an invalid folder name to its matrix pair and owner.|
 |(`test:unit:a-refused-record-is-named-in-the-reversible-display`)|plan|A refused record is the path a reader most needs exactly: the reversible display preserves its bytes, while lossy text `docs/../opaque�.md` names a file the repository does not carry.|
 |(`test:unit:materializes-both-universe-kinds-without-following-links`)|plan|The declared universe kind alone selects tracked or as-written enumeration, and the as-written walk treats a symbolic link as one entry rather than following it.|
 |(`test:unit:a-tracked-exclusive-universe-holds-the-checkout-to-version-control`)|plan|A tracked-exclusive corpus keeps the tracked base, reports a missing tracked path and an untracked checkout path, and lets a declared ignore row remove an untracked path without tallying it or walking version control's own store. An absent or untracked lock counts no ignore; a tracked lock counts one.|
@@ -583,7 +591,7 @@
 |(`test:unit:omits-near-miss-and-import-shaped-spans-from-block-text`)|prose|Near misses and import-shaped spans stay outside a block's text even while an ordinary code span beside them contributes its words.|
 |(`test:unit:records-the-blocks-a-head-can-stand-in`)|prose|The blocks a head can stand in are recorded with what a later pass needs of them: which kind of block each is, the text it carries, the bold run opening it if there is one, and an extent that answers which block a given occurrence stands inside.|
 |(`test:unit:records-only-a-bold-run-that-opens-its-block`)|prose|Only a bold run that opens its block is recorded as one: emphasis in the middle of a sentence opens nothing, so a paragraph stressing a word partway through is not mistaken for an environment head.|
-|(`test:unit:python-reader-counts-success-and-syntax-failure`)||—|
+|(`test:unit:python-reader-counts-success-and-syntax-failure`)||Two reader calls aggregate their parser outcomes without changing either result.|
 |(`test:unit:python-planner-maps-standard-place-decisions-to-exact-bytes`)|fix|The private planner keeps exact source spans and authored text for its four standard-place decisions.|
 |(`test:unit:python-repair-keeps-correct-sites-with-endings-and-collisions`)|fix|Correct sites stay correct when another site cannot be safely edited.|
 |(`test:unit:python-candidate-verifier-rolls-back-per-site-decisions`)|fix|Candidate rejection refuses only tentative edits and preserves correct and locally refused sites when a file rolls back.|
@@ -695,11 +703,10 @@
 |(`test:unit:an-instanced-pair-does-not-subscribe`)|subscribe|A pair carrying a set entry does not activate a singleton projection policy, so a family deployment cannot stand in for the policy's own activation.|
 |(`test:unit:another-policys-activation-does-not-subscribe`)|subscribe|An owner's activation of one projection policy does not subscribe it to another, so the three family members are consulted one by one.|
 |(`test:unit:planned-activation-matches-the-current-constructor`)|plan|The compiled activation projection gives the same routing answers as the constructor it replaces, including paths absent from the materialized corpus and paths the declared partition cannot attribute.|
-|(`test:unit:malformed-allowance-names-row-and-required-shape`)||—|
-|(`test:unit:retired-allowance-rows-report-every-position`)||—|
-|(`test:unit:retired-and-malformed-allowances-report-together`)||—|
-|(`test:unit:typed-allowance-requires-exact-subject-fields`)||—|
-|(`test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes`)||—|
+|(`test:unit:retired-allowance-rows-report-every-position`)||One decoding pass names every retired row in a table, even when a row's maximum is malformed.|
+|(`test:unit:retired-and-malformed-allowances-report-together`)||A malformed typed row and a retired row are reported together without separator breaks.|
+|(`test:unit:typed-allowance-requires-exact-subject-fields`)||A typed allowance accepts its exact subject fields and rejects an extra path field.|
+|(`test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes`)||Empty singleton and family allowance lists retain their shapes, while nonempty unsupported family allowances refuse.|
 |(`test:unit:broken-families-keep-separate-defects`)|surface|Two independent family defects survive decoding as two results.|
 |(`test:unit:classifies-the-two-areas`)|todo|A notice's area is decided by where it stands: sources under a package's test trees are test notices and the rest of its sources are code notices, while a file belonging to neither — a build script beside the manifest — carries no notice area at all.|
 |(`test:unit:reads-a-marker-only-as-a-whole-word`)|todo|The marker heads a notice only as a whole word: a longer word that merely contains the spelling heads nothing, while the marker itself opens a notice and the words after it are its summary.|

@@ -13,7 +13,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`python_reader_counts_success_and_syntax_failure`] |  | — |
+//! | [`python_reader_counts_success_and_syntax_failure`] |  | Two reader calls aggregate their parser outcomes without changing either result. |
 //! | [`python_planner_maps_standard_place_decisions_to_exact_bytes`] | fix | The private planner keeps exact source spans and authored text for its four standard-place decisions. |
 //! | [`python_repair_keeps_correct_sites_with_endings_and_collisions`] | fix | Correct sites stay correct when another site cannot be safely edited. |
 //! | [`python_candidate_verifier_rolls_back_per_site_decisions`] | fix | Candidate rejection refuses only tentative edits and preserves correct and locally refused sites when a file rolls back. |

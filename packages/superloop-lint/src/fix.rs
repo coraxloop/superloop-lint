@@ -556,8 +556,8 @@ fn plan(asset: &CoveredAsset) -> Result<Option<(Repair, LineEdit)>, String> {
         return Ok(None);
     }
 
-    // A claim standing last is the staging's ordinary shape: the author has
-    // written the statement and no sweep has yet written the derived label
+    // A claim standing last can mean the author has written the statement
+    // and no sweep has yet written the derived label
     // below it. The label goes directly under the claim, adjacent, which is
     // where the record puts it and where the reader looks for it. The claim is
     // authored text and no sweep may overwrite it — its bare form is otherwise

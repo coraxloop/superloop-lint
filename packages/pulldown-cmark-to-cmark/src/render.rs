@@ -3,8 +3,8 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`retained_table_code_offset_after_terminal_raw_definitions`] |  | — |
-//! | [`footnote_context_does_not_consume_output_content`] |  | — |
+//! | [`retained_table_code_offset_after_terminal_raw_definitions`] |  | After raw link definitions, retained table code still points to the literal code spelling in the output. |
+//! | [`footnote_context_does_not_consume_output_content`] |  | Output that a prepended footnote definition would absorb is rejected; the same text as its own paragraph is accepted. |
 
 type Character = char;
 
@@ -2442,6 +2442,7 @@ mod tests {
     use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd};
     use std::collections::HashSet;
 
+    /// After raw link definitions, retained table code still points to the literal code spelling in the output.
     /// ´test:unit:retained-table-code-offset-after-terminal-raw-definitions´
     #[test]
     fn retained_table_code_offset_after_terminal_raw_definitions() {
@@ -2480,6 +2481,7 @@ mod tests {
         assert_eq!(&output[range.clone()], "`a|b`");
     }
 
+    /// Output that a prepended footnote definition would absorb is rejected; the same text as its own paragraph is accepted.
     /// ´test:unit:footnote-context-does-not-consume-output-content´
     #[test]
     fn footnote_context_does_not_consume_output_content() {

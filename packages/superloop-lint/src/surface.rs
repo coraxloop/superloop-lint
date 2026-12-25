@@ -13,11 +13,10 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`malformed_allowance_names_row_and_required_shape`] |  | — |
-//! | [`retired_allowance_rows_report_every_position`] |  | — |
-//! | [`retired_and_malformed_allowances_report_together`] |  | — |
-//! | [`typed_allowance_requires_exact_subject_fields`] |  | — |
-//! | [`empty_singleton_and_reserved_family_names_keep_their_shapes`] |  | — |
+//! | [`retired_allowance_rows_report_every_position`] |  | One decoding pass names every retired row in a table, even when a row's maximum is malformed. |
+//! | [`retired_and_malformed_allowances_report_together`] |  | A malformed typed row and a retired row are reported together without separator breaks. |
+//! | [`typed_allowance_requires_exact_subject_fields`] |  | A typed allowance accepts its exact subject fields and rejects an extra path field. |
+//! | [`empty_singleton_and_reserved_family_names_keep_their_shapes`] |  | Empty singleton and family allowance lists retain their shapes, while nonempty unsupported family allowances refuse. |
 //! | [`broken_families_keep_separate_defects`] | surface | Two independent family defects survive decoding as two results. |
 
 use std::collections::BTreeMap;
@@ -517,7 +516,9 @@ fn allowance_fields(finding: &str, qualified: bool) -> Option<&'static [&'static
         }
         "wrong_inventory_label" => &["label", "found_label"],
         "colliding_derivation" | "defective_claim_line" => &["asset", "labels"],
-        "unfixable_standard_place" | "underivable_asset_name" | "missing_claim_label" => &["asset"],
+        "unfixable_standard_place" | "underivable_asset_name" | "missing_claim_statement" => {
+            &["asset"]
+        }
         "reach_declaration_divergence" | "reach_declaration_omission" => &["corpus"],
         "mintless_head" => &["head"],
         "data_citation_bad_value" | "data_citation_missing_key" => &["entry", "key_path"],
@@ -569,20 +570,11 @@ mod list_diagnostic_tests {
         })
     }
 
-    /// ´test:unit:malformed-allowance-names-row-and-required-shape´
-    #[test]
-    fn malformed_allowance_names_row_and_required_shape() {
-        let message = decode("namespace = \"class.linter.lists\"\nversion = [1, 0, 0]\n[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = \"one\" }]\n").expect_err("malformed row");
-        assert!(message.contains("DOCS"), "{message}");
-        assert!(message.contains("labels.mints-well-formed"), "{message}");
-        assert!(message.contains("retired allowance rows [1]"), "{message}");
-    }
-
-    /// One decoding pass names every retired row in a table.
+    /// One decoding pass names every retired row in a table, even when a row's maximum is malformed.
     /// ´test:unit:retired-allowance-rows-report-every-position´
     #[test]
     fn retired_allowance_rows_report_every_position() {
-        let text = "[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = 1 }, { fingerprint = \"sha256:11\", maximum = 1 }]\n[DOCS.\"labels.mints-kind-conform\"]\nallowances = [{ fingerprint = \"sha256:22\", maximum = 1 }]\n";
+        let text = "[DOCS.\"labels.mints-well-formed\"]\nallowances = [{ fingerprint = \"sha256:00\", maximum = \"one\" }, { fingerprint = \"sha256:11\", maximum = 1 }]\n[DOCS.\"labels.mints-kind-conform\"]\nallowances = [{ fingerprint = \"sha256:22\", maximum = 1 }]\n";
         let error = decode(text).expect_err("retired rows");
         let message = error;
         assert!(
@@ -607,6 +599,7 @@ mod list_diagnostic_tests {
         assert!(!message.contains("\n; "), "{message}");
     }
 
+    /// A typed allowance accepts its exact subject fields and rejects an extra path field.
     /// ´test:unit:typed-allowance-requires-exact-subject-fields´
     #[test]
     fn typed_allowance_requires_exact_subject_fields() {
@@ -626,6 +619,7 @@ mod list_diagnostic_tests {
         assert!(error.contains("unexpected path"), "{error}");
     }
 
+    /// Empty singleton and family allowance lists retain their shapes, while nonempty unsupported family allowances refuse.
     /// ´test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes´
     #[test]
     fn empty_singleton_and_reserved_family_names_keep_their_shapes() {

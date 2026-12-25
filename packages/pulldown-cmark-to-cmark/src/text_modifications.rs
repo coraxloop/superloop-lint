@@ -3,7 +3,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`happens_in_the_entire_string`] |  | — |
+//! | [`happens_in_the_entire_string`] |  | A later shorter run does not reduce the longest matching run found earlier in the whole string. |
 
 use pulldown_cmark::LinkType;
 use std::fmt::{self, Write};
@@ -130,6 +130,7 @@ impl<T: fmt::Display> fmt::Display for Repeated<T> {
 mod max_consecutive_chars {
     use super::max_consecutive_chars;
 
+    /// A later shorter run does not reduce the longest matching run found earlier in the whole string.
     /// ´test:unit:happens-in-the-entire-string´
     #[test]
     fn happens_in_the_entire_string() {

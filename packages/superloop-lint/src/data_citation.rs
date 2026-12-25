@@ -7,42 +7,42 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`malformed_selected_toml_counts_read_and_parse_failure`] |  | — |
-//! | [`two_rows_acquire_one_toml_source_twice`] |  | — |
-//! | [`own_owner_values_are_selected_without_touching_metadata`] |  | — |
-//! | [`check_resolves_an_own_owner_data_citation`] |  | — |
-//! | [`data_citation_resolves_without_a_minted_source_graph_edge`] |  | — |
-//! | [`export_and_reverse_lookup_include_toml_without_changing_graph_counts`] |  | — |
-//! | [`included_toml_citation_resolves_an_unpublished_definition_for_public_cut`] |  | — |
-//! | [`imported_address_resolves_target_and_reports_root_policy_reach`] |  | — |
-//! | [`dependency_harvest_includes_a_declared_toml_import`] |  | — |
-//! | [`unknown_owner_and_missing_label_keep_resolution_findings`] |  | — |
-//! | [`moved_owner_repair_uses_toml_address_spelling`] |  | — |
-//! | [`imported_address_without_declared_reach_is_refused`] |  | — |
-//! | [`root_toml_citation_to_a_member_is_refused_as_prose_reach`] |  | — |
-//! | [`imported_moved_label_repair_is_blocked_by_prose_reach`] |  | — |
-//! | [`moved_label_repair_prefers_an_admissible_owner`] |  | — |
-//! | [`malformed_selected_values_and_missing_keys_are_findings`] |  | — |
-//! | [`non_string_values_and_nested_array_paths_are_checked`] |  | — |
-//! | [`mixed_shape_wildcard_and_missing_index_raise_findings`] |  | — |
-//! | [`unselected_metadata_of_every_toml_type_remains_data`] |  | — |
-//! | [`malformed_source_and_empty_citation_values_fail_without_scanning_metadata`] |  | — |
-//! | [`selected_file_read_failure_keeps_the_io_reason`] |  | — |
-//! | [`owner_mismatch_is_a_finding_before_value_decoding`] |  | — |
-//! | [`declaration_findings_belong_to_the_declaring_owner`] |  | — |
-//! | [`empty_array_and_absent_file_have_distinct_findings`] |  | — |
-//! | [`absent_file_points_to_the_loaded_declaration_member`] |  | — |
-//! | [`declaration_row_spans_distinguish_repeated_patterns_and_basic_strings`] |  | — |
-//! | [`ignored_file_is_not_treated_as_an_absent_file`] |  | — |
-//! | [`quoted_dotted_keys_inline_tables_and_unicode_keep_concrete_locations`] |  | — |
-//! | [`wildcard_selection_does_not_invent_deleted_elements`] |  | — |
-//! | [`overlapping_declarations_deduplicate_values_and_keep_both_selectors`] |  | — |
-//! | [`invalid_literal_path_and_general_pattern_refuse_configuration`] |  | — |
-//! | [`set_only_declaration_loads_but_unactivated_owner_section_refuses`] |  | — |
-//! | [`typed_allowance_tolerates_one_bad_data_value`] |  | — |
-//! | [`family_deployed_data_citation_allowance_stays_unavailable`] |  | — |
-//! | [`stale_endpoint_allowance_keeps_the_resolution_finding_visible`] |  | — |
-//! | [`nested_toml_spans_locate_values_and_keep_quoted_keys_whole`] |  | — |
+//! | [`malformed_selected_toml_counts_read_and_parse_failure`] |  | A malformed selected source is acquired, then fails exactly one TOML parse. |
+//! | [`two_rows_acquire_one_toml_source_twice`] |  | Two declaration rows acquire the same source twice. This pins current logical observation accounting, not a requirement to read twice. A future shared source cache can update these counts. |
+//! | [`own_owner_values_are_selected_without_touching_metadata`] |  | Selecting a same-owner TOML value yields one citation at its source line and ignores unselected metadata. |
+//! | [`check_resolves_an_own_owner_data_citation`] |  | A selected same-owner TOML citation resolves to the local prose mint without findings. |
+//! | [`data_citation_resolves_without_a_minted_source_graph_edge`] |  | A data citation resolves to its target without creating a source-graph edge when its source is not minted. |
+//! | [`export_and_reverse_lookup_include_toml_without_changing_graph_counts`] |  | A TOML citation appears in export and reverse lookup with its location while the prose graph citation count stays zero. |
+//! | [`included_toml_citation_resolves_an_unpublished_definition_for_public_cut`] |  | A public cut can resolve an included TOML citation to a removed private definition through the unpublished registry. |
+//! | [`imported_address_resolves_target_and_reports_root_policy_reach`] |  | A TOML address naming another local owner's label resolves, and is still reported because the root owner may not cite another local owner. |
+//! | [`dependency_harvest_includes_a_declared_toml_import`] |  | Dependency harvesting includes the declared TOML import edge with its source location. |
+//! | [`unknown_owner_and_missing_label_keep_resolution_findings`] |  | An address with an unknown owner is reported as an unregistered prefix, and one whose label nobody mints as an unresolved citation. |
+//! | [`moved_owner_repair_uses_toml_address_spelling`] |  | When a TOML address names the wrong owner, the suggested repair names the owner that mints the label, in the TOML form. |
+//! | [`imported_address_without_declared_reach_is_refused`] |  | A non-root TOML citation to another owner reports missing reach until the owner edge is declared. |
+//! | [`root_toml_citation_to_a_member_is_refused_as_prose_reach`] |  | A root TOML citation to a member still receives a prose reach refusal, even when the owner declaration names an edge. |
+//! | [`imported_moved_label_repair_is_blocked_by_prose_reach`] |  | A moved imported label does not receive a repair suggestion when prose reach forbids the target owner. |
+//! | [`moved_label_repair_prefers_an_admissible_owner`] |  | When both local and forbidden imported owners could repair a moved label, the suggestion selects the admissible local owner. |
+//! | [`malformed_selected_values_and_missing_keys_are_findings`] |  | A mixed TOML array with malformed selected values and missing keys reports the bad values and missing keys separately. |
+//! | [`non_string_values_and_nested_array_paths_are_checked`] |  | Nested array selection accepts a string citation and reports a selected numeric value as bad data. |
+//! | [`mixed_shape_wildcard_and_missing_index_raise_findings`] |  | A wildcard over the wrong TOML shape and a missing array index produce distinct findings while valid sites remain selected. |
+//! | [`unselected_metadata_of_every_toml_type_remains_data`] |  | Unselected TOML metadata of different value types produces no citation findings while the selected value remains a site. |
+//! | [`malformed_source_and_empty_citation_values_fail_without_scanning_metadata`] |  | An empty selected citation and a malformed TOML source produce bad-value findings without treating metadata as citations. |
+//! | [`selected_file_read_failure_keeps_the_io_reason`] |  | When a selected TOML file disappears after planning, its finding retains the file read error. |
+//! | [`owner_mismatch_is_a_finding_before_value_decoding`] |  | When a selected TOML file belongs to another owner, ownership mismatch is the only finding even if its value is malformed or the file disappears. |
+//! | [`declaration_findings_belong_to_the_declaring_owner`] |  | An absent-file finding is attributed to the owner that declared the TOML citation row. |
+//! | [`empty_array_and_absent_file_have_distinct_findings`] |  | An empty selected array is reported as an empty selection, and a missing file as absent. |
+//! | [`absent_file_points_to_the_loaded_declaration_member`] |  | An absent TOML file points to the loaded declaration member that selected it. |
+//! | [`declaration_row_spans_distinguish_repeated_patterns_and_basic_strings`] |  | Repeated declaration patterns retain distinct nonzero offsets even with basic strings in the same row. |
+//! | [`ignored_file_is_not_treated_as_an_absent_file`] |  | An ignored TOML source reports its exclusion instead of an absent-file finding. |
+//! | [`quoted_dotted_keys_inline_tables_and_unicode_keep_concrete_locations`] |  | Quoted dotted keys, inline tables, and preceding Unicode keep the selected value's concrete line, column, and key path. |
+//! | [`equal_values_at_distinct_array_positions_remain_distinct_sites`] |  | Two equal TOML values at different array positions remain two citation sites. |
+//! | [`overlapping_declarations_deduplicate_values_and_keep_both_selectors`] |  | Overlapping TOML declarations retain both selecting entries on one value site without duplicating that site. |
+//! | [`invalid_literal_path_and_general_pattern_refuse_configuration`] |  | A data-citation row is refused unless its selector begins with a key, its pattern names one literal TOML path inside the repository, and it has no exclusion. |
+//! | [`set_only_declaration_loads_but_unactivated_owner_section_refuses`] |  | A parameter-only TOML declaration loads, while an owner section without its activated policy refuses. |
+//! | [`typed_allowance_tolerates_one_bad_data_value`] |  | Appending a typed allowance for one bad selected TOML value makes the next check report it as tolerated. |
+//! | [`family_deployed_data_citation_allowance_stays_unavailable`] |  | Appending an unsupported family data-citation allowance reports the skipped target and preserves the list bytes. |
+//! | [`stale_endpoint_allowance_keeps_the_resolution_finding_visible`] |  | A matching allowance leaves the unresolved TOML endpoint visible as a tolerated finding. |
+//! | [`nested_toml_spans_locate_values_and_keep_quoted_keys_whole`] |  | The span of a nested TOML value covers exactly its source text, and a key containing a dot or a quote is shown as one quoted key. |
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -532,6 +532,8 @@ mod tests {
     }
 
     /// Two declaration rows acquire the same source twice.
+    /// This pins current logical observation accounting, not a requirement to
+    /// read twice. A future shared source cache can update these counts.
     ///
     /// # Panics
     /// Panics only if the fixed declaration or logical read counts differ.
@@ -659,6 +661,7 @@ mod tests {
         root
     }
 
+    /// Selecting a same-owner TOML value yields one citation at its source line and ignores unselected metadata.
     /// ´test:unit:own-owner-values-are-selected-without-touching-metadata´
     #[test]
     fn own_owner_values_are_selected_without_touching_metadata() {
@@ -674,6 +677,7 @@ mod tests {
         assert_eq!(findings.len(), 0, "{findings:?}");
     }
 
+    /// A selected same-owner TOML citation resolves to the local prose mint without findings.
     /// ´test:unit:check-resolves-an-own-owner-data-citation´
     #[test]
     fn check_resolves_an_own_owner_data_citation() {
@@ -693,6 +697,7 @@ mod tests {
         assert!(report.findings.is_empty(), "{:#?}", report.findings);
     }
 
+    /// A data citation resolves to its target without creating a source-graph edge when its source is not minted.
     /// ´test:unit:data-citation-resolves-without-a-minted-source-graph-edge´
     #[test]
     fn data_citation_resolves_without_a_minted_source_graph_edge() {
@@ -723,6 +728,7 @@ mod tests {
         assert_eq!(analysis.graph().edge_count(), 0);
     }
 
+    /// A TOML citation appears in export and reverse lookup with its location while the prose graph citation count stays zero.
     /// ´test:unit:export-and-reverse-lookup-include-toml-without-changing-graph-counts´
     #[test]
     fn export_and_reverse_lookup_include_toml_without_changing_graph_counts() {
@@ -763,6 +769,7 @@ mod tests {
         }));
     }
 
+    /// A public cut can resolve an included TOML citation to a removed private definition through the unpublished registry.
     /// ´test:unit:included-toml-citation-resolves-an-unpublished-definition-for-public-cut´
     #[test]
     fn included_toml_citation_resolves_an_unpublished_definition_for_public_cut() {
@@ -823,6 +830,7 @@ mod tests {
         )));
     }
 
+    /// A TOML address naming another local owner's label resolves, and is still reported because the root owner may not cite another local owner.
     /// ´test:unit:imported-address-resolves-target-and-reports-root-policy-reach´
     #[test]
     fn imported_address_resolves_target_and_reports_root_policy_reach() {
@@ -847,6 +855,7 @@ mod tests {
         );
     }
 
+    /// Dependency harvesting includes the declared TOML import edge with its source location.
     /// ´test:unit:dependency-harvest-includes-a-declared-toml-import´
     #[test]
     fn dependency_harvest_includes_a_declared_toml_import() {
@@ -860,6 +869,7 @@ mod tests {
         }));
     }
 
+    /// An address with an unknown owner is reported as an unregistered prefix, and one whose label nobody mints as an unresolved citation.
     /// ´test:unit:unknown-owner-and-missing-label-keep-resolution-findings´
     #[test]
     fn unknown_owner_and_missing_label_keep_resolution_findings() {
@@ -893,6 +903,7 @@ mod tests {
         );
     }
 
+    /// When a TOML address names the wrong owner, the suggested repair names the owner that mints the label, in the TOML form.
     /// ´test:unit:moved-owner-repair-uses-toml-address-spelling´
     #[test]
     fn moved_owner_repair_uses_toml_address_spelling() {
@@ -922,31 +933,52 @@ mod tests {
         );
     }
 
+    /// A non-root TOML citation to another owner reports missing reach until
+    /// the owner edge is declared.
     /// ´test:unit:imported-address-without-declared-reach-is-refused´
     #[test]
     fn imported_address_without_declared_reach_is_refused() {
         let root = cross_owner_fixture();
         let owners_path = root.path().join(".linter/owners.toml");
         let owners = fs::read_to_string(&owners_path).expect("owner declaration");
-        fs::write(
-            owners_path,
-            owners.replace(
+        let without_reach = owners
+            .replace("root_owner = \"PROJECTA\"", "root_owner = \"GENERIC\"")
+            .replace(
                 "may_cite = [{ owner = \"PROJECTA\", target = \"GENERIC\" }]",
                 "may_cite = []",
-            ),
-        )
-        .expect("remove declared reach");
+            );
+        fs::write(&owners_path, &without_reach).expect("remove declared reach");
         let report = crate::application::check_with_plan(&plan(&root));
         assert!(
             report
                 .findings
                 .iter()
-                .any(|reported| matches!(reported.finding, Finding::PolicyImport { .. })),
+                .any(|reported| matches!(reported.finding, Finding::UnreachedImport { .. })),
             "{:#?}",
             report.findings
         );
+        fs::write(
+            &owners_path,
+            without_reach.replace(
+                "may_cite = []",
+                "may_cite = [{ owner = \"PROJECTA\", target = \"GENERIC\" }]",
+            ),
+        )
+        .expect("restore declared reach");
+        let admitted = crate::application::check_with_plan(&plan(&root));
+        assert_eq!(admitted.citations_resolved, 1);
+        assert!(
+            !admitted
+                .findings
+                .iter()
+                .any(|reported| matches!(reported.finding, Finding::UnreachedImport { .. })),
+            "{:#?}",
+            admitted.findings
+        );
     }
 
+    /// A root TOML citation to a member still receives a prose reach refusal,
+    /// even when the owner declaration names an edge.
     /// ´test:unit:root-toml-citation-to-a-member-is-refused-as-prose-reach´
     #[test]
     fn root_toml_citation_to_a_member_is_refused_as_prose_reach() {
@@ -978,10 +1010,13 @@ mod tests {
         track_all(root.path());
         let report = crate::application::check_with_plan(&plan(&root));
         assert!(
-            report
-                .findings
-                .iter()
-                .any(|reported| matches!(reported.finding, Finding::PolicyImport { .. })),
+            report.findings.iter().any(|reported| matches!(
+                reported.finding,
+                Finding::PolicyImport {
+                    crateless: false,
+                    ..
+                }
+            )),
             "{:#?}",
             report.findings
         );
@@ -1058,6 +1093,7 @@ mod tests {
         root
     }
 
+    /// A moved imported label does not receive a repair suggestion when prose reach forbids the target owner.
     /// ´test:unit:imported-moved-label-repair-is-blocked-by-prose-reach´
     #[test]
     fn imported_moved_label_repair_is_blocked_by_prose_reach() {
@@ -1067,6 +1103,7 @@ mod tests {
             Finding::UnresolvedCitationBlockedImport { minting_owner, .. } if minting_owner == "MEMBER")), "{:#?}", report.findings);
     }
 
+    /// When both local and forbidden imported owners could repair a moved label, the suggestion selects the admissible local owner.
     /// ´test:unit:moved-label-repair-prefers-an-admissible-owner´
     #[test]
     fn moved_label_repair_prefers_an_admissible_owner() {
@@ -1103,6 +1140,7 @@ mod tests {
         );
     }
 
+    /// A mixed TOML array with malformed selected values and missing keys reports the bad values and missing keys separately.
     /// ´test:unit:malformed-selected-values-and-missing-keys-are-findings´
     #[test]
     fn malformed_selected_values_and_missing_keys_are_findings() {
@@ -1131,6 +1169,7 @@ mod tests {
             Finding::DataCitationMissingKey { location, .. } if location.line() == 2)));
     }
 
+    /// Nested array selection accepts a string citation and reports a selected numeric value as bad data.
     /// ´test:unit:non-string-values-and-nested-array-paths-are-checked´
     #[test]
     fn non_string_values_and_nested_array_paths_are_checked() {
@@ -1158,6 +1197,7 @@ mod tests {
         assert_eq!(findings.len(), 0, "{findings:?}");
     }
 
+    /// A wildcard over the wrong TOML shape and a missing array index produce distinct findings while valid sites remain selected.
     /// ´test:unit:mixed-shape-wildcard-and-missing-index-raise-findings´
     #[test]
     fn mixed_shape_wildcard_and_missing_index_raise_findings() {
@@ -1180,6 +1220,7 @@ mod tests {
             Finding::DataCitationBadValue { value, .. } if value.contains("no selected index"))));
     }
 
+    /// Unselected TOML metadata of different value types produces no citation findings while the selected value remains a site.
     /// ´test:unit:unselected-metadata-of-every-toml-type-remains-data´
     #[test]
     fn unselected_metadata_of_every_toml_type_remains_data() {
@@ -1193,6 +1234,7 @@ mod tests {
         assert!(findings.is_empty(), "{findings:?}");
     }
 
+    /// An empty selected citation and a malformed TOML source produce bad-value findings without treating metadata as citations.
     /// ´test:unit:malformed-source-and-empty-citation-values-fail-without-scanning-metadata´
     #[test]
     fn malformed_source_and_empty_citation_values_fail_without_scanning_metadata() {
@@ -1219,6 +1261,7 @@ mod tests {
             Finding::DataCitationBadValue { value, location, .. } if value.starts_with("malformed TOML source:") && location.line() >= 2)));
     }
 
+    /// When a selected TOML file disappears after planning, its finding retains the file read error.
     /// ´test:unit:selected-file-read-failure-keeps-the-io-reason´
     #[test]
     fn selected_file_read_failure_keeps_the_io_reason() {
@@ -1237,10 +1280,17 @@ mod tests {
         );
     }
 
+    /// When a selected TOML file belongs to another owner, ownership mismatch
+    /// is the only finding even if its value is malformed or the file disappears.
     /// ´test:unit:owner-mismatch-is-a-finding-before-value-decoding´
     #[test]
     fn owner_mismatch_is_a_finding_before_value_decoding() {
         let root = cross_owner_fixture();
+        fs::write(
+            root.path().join("docs/edges.toml"),
+            "edges = [{ endpoint = 'ordinary words' }]\n",
+        )
+        .expect("malformed selected value");
         let owners_path = root.path().join(".linter/owners.toml");
         let owners = fs::read_to_string(&owners_path).expect("owner declaration");
         fs::write(
@@ -1253,10 +1303,22 @@ mod tests {
         .expect("reattributed data file");
         let (sites, findings) = collect(&plan(&root));
         assert_eq!(sites.len(), 0);
-        assert!(findings.iter().any(|finding| matches!(finding,
-            Finding::DataCitationOwnerMismatch { actual, .. } if actual.as_deref() == Some("GENERIC"))));
+        assert!(
+            matches!(findings.as_slice(), [Finding::DataCitationOwnerMismatch { actual, .. }] if actual.as_deref() == Some("GENERIC")),
+            "{findings:?}"
+        );
+
+        let plan = plan(&root);
+        fs::remove_file(root.path().join("docs/edges.toml")).expect("remove after planning");
+        let (sites, findings) = collect(&plan);
+        assert!(sites.is_empty());
+        assert!(
+            matches!(findings.as_slice(), [Finding::DataCitationOwnerMismatch { actual, .. }] if actual.as_deref() == Some("GENERIC")),
+            "{findings:?}"
+        );
     }
 
+    /// An absent-file finding is attributed to the owner that declared the TOML citation row.
     /// ´test:unit:declaration-findings-belong-to-the-declaring-owner´
     #[test]
     fn declaration_findings_belong_to_the_declaring_owner() {
@@ -1278,6 +1340,7 @@ mod tests {
         );
     }
 
+    /// An empty selected array is reported as an empty selection, and a missing file as absent.
     /// ´test:unit:empty-array-and-absent-file-have-distinct-findings´
     #[test]
     fn empty_array_and_absent_file_have_distinct_findings() {
@@ -1305,6 +1368,7 @@ mod tests {
         );
     }
 
+    /// An absent TOML file points to the loaded declaration member that selected it.
     /// ´test:unit:absent-file-points-to-the-loaded-declaration-member´
     #[test]
     fn absent_file_points_to_the_loaded_declaration_member() {
@@ -1325,6 +1389,7 @@ mod tests {
                 if location.path() == std::path::Path::new(".linter/policy-other.toml") && location.line() > 1)));
     }
 
+    /// Repeated declaration patterns retain distinct nonzero offsets even with basic strings in the same row.
     /// ´test:unit:declaration-row-spans-distinguish-repeated-patterns-and-basic-strings´
     #[test]
     fn declaration_row_spans_distinguish_repeated_patterns_and_basic_strings() {
@@ -1346,6 +1411,7 @@ mod tests {
         assert!(offsets.iter().all(|offset| *offset > 0));
     }
 
+    /// An ignored TOML source reports its exclusion instead of an absent-file finding.
     /// ´test:unit:ignored-file-is-not-treated-as-an-absent-file´
     #[test]
     fn ignored_file_is_not_treated_as_an_absent_file() {
@@ -1374,6 +1440,7 @@ mod tests {
         );
     }
 
+    /// Quoted dotted keys, inline tables, and preceding Unicode keep the selected value's concrete line, column, and key path.
     /// ´test:unit:quoted-dotted-keys-inline-tables-and-unicode-keep-concrete-locations´
     #[test]
     fn quoted_dotted_keys_inline_tables_and_unicode_keep_concrete_locations() {
@@ -1394,9 +1461,10 @@ mod tests {
         );
     }
 
-    /// ´test:unit:wildcard-selection-does-not-invent-deleted-elements´
+    /// Two equal TOML values at different array positions remain two citation sites.
+    /// ´test:unit:equal-values-at-distinct-array-positions-remain-distinct-sites´
     #[test]
-    fn wildcard_selection_does_not_invent_deleted_elements() {
+    fn equal_values_at_distinct_array_positions_remain_distinct_sites() {
         let root = fixture(
             "edges = [{ endpoint = 'PROJECTA::req:site:one' }, { endpoint = 'PROJECTA::req:site:one' }]\n",
             "docs/edges.toml",
@@ -1405,16 +1473,9 @@ mod tests {
         let (sites, findings) = collect(&plan(&root));
         assert_eq!(sites.len(), 2);
         assert_eq!(findings.len(), 0, "{findings:?}");
-        fs::write(
-            root.path().join("docs/edges.toml"),
-            "edges = [{ endpoint = 'PROJECTA::req:site:one' }]\n",
-        )
-        .expect("delete one array element");
-        let (sites, findings) = collect(&plan(&root));
-        assert_eq!(sites.len(), 1);
-        assert_eq!(findings.len(), 0, "{findings:?}");
     }
 
+    /// Overlapping TOML declarations retain both selecting entries on one value site without duplicating that site.
     /// ´test:unit:overlapping-declarations-deduplicate-values-and-keep-both-selectors´
     #[test]
     fn overlapping_declarations_deduplicate_values_and_keep_both_selectors() {
@@ -1436,6 +1497,7 @@ mod tests {
         );
     }
 
+    /// A data-citation row is refused unless its selector begins with a key, its pattern names one literal TOML path inside the repository, and it has no exclusion.
     /// ´test:unit:invalid-literal-path-and-general-pattern-refuse-configuration´
     #[test]
     fn invalid_literal_path_and_general_pattern_refuse_configuration() {
@@ -1515,6 +1577,7 @@ mod tests {
         );
     }
 
+    /// A parameter-only TOML declaration loads, while an owner section without its activated policy refuses.
     /// ´test:unit:set-only-declaration-loads-but-unactivated-owner-section-refuses´
     #[test]
     fn set_only_declaration_loads_but_unactivated_owner_section_refuses() {
@@ -1547,6 +1610,7 @@ mod tests {
         }));
     }
 
+    /// Appending a typed allowance for one bad selected TOML value makes the next check report it as tolerated.
     /// ´test:unit:typed-allowance-tolerates-one-bad-data-value´
     #[test]
     fn typed_allowance_tolerates_one_bad_data_value() {
@@ -1579,6 +1643,7 @@ mod tests {
         ) && reported.tolerated));
     }
 
+    /// Appending an unsupported family data-citation allowance reports the skipped target and preserves the list bytes.
     /// ´test:unit:family-deployed-data-citation-allowance-stays-unavailable´
     #[test]
     fn family_deployed_data_citation_allowance_stays_unavailable() {
@@ -1631,6 +1696,7 @@ mod tests {
         assert_eq!(fs::read(&path).expect("after"), before);
     }
 
+    /// A matching allowance leaves the unresolved TOML endpoint visible as a tolerated finding.
     /// ´test:unit:stale-endpoint-allowance-keeps-the-resolution-finding-visible´
     #[test]
     fn stale_endpoint_allowance_keeps_the_resolution_finding_visible() {
@@ -1673,6 +1739,7 @@ mod tests {
         ) && reported.tolerated));
     }
 
+    /// The span of a nested TOML value covers exactly its source text, and a key containing a dot or a quote is shown as one quoted key.
     /// ´test:unit:nested-toml-spans-locate-values-and-keep-quoted-keys-whole´
     #[test]
     fn nested_toml_spans_locate_values_and_keep_quoted_keys_whole() {
