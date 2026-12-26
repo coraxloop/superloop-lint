@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.36.0
+
+- Imports accept labels whose used kind shares an environment name with this corpus, including extension names. Unrelated kind and reservation differences no longer block citations. A used kind with disjoint names still refuses, naming the registry, kind and both sets; add a shared environment declaration in the importing repository or use a compatible registry.
+- Quoted two-column tables with outer pipes, inline code pipes and carriage returns format without a false extra-cell refusal. A genuine extra cell still refuses.
+- The `tracked-exclusive` checkout walk ignores devices and named pipes because Git cannot store them. A device replacing a tracked file is reported as `missing_tracked_path`; inspect its file type and restore the tracked file.
+- Imported aliases now refuse collisions with local package names when the optional owner naming file is absent. Choose a distinct alias and update its registration and citations.
+- A failed Python census or citation read now stops `check`, `export`, `report`, `coverage` and `citation-sites` publication with exit 1 and no success stamp. `check` names the path and cause on stderr; restore a working `python3` reader and retry. Burn maintenance needs `python3` when Python tests are selected; on a late read failure it skips the affected pair, publishes its result and exits 3. Plain `burn` needs no Python reader. JSON readers receive no success report from a refused command. Library callers of `report::check`, `report::check_with_plan`, `analyze` and `scan_code_citations` receive the failed citation read as a `traversal_failure` finding. The public `Refusal` enum adds `ImportedKind`, and `ImportedPackage` adds `package` and `without_naming`; exhaustive matches may need updating.
+- Configuration discovery now refuses per-entry read errors with the location and cause instead of treating an unreadable entry as an absent declaration. Repair access to `.linter` and retry. Unknown member names have stable order. Library callers of configuration loading receive the refusal with its declaration path.
+
 ## 0.35.0
 
 - `profile.claims-conform` requires an introductory test statement; an authored claim label is optional. `missing_claim_statement` replaces `missing_claim_label`. Existing statements on unlabelled tests now appear in test indexes and folder matrices with an empty Area cell. Tables change even where this policy is inactive: regenerate with `superloop-lint project --write --root ROOT` and review the diff.

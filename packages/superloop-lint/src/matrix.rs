@@ -302,10 +302,7 @@ pub fn folders(
     let mut underivable = BTreeSet::new();
 
     for package in packages {
-        let prefix = names.map_or_else(
-            || crate::roster::derive_owner("", package.name()),
-            |names| names.derive(package.name()),
-        );
+        let prefix = crate::roster::effective_owner(names, package.name());
 
         let mut paths = Vec::new();
 
@@ -399,10 +396,7 @@ pub fn planned_folders(
         if !subscription.governs(&directory.join(README)) {
             continue;
         }
-        let Some(prefix) = names.map_or_else(
-            || crate::roster::derive_owner("", source.package()),
-            |names| names.derive(source.package()),
-        ) else {
+        let Some(prefix) = crate::roster::effective_owner(names, source.package()) else {
             if underivable.insert(source.package().to_owned()) {
                 findings.push(Finding::UnderivablePackageName {
                     owner: source.owner().to_owned(),

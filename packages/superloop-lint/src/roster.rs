@@ -90,6 +90,15 @@ pub fn derive_owner(namespace: &str, crate_name: &str) -> Option<Prefix> {
     Prefix::parse(&letters)
 }
 
+/// Derive a package owner with the optional naming document's rule.
+#[must_use]
+pub fn effective_owner(names: Option<&OwnerNames>, crate_name: &str) -> Option<Prefix> {
+    names.map_or_else(
+        || derive_owner("", crate_name),
+        |names| names.derive(crate_name),
+    )
+}
+
 /// One participating member the workspace does not build.
 ///
 /// Both fields are needed and neither is derivable from the other: the crate

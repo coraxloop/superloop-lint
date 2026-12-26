@@ -590,31 +590,39 @@ fn validate_table_rows(
             origin: FailureClass::Verification,
         });
     }
-    for (range, columns) in masked {
-        let mut start = range.start;
-        for (index, row) in protected[range].split_inclusive('\n').enumerate() {
-            if index != 1 {
-                let count = table_cell_count(row);
-                let raw = &source[start..start + row.len()];
-                if count > columns || (raw != row && count < columns) {
-                    let line = first_line
-                        + source[..start]
-                            .bytes()
-                            .filter(|byte| *byte == b'\n')
-                            .count();
-                    return Err(FormatError {
-                        message: format!(
-                            "the file was not changed; table-code-pipe-row: row at line {line} has {count} cells for {columns} columns; make the row match the header's column count"
-                        ),
-                        kind: FormatErrorKind::Source(
-                            first_byte + start
-                                ..first_byte + start + raw.trim_end_matches(['\r', '\n']).len(),
-                        ),
-                        origin: FailureClass::Verification,
-                    });
-                }
+    let mut columns = 0;
+    let rows = Parser::new_ext(protected, parser_options())
+        .into_offset_iter()
+        .filter_map(|(event, range)| match event {
+            Event::Start(Tag::Table(widths)) => {
+                columns = widths.len();
+                None
             }
-            start += row.len();
+            Event::Start(Tag::TableHead | Tag::TableRow) => Some((range, columns)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for (range, columns) in rows {
+        let start = range.start;
+        let row = &protected[range.clone()];
+        let raw = &source[range];
+        let count = table_cell_count(row);
+        if count > columns || (raw != row && count < columns) {
+            let line = first_line
+                + source[..start]
+                    .bytes()
+                    .filter(|byte| *byte == b'\n')
+                    .count();
+            return Err(FormatError {
+                message: format!(
+                    "the file was not changed; table-code-pipe-row: row at line {line} has {count} cells for {columns} columns; make the row match the header's column count"
+                ),
+                kind: FormatErrorKind::Source(
+                    first_byte + start
+                        ..first_byte + start + raw.trim_end_matches(['\r', '\n']).len(),
+                ),
+                origin: FailureClass::Verification,
+            });
         }
     }
     Ok(())

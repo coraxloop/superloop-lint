@@ -67,12 +67,34 @@ pub struct RuntimeEvidence {
 struct RuntimeObservations {
     first: Option<PythonRuntime>,
     mixed: Option<String>,
+    failed_read: Option<String>,
 }
 
 static RUNTIME_OBSERVATIONS: Mutex<RuntimeObservations> = Mutex::new(RuntimeObservations {
     first: None,
     mixed: None,
+    failed_read: None,
 });
+
+/// Retain a citation reader failure until publication checks have run.
+pub(crate) fn observe_python_reader_failure(path: &std::path::Path, error: &str) {
+    if BUILD_IDENTITY.get().is_none() {
+        return;
+    }
+    let mut observations = RUNTIME_OBSERVATIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    observations.failed_read.get_or_insert_with(|| {
+        if error.starts_with("mixed Python reader runtimes") {
+            error.to_owned()
+        } else {
+            format!(
+                "Python citation reader failed for {}: {error}; check that python3 on PATH runs the reader for that file, then rerun (see sec:indexlinter:python-test-reading)",
+                crate::pattern::display_path(path)
+            )
+        }
+    });
+}
 
 /// Record the runtime reported by a reader in an identified invocation.
 /// Library callers without registered process identity do not share observations.
@@ -111,16 +133,22 @@ fn runtime_evidence() -> Option<RuntimeEvidence> {
         .map(|python| RuntimeEvidence { python })
 }
 
-/// Refuse successful publication after mixed Python reader observations.
+/// Refuse successful publication after inconsistent Python reader observations.
 ///
 /// # Errors
-/// Returns an error naming the inconsistent reader versions.
+/// Returns an error naming the failed read or inconsistent reader versions.
 pub fn require_consistent_runtime() -> io::Result<()> {
-    if let Some(reason) = &RUNTIME_OBSERVATIONS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .mixed
-    {
+    let reason = {
+        let observations = RUNTIME_OBSERVATIONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        observations
+            .failed_read
+            .as_ref()
+            .or(observations.mixed.as_ref())
+            .cloned()
+    };
+    if let Some(reason) = reason {
         return Err(io::Error::other(format!(
             "{reason}; refusing to publish a verdict"
         )));

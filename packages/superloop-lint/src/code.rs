@@ -74,6 +74,8 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`library_reader_failure_does_not_poison_later_publication`] |  | A library call leaves no process-wide Python reader refusal behind. |
+//! | [`python_reader_failure_is_returned_to_library_callers`] |  | A library citation scan returns the failed reader's path and cause as a finding. |
 //! | [`reads_a_parenthesized_span_of_commentary_as_a_citation`] | carrier | A parenthesised occurrence standing in ordinary commentary is a citation the carrier reads, so a comment may point at any statement the corpus has established. Code and prose refer to one corpus. |
 //! | [`reads_no_citation_from_a_bare_span`] | carrier | The carrier never mints: a bare occurrence in commentary yields no mint and no citation from this scanner. What it yields is a report, because no census reaches commentary and a warrantless mint may not pass in silence. |
 //! | [`reports_a_bare_span_in_commentary_as_an_unwarranted_mint`] | carrier | A bare span in commentary is reported as an unwarranted mint: the opening acute declared intent the line cannot discharge, since the profiles census their standard places and nothing else, so the span is a finding rather than a silence. |
@@ -589,12 +591,35 @@ fn scan_python_citations(
     source: &str,
     assets: &[&CoveredAsset],
 ) -> (Vec<CodeCitation>, Vec<Finding>) {
+    scan_python_citations_with(
+        path,
+        source,
+        assets,
+        crate::python::scan_citation_documents(source),
+    )
+}
+
+fn scan_python_citations_with(
+    path: &Path,
+    source: &str,
+    assets: &[&CoveredAsset],
+    reader: Result<Option<crate::python::Scan>, String>,
+) -> (Vec<CodeCitation>, Vec<Finding>) {
     let locations = crate::finding::LineIndex::new(source);
     let mut citations = Vec::new();
     let mut findings = Vec::new();
-    // The census reports parser failures once, before commentary is read.
-    let Ok(scan) = crate::python::scan(source) else {
-        return (citations, findings);
+    // The census reports syntax errors once, before commentary is read.
+    let scan = match reader {
+        Ok(Some(scan)) => scan,
+        Ok(None) => return (citations, findings),
+        Err(error) => {
+            crate::output_policy::observe_python_reader_failure(path, &error);
+            findings.push(Finding::TraversalFailure {
+                path: crate::pattern::display_path(path),
+                message: error,
+            });
+            return (citations, findings);
+        }
     };
     let starts = locations.starts();
     for doc in scan.documents {
@@ -1020,11 +1045,36 @@ pub fn code_syntax(label: &Label) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::scan_code_citations;
+    use super::{scan_code_citations, scan_python_citations_with};
     use crate::finding::Finding;
     use crate::occurrence::{Form, Syntax};
+    use crate::output_policy::{observe_python_reader_failure, require_consistent_runtime};
 
     const ACUTE: char = '\u{b4}';
+
+    /// A library call leaves no process-wide Python reader refusal behind.
+    /// ´test:unit:library-reader-failure-does-not-poison-later-publication´
+    #[test]
+    fn library_reader_failure_does_not_poison_later_publication() {
+        observe_python_reader_failure(Path::new("ci/test_sample.py"), "fixture failure");
+        assert!(require_consistent_runtime().is_ok());
+    }
+
+    /// A library citation scan returns the failed reader's path and cause as a finding.
+    /// ´test:unit:python-reader-failure-is-returned-to-library-callers´
+    #[test]
+    fn python_reader_failure_is_returned_to_library_callers() {
+        let (_, findings) = scan_python_citations_with(
+            Path::new("ci/test_sample.py"),
+            "def test_sample(): pass\n",
+            &[],
+            Err("fixture reader failed".to_owned()),
+        );
+        assert!(
+            matches!(findings.as_slice(), [Finding::TraversalFailure { path, message }]
+            if path == "ci/test_sample.py" && message == "fixture reader failed")
+        );
+    }
 
     /// A parenthesised occurrence standing in ordinary commentary is a citation
     /// the carrier reads, so a comment may point at any statement the corpus has

@@ -32,6 +32,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
+//! | [`declaration_entry_errors_and_unknown_names_are_stable`] |  | Entry and directory read errors retain their address while unknown names sort independently of iteration order. |
 //! | [`a_non_text_exclusion_datum_is_refused_as_a_pattern`] | snapshot | A non-text exclusion datum is refused as a pattern at its owner key. |
 //! | [`a_defective_exclusion_pattern_is_refused_with_its_defect`] | snapshot | A defective exclusion pattern reports its source and parser defect at its owner key. |
 //!
@@ -577,6 +578,10 @@ pub enum Refusal {
     ImportedPackage {
         /// The imported owner prefix.
         owner: String,
+        /// The colliding local package.
+        package: String,
+        /// Whether the fallback derivation was used.
+        without_naming: bool,
     },
     /// A published registry cannot be admitted.
     ImportedRegistry {
@@ -587,6 +592,8 @@ pub enum Refusal {
         /// Why the registry was refused.
         problem: String,
     },
+    /// Imported used kinds have disjoint local environment names.
+    ImportedKind { registry: String, problem: String },
     /// A may-cite row states the reach every owner has to itself.
     ///
     /// Self-citation is structural rather than declared: an owner reaches its own
@@ -897,9 +904,9 @@ impl Refusal {
             | Self::OrphanList { .. }
             | Self::WrongCodec { .. }
             | Self::OwnerPathMismatch { .. } => Some(LISTS_FILE.to_owned()),
-            Self::MalformedEnvironment { .. } | Self::MalformedKind { .. } => {
-                Some(ENVIRONMENTS_FILE.to_owned())
-            }
+            Self::ImportedKind { .. }
+            | Self::MalformedEnvironment { .. }
+            | Self::MalformedKind { .. } => Some(ENVIRONMENTS_FILE.to_owned()),
         }?;
         Some(format!("{DIRECTORY}/{member}"))
     }
@@ -978,9 +985,18 @@ impl Refusal {
                     write!(formatter, "imported owner {owner} cannot take a partition")
                 }
             }
-            Self::ImportedPackage { owner } => write!(
+            Self::ImportedPackage {
+                owner,
+                package,
+                without_naming,
+            } => write!(
                 formatter,
-                "imported owner {owner} cannot name a package in this workspace"
+                "imported owner {owner} collides with local package {package}{}; choose another alias in renames",
+                if *without_naming {
+                    " (derived without an owner naming file)"
+                } else {
+                    ""
+                }
             ),
             Self::ImportedRegistry {
                 owner,
@@ -996,6 +1012,9 @@ impl Refusal {
                 } else {
                     write!(formatter, "import {owner} at {registry}: {problem}")
                 }
+            }
+            Self::ImportedKind { registry, problem } => {
+                write!(formatter, "import at {registry}: {problem}")
             }
             Self::SelfReach { owner } => {
                 write!(
@@ -1857,22 +1876,15 @@ fn configuration_with_mode_unobserved(root: &Path, mode: SnapshotMode) -> Config
         }
     };
 
-    let mut refusals = Vec::new();
-    let mut present = BTreeSet::new();
-
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-
-        match name.to_str() {
-            Some("imports") if entry.file_type().is_ok_and(|kind| kind.is_dir()) => {}
-            Some(name) if is_declared_member(name) => {
-                present.insert(name.to_owned());
-            }
-            _ => refusals.push(Refusal::UnknownMember {
-                name: display_name(&name),
-            }),
-        }
-    }
+    let entries = entries.map(|entry| {
+        entry.map(|entry| {
+            let name = entry.file_name();
+            let is_directory =
+                (name == "imports").then(|| entry.file_type().map(|kind| kind.is_dir()));
+            (name, is_directory)
+        })
+    });
+    let (present, mut refusals) = classify_declaration_entries(entries);
 
     for file in FILES {
         if !present.contains(file) {
@@ -1884,7 +1896,7 @@ fn configuration_with_mode_unobserved(root: &Path, mode: SnapshotMode) -> Config
         return Configuration::Refused(refusals);
     }
 
-    match load(root, &directory, mode) {
+    match load(root, &directory, mode, &present) {
         Ok((core, lists)) => {
             let snapshot = core.with_lists(lists);
             let refusals = policy_dependency_refusals(&snapshot);
@@ -1928,29 +1940,6 @@ fn policy_dependency_refusals(snapshot: &Snapshot) -> Vec<Refusal> {
     }
 
     refusals
-}
-
-/// Every recognized document standing in a declaration directory, ordered by name.
-///
-/// The required core is named whether or not it stands, so a missing member still
-/// reaches the reader that reports it missing rather than disappearing from the
-/// list of things to look at.
-fn declared_members(directory: &Path) -> BTreeSet<String> {
-    let mut members: BTreeSet<String> = FILES.iter().map(|file| (*file).to_owned()).collect();
-
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return members;
-    };
-
-    for entry in entries.flatten() {
-        if let Some(name) = entry.file_name().to_str()
-            && is_declared_member(name)
-        {
-            members.insert(name.to_owned());
-        }
-    }
-
-    members
 }
 
 /// Render a directory entry's name in the reversible display.
@@ -2252,6 +2241,7 @@ fn load(
     root: &Path,
     directory: &Path,
     mode: SnapshotMode,
+    members: &BTreeSet<String>,
 ) -> Result<(DeclarationCore, BTreeMap<Pair, Rows>), Vec<Refusal>> {
     // A file that is not a well-formed document is left to the parser's own
     // refusal, where it always stood. The envelope requirement joins the class a
@@ -2264,7 +2254,6 @@ fn load(
     // member rather than of a compiled filename list. A document this loader reads
     // nothing out of is still a member of the surface, and a member whose envelope
     // does not identify it has made no claim any reader could check.
-    let members = declared_members(directory);
     let surface = Arc::new(SurfaceAst::read(directory, members.iter().cloned()));
     let envelopes: Vec<Refusal> = surface
         .documents()
@@ -2416,7 +2405,7 @@ fn load(
     // privileged file, and a document found by its namespace has to be found
     // before it can be asked for (´rule:lintcontracts:isolation´).
     let Some((documents, namespace_defect)) =
-        declared_documents_from_ast(&surface, &members, &mut refusals)
+        declared_documents_from_ast(&surface, members, &mut refusals)
     else {
         return Err(refusals);
     };
@@ -3775,6 +3764,79 @@ fn registered_owners(owners: &[String], refusals: &mut Vec<Refusal>) -> BTreeSet
     registered
 }
 
+fn classify_declaration_entries(
+    entries: impl Iterator<Item = std::io::Result<(std::ffi::OsString, Option<std::io::Result<bool>>)>>,
+) -> (BTreeSet<String>, Vec<Refusal>) {
+    let mut present = BTreeSet::new();
+    let mut refusals = Vec::new();
+    let mut unknown = Vec::new();
+    for entry in entries {
+        match entry {
+            Err(error) => refusals.push(Refusal::Unreadable {
+                file: DIRECTORY.to_owned(),
+                error: error.to_string(),
+            }),
+            Ok((_, Some(Err(error)))) => refusals.push(Refusal::Unreadable {
+                file: "imports".to_owned(),
+                error: error.to_string(),
+            }),
+            Ok((_, Some(Ok(true)))) => {}
+            Ok((name, None)) if name.to_str().is_some_and(is_declared_member) => {
+                present.insert(name.to_string_lossy().into_owned());
+            }
+            Ok((name, Some(Ok(false)) | None)) => unknown.push(display_name(&name)),
+        }
+    }
+    unknown.sort();
+    refusals.extend(
+        unknown
+            .into_iter()
+            .map(|name| Refusal::UnknownMember { name }),
+    );
+    (present, refusals)
+}
+
+fn disjoint_imported_kinds(
+    document: &crate::export::VersionedRegistryDocument,
+    local_relation: &crate::export::KindRelation,
+) -> Vec<String> {
+    let (imported_relation, used) = match document {
+        crate::export::VersionedRegistryDocument::V1(value) => (
+            &value.kinds,
+            value
+                .labels
+                .iter()
+                .map(|label| label.kind.as_str())
+                .collect::<BTreeSet<_>>(),
+        ),
+        crate::export::VersionedRegistryDocument::V2(value) => (
+            &value.kinds,
+            value
+                .labels
+                .iter()
+                .map(|label| label.kind.as_str())
+                .collect::<BTreeSet<_>>(),
+        ),
+    };
+    used.into_iter().filter_map(|kind| {
+        let names = |relation: &crate::export::KindRelation| relation.environments.iter()
+            .chain(&relation.extensions)
+            .filter(|entry| entry.kind == kind)
+            .map(|entry| entry.environment.clone())
+            .collect::<BTreeSet<_>>();
+        let imported = names(imported_relation);
+        let local = names(local_relation);
+        (!imported.is_empty() && !local.is_empty() && imported.is_disjoint(&local)).then(|| {
+            format!(
+                "kind {kind} has imported environment names [{}] and local environment names [{}]; add an extensions row {{ environment = \"{}\", kind = \"{kind}\" }} to .linter/environments.toml, or use a compatible registry",
+                imported.iter().cloned().collect::<Vec<_>>().join(", "),
+                local.iter().cloned().collect::<Vec<_>>().join(", "),
+                imported.iter().next().cloned().unwrap_or_default()
+            )
+        })
+    }).collect()
+}
+
 /// Read every external registry before the snapshot can be accepted.
 #[expect(
     clippy::too_many_arguments,
@@ -3835,17 +3897,18 @@ fn imported_rows(
             let text = std::fs::read_to_string(path)
                 .map_err(|error| format!("unreadable registry: {error}"))?;
             let document = crate::export::VersionedRegistryDocument::parse(&text)?;
-            let relation = match &document {
-                crate::export::VersionedRegistryDocument::V1(value) => &value.kinds,
-                crate::export::VersionedRegistryDocument::V2(value) => &value.kinds,
-            };
-            if relation != kinds {
-                return Err("imported kind relation differs from this corpus".to_owned());
-            }
             Ok(document)
         })();
         match loaded {
             Ok(document) => {
+                let problems = disjoint_imported_kinds(&document, kinds);
+                if !problems.is_empty() {
+                    refusals.extend(problems.into_iter().map(|problem| Refusal::ImportedKind {
+                        registry: row.registry.clone(),
+                        problem,
+                    }));
+                    continue;
+                }
                 let (local_owners, source_prefix) = match &document {
                     crate::export::VersionedRegistryDocument::V1(value) => {
                         (vec![value.source.owner.clone()], None)
@@ -5077,8 +5140,35 @@ fn unpublished_rows(
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{Refusal, excluded_patterns};
+    use super::{Refusal, classify_declaration_entries, excluded_patterns};
     use crate::declaration::{AbnfPattern, OwnerDatum};
+
+    /// Entry and directory read errors retain their address while unknown names sort independently of iteration order.
+    /// ´test:unit:declaration-entry-errors-and-unknown-names-are-stable´
+    #[test]
+    fn declaration_entry_errors_and_unknown_names_are_stable() {
+        let entries = [
+            Ok(("z-last".into(), None)),
+            Ok((
+                "imports".into(),
+                Some(Err(std::io::Error::other("entry vanished"))),
+            )),
+            Err(std::io::Error::other("listing interrupted")),
+            Ok(("a-first".into(), None)),
+        ];
+        let (_, refusals) = classify_declaration_entries(entries.into_iter());
+        assert_eq!(refusals[0].file().as_deref(), Some(".linter/imports"));
+        assert_eq!(refusals[1].file().as_deref(), Some(".linter"));
+        assert!(matches!(&refusals[2], Refusal::UnknownMember { name } if name == "a-first"));
+        assert!(matches!(&refusals[3], Refusal::UnknownMember { name } if name == "z-last"));
+        let root = tempfile::tempdir().expect("directory fixture");
+        std::fs::write(root.path().join(".linter"), "not a directory")
+            .expect("non-directory declaration entry");
+        assert!(matches!(
+            super::configuration(root.path()).refusals(),
+            [Refusal::Unreadable { file, .. }] if file == ".linter"
+        ));
+    }
 
     /// A non-text exclusion datum is refused as a pattern at its owner key.
     ///

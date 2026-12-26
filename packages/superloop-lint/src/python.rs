@@ -245,8 +245,8 @@ fn run_reader(source: &str, repair: bool) -> Result<Scan, String> {
     Ok(scan)
 }
 
-pub fn scan(source: &str) -> Result<Scan, String> {
-    let scan = run_reader(source, false)?;
+fn scan_without_syntax_error(source: &str, repair: bool) -> Result<Scan, String> {
+    let scan = run_reader(source, repair)?;
     if let Some(error) = &scan.error {
         return Err(format!(
             "python-docstrings: {error}. Newer syntax may need a newer interpreter"
@@ -255,14 +255,16 @@ pub fn scan(source: &str) -> Result<Scan, String> {
     Ok(scan)
 }
 
+/// Read citation documents, treating a reported syntax error as an empty scan.
+///
+/// # Errors
+/// Returns reader launch, capability, or protocol failures.
+pub fn scan_citation_documents(source: &str) -> Result<Option<Scan>, String> {
+    run_reader(source, false).map(|scan| scan.error.is_none().then_some(scan))
+}
+
 fn scan_for_repair(source: &str) -> Result<Scan, String> {
-    let scan = run_reader(source, true)?;
-    if let Some(error) = &scan.error {
-        return Err(format!(
-            "python-docstrings: {error}. Newer syntax may need a newer interpreter"
-        ));
-    }
-    Ok(scan)
+    scan_without_syntax_error(source, true)
 }
 
 /// Refuse an unusable Python reader before any command publishes a result.
@@ -747,7 +749,15 @@ fn plan_missing_doc(
 }
 
 pub fn tests(package: &str, path: &Path, source: &str) -> Result<Vec<TestFunction>, String> {
-    Ok(scan(source)?
+    let scan = run_reader(source, false).inspect_err(|error| {
+        crate::output_policy::observe_python_reader_failure(path, error);
+    })?;
+    if let Some(error) = &scan.error {
+        return Err(format!(
+            "python-docstrings: {error}. Newer syntax may need a newer interpreter"
+        ));
+    }
+    Ok(scan
         .tests
         .into_iter()
         .map(|test| {
@@ -787,8 +797,8 @@ mod tests {
             stages: &[],
         };
         let captured = record_operation(&PROFILE, Entry::LibraryRoot, |_| {
-            let good = super::scan("def test_ok():\n    pass\n");
-            let bad = super::scan("def (");
+            let good = super::scan_without_syntax_error("def test_ok():\n    pass\n", false);
+            let bad = super::scan_without_syntax_error("def (", false);
             (good, bad)
         });
         let good = captured.value.0.expect("valid Python source");

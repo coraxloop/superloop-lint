@@ -265,7 +265,7 @@ fn validate_outputs(
 ///
 /// Returns [`CheckResultError::TtyRefusal`] in direct mode when stdout is
 /// a terminal, [`CheckResultError::InvalidMode`] if only one build-mode
-/// path is set, [`CheckResultError::InconsistentRuntime`] for mixed readers,
+/// path is set, [`CheckResultError::InconsistentRuntime`] for failed or mixed readers,
 /// or [`CheckResultError::Io`] on a write failure.
 pub fn finish_check_command<T: serde::Serialize>(
     command_name: &str,

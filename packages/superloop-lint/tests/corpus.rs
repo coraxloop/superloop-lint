@@ -19,6 +19,11 @@
 //! | Test | Area | Claim |
 //! |------|------|-------|
 //! | [`runtime_fixture_executes_after_publication`] | identity | A published reader fixture executes through the production command. |
+//! | [`plain_burn_report_does_not_require_python`] |  | A plain burn report works without a capable Python reader because it never reads Python. |
+//! | [`export_refuses_a_one_time_census_reader_failure`] |  | An export refuses a failed census read even when the later citation read succeeds. |
+//! | [`failed_python_citation_read_refuses_publication`] |  | A Python citation read that fails after the readiness probe prevents a success stamp. |
+//! | [`non_utf8_python_file_has_a_finding`] |  | A non-UTF-8 Python file yields its ordinary file finding and exit 3. |
+//! | [`burn_keeps_allowances_after_python_reader_failure`] |  | Burn keeps an affected allowance list when the reader fails after its probe. |
 //! | [`python_runtime_is_evidence_beside_stable_build_identity`] | identity | Build reports retain the reader process's runtime and change only that member when the same reader protocol reports another implementation version. |
 //! | [`mixed_python_readers_refuse_before_publication`] | identity | An invocation observing different Python readers refuses rather than publishing a verdict that attributes both readings to one interpreter. |
 //! | [`unusable_python_readers_refuse_before_publication`] | identity | A reader missing a required capability or answering outside the protocol refuses before either build artifact is published. |
@@ -56,7 +61,12 @@
 //! | [`export_build_mode_publishes_report_and_stamp`] | cli | Export build mode publishes its JSON report and touches its stamp after writing the registry. |
 //! | [`an_imported_citation_resolves_through_a_registry`] | check | A package's bracketed citation reaches a mint published by another repository when its may-cite row declares the edge. |
 //! | [`a_retired_imported_label_is_unresolved`] | check | Removing an imported label leaves its citation as the ordinary unresolved citation failure. |
-//! | [`an_import_with_different_kinds_is_refused`] | snapshot | A changed kind relation refuses the import before the corpus can be checked. |
+//! | [`an_import_with_different_kinds_is_refused`] | snapshot | A used kind with disjoint environment names refuses an imported registry. |
+//! | [`an_import_reports_all_disjoint_used_kinds`] |  | Each disjoint used kind has its own refusal so its importer can repair it. |
+//! | [`an_import_with_an_unrelated_reservation_resolves`] |  | An unrelated reservation difference leaves a valid imported citation available. |
+//! | [`one_sided_imported_kind_still_resolves`] |  | A kind declared on only one side does not prevent an otherwise valid imported citation. |
+//! | [`disjoint_extension_only_imported_kind_refuses`] |  | Extension-only names for a used kind still refuse when they share no local environment. |
+//! | [`imported_alias_cannot_hide_a_local_package_without_naming`] |  | An imported alias cannot claim a local package name with absent or empty-prefix naming. |
 //! | [`format_namespaces_refuse_foreign_identities_before_checking`] | snapshot | Format namespaces admit corpus-owned core envelopes, preserve the declared burn surface, and refuse foreign lists, policy instances and registries with both the offending namespace and the expected identity before checking. |
 //! | [`unknown_registry_namespace_and_major_are_refused`] | snapshot | The import loader names an unknown namespace and its expected identity, and distinguishes an unknown major version from a namespace refusal. |
 //! | [`a_malformed_imported_registry_is_refused`] | snapshot | A malformed published document refuses the importing snapshot by the registry's path. |
@@ -117,6 +127,7 @@
 //! | [`characterizes_check_bytes`] | harness | A check over this deliberately undeclared fixture refuses before findings can be ordered. |
 //! | [`the_check_reports_a_corpus_finding_once`] | cli | A corpus finding is reported once because reporting it twice doubles a failure count a reader acts on and names the same repair twice. |
 //! | [`the_check_reports_a_missing_tracked_path_once`] | cli | A missing tracked Markdown path draws one corpus finding and no reader failure, so one absent file names one repair; restoring its bytes clears it. |
+//! | [`exclusive_checkout_ignores_pipes_but_reports_replaced_files`] |  | A pipe in an exclusive checkout is ignored, while a pipe replacing a tracked file is reported missing. |
 //! | [`the_activation_reach_counts_a_missing_tracked_path`] | cli | A declared census surface counts both tracked paths before and after one leaves the checkout, while check reports the absent file once without calling the surface vacuous. |
 //! | [`characterizes_informational_bytes`] | harness | Each informational command refuses before dispatch over this deliberately undeclared fixture. |
 //! | [`characterizes_burn_bytes`] | harness | The burn report fixes its census rows and every surrounding report byte. |
@@ -242,6 +253,13 @@ result = subprocess.run([sys.executable, *sys.argv[1:]], input=sys.stdin.buffer.
 if result.returncode:
     sys.stderr.buffer.write(result.stderr)
     sys.exit(result.returncode)
+if os.environ.get('FIXTURE_PYTHON_FAIL_AT') or os.environ.get('FIXTURE_PYTHON_FAIL_ONLY_AT'):
+    counter = pathlib.Path(os.environ['FIXTURE_PYTHON_COUNTER'])
+    number = int(counter.read_text()) if counter.exists() else 0
+    counter.write_text(str(number + 1))
+    if (os.environ.get('FIXTURE_PYTHON_FAIL_AT') and number + 1 >= int(os.environ['FIXTURE_PYTHON_FAIL_AT'])) or (os.environ.get('FIXTURE_PYTHON_FAIL_ONLY_AT') and number + 1 == int(os.environ['FIXTURE_PYTHON_FAIL_ONLY_AT'])):
+        sys.stderr.write('fixture second read failed')
+        sys.exit(2)
 record = json.loads(result.stdout)
 if os.environ.get('FIXTURE_PYTHON_MALFORMED'):
     print('outside reader protocol')
@@ -307,6 +325,183 @@ fn runtime_fixture_executes_after_publication() {
         .output()
         .expect("published reader");
     assert!(output.status.success(), "{output:?}");
+}
+
+/// A plain burn report works without a capable Python reader because it never reads Python.
+///
+/// # Panics
+/// Panics only if the temporary fixture or command cannot run.
+/// ´test:integration:plain-burn-report-does-not-require-python´
+#[test]
+fn plain_burn_report_does_not_require_python() {
+    let root = python_fixture();
+    let reader = runtime_reader();
+    let output = reader_command(reader.path())
+        .env("FIXTURE_PYTHON_VERSION", "9.8.7-final0")
+        .env("FIXTURE_PYTHON_OLD", "1")
+        .args(["burn", "--root"])
+        .arg(root.path())
+        .output()
+        .expect("plain burn report");
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
+    assert!(!output.stdout.is_empty(), "{output:?}");
+}
+
+/// An export refuses a failed census read even when the later citation read succeeds.
+///
+/// # Panics
+/// Panics only if the temporary fixture or command cannot run.
+/// ´test:integration:export-refuses-a-one-time-census-reader-failure´
+#[test]
+fn export_refuses_a_one_time_census_reader_failure() {
+    let root = python_fixture();
+    let reader = runtime_reader();
+    let out = reader.path().join("export.toml");
+    let output = reader_command(reader.path())
+        .env("FIXTURE_PYTHON_VERSION", "9.8.7-final0")
+        .env("FIXTURE_PYTHON_FAIL_ONLY_AT", "3")
+        .env("FIXTURE_PYTHON_COUNTER", reader.path().join("counter"))
+        .args(["export", "--owner", "PROJECTA", "--root"])
+        .arg(root.path())
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .expect("export after census failure");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(!out.exists(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("fixture second read failed"));
+}
+
+/// A Python citation read that fails after the readiness probe prevents a success stamp.
+///
+/// # Panics
+/// Panics only if the temporary fixture or reader command cannot run.
+/// ´test:integration:failed-python-citation-read-refuses-publication´
+#[test]
+fn failed_python_citation_read_refuses_publication() {
+    let root = python_fixture();
+    let reader = runtime_reader();
+    let report = reader.path().join("report.json");
+    let stamp = reader.path().join("stamp");
+    let output = runtime_command(root.path(), reader.path(), "9.8.7-final0")
+        .env("FIXTURE_PYTHON_FAIL_AT", "3")
+        .env("FIXTURE_PYTHON_COUNTER", reader.path().join("counter"))
+        .arg("--write-report")
+        .arg(&report)
+        .arg("--write-stamp")
+        .arg(&stamp)
+        .output()
+        .expect("reader command");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(!stamp.exists());
+    assert!(!report.exists());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("fixture second read failed"),
+        "{output:?}"
+    );
+}
+
+/// A non-UTF-8 Python file yields its ordinary file finding and exit 3.
+///
+/// # Panics
+/// Panics only if the temporary fixture or check command fails.
+/// ´test:integration:non-utf8-python-file-has-a-finding´
+#[test]
+fn non_utf8_python_file_has_a_finding() {
+    let root = python_fixture();
+    fs::write(
+        root.path().join("ci/test_docstring_carrier.py"),
+        b"# coding: latin-1\n\xff\n",
+    )
+    .expect("non-UTF-8 source");
+    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        .args(["check", "--root"])
+        .arg(root.path())
+        .output()
+        .expect("check source");
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("traversal_failure"),
+        "{output:?}"
+    );
+}
+
+/// Burn keeps an affected allowance list when the reader fails after its probe.
+///
+/// # Panics
+/// Panics only if the fixture, reader, or maintenance command fails.
+/// ´test:integration:burn-keeps-allowances-after-python-reader-failure´
+#[test]
+fn burn_keeps_allowances_after_python_reader_failure() {
+    let root = python_fixture();
+    let reader = runtime_reader();
+    let source = root.path().join("ci/test_docstring_carrier.py");
+    let text = fs::read_to_string(&source).expect("Python source");
+    fs::write(
+        &source,
+        text.replacen(
+            "The carrier cites",
+            "The carrier cites (´claim:carrier:absent´) and",
+            1,
+        ),
+    )
+    .expect("unresolved citation");
+    let lists = root.path().join(".linter/lists.toml");
+    let appended = reader_command(reader.path())
+        .env("FIXTURE_PYTHON_VERSION", "9.8.7-final0")
+        .args([
+            "burn",
+            "--append",
+            "--owner",
+            "PROJECTA",
+            "--policy",
+            "labels.citations-local-resolve",
+            "--root",
+        ])
+        .arg(root.path())
+        .output()
+        .expect("append observed allowance");
+    assert!(
+        appended
+            .status
+            .code()
+            .is_some_and(|code| code == 0 || code == 3),
+        "{appended:?}"
+    );
+    let before = fs::read(&lists).expect("lists before burn");
+    assert!(
+        String::from_utf8_lossy(&before).contains("absent"),
+        "{appended:?}"
+    );
+    let output = reader_command(reader.path())
+        .env("FIXTURE_PYTHON_VERSION", "9.8.7-final0")
+        .env("FIXTURE_PYTHON_FAIL_AT", "5")
+        .env("FIXTURE_PYTHON_COUNTER", reader.path().join("counter"))
+        .args(["burn", "--write", "--root"])
+        .arg(root.path())
+        .output()
+        .expect("burn write");
+    assert_eq!(
+        fs::read(&lists).expect("lists after burn"),
+        before,
+        "{output:?}"
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("burn report");
+    assert!(
+        report["targets"]
+            .as_array()
+            .is_some_and(|targets| targets.iter().any(|target| {
+                target["reasons"].as_array().is_some_and(|reasons| {
+                    reasons.iter().any(|reason| {
+                        reason.as_str().is_some_and(|text| {
+                            text.contains("fixture second read failed")
+                                && text.contains("prevents complete observation")
+                        })
+                    })
+                })
+            })),
+        "{report}"
+    );
 }
 
 fn reader_command(reader: &Path) -> Command {
@@ -1125,6 +1320,7 @@ fn python_source_boundaries_are_explicit() {
     let (output, report) = check_carrier(root.path());
     assert_eq!(output.status.code(), Some(3), "{report}");
     assert!(report.to_string().contains("python-docstrings"), "{report}");
+    assert_eq!(report["failures"], 1, "{report}");
 
     write(
         root.path(),
@@ -2342,7 +2538,7 @@ fn a_retired_imported_label_is_unresolved() {
     assert!(codes(analysis.findings()).contains(&"unresolved_citation"));
 }
 
-/// A changed kind relation refuses the import before the corpus can be checked.
+/// A used kind with disjoint environment names refuses an imported registry.
 ///
 /// # Panics
 /// Panics only if the temporary fixture cannot be created, written, tracked, executed, or parsed.
@@ -2352,7 +2548,17 @@ fn a_retired_imported_label_is_unresolved() {
 #[test]
 fn an_import_with_different_kinds_is_refused() {
     let mut document = exported_fixture();
-    document.kinds.reserved.push("alien".to_owned());
+    let kind = document.labels[0].kind.clone();
+    for row in document
+        .kinds
+        .environments
+        .iter_mut()
+        .chain(&mut document.kinds.extensions)
+    {
+        if row.kind == kind {
+            row.environment = "foreign-environment".to_owned();
+        }
+    }
     let root = imported_fixture(&document);
     let refusals = configuration(root.path())
         .refusals()
@@ -2362,7 +2568,187 @@ fn an_import_with_different_kinds_is_refused() {
     assert!(
         refusals
             .iter()
-            .any(|line| line.contains("imported kind relation differs from this corpus"))
+            .any(|line| line.contains(&format!("kind {kind}"))
+                && line.contains("foreign-environment")
+                && line.contains("project-a.toml"))
+    );
+    let kind_refusal = configuration(root.path())
+        .refusals()
+        .iter()
+        .find(|refusal| refusal.to_string().contains(&format!("kind {kind}")))
+        .expect("kind refusal")
+        .clone();
+    assert_eq!(
+        kind_refusal.file().as_deref(),
+        Some(".linter/environments.toml")
+    );
+    assert!(kind_refusal.to_string().contains("extensions row"));
+}
+
+/// Each disjoint used kind has its own refusal so its importer can repair it.
+///
+/// # Panics
+/// Panics only if the temporary registry fixture cannot be exported or loaded.
+/// ´test:integration:an-import-reports-all-disjoint-used-kinds´
+#[test]
+fn an_import_reports_all_disjoint_used_kinds() {
+    let mut document = exported_fixture();
+    document.labels[1].label = "claim:fixture:two".to_owned();
+    document.labels[1].kind = "claim".to_owned();
+    for row in document
+        .kinds
+        .environments
+        .iter_mut()
+        .chain(&mut document.kinds.extensions)
+    {
+        if row.kind == "sec" || row.kind == "claim" {
+            row.environment = format!("foreign-{}", row.kind);
+        }
+    }
+    let root = imported_fixture(&document);
+    let refusals = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        refusals.contains("kind sec") && refusals.contains("kind claim"),
+        "{refusals}"
+    );
+    assert_eq!(
+        refusals.matches(".linter/environments.toml:").count(),
+        2,
+        "{refusals}"
+    );
+}
+
+/// An unrelated reservation difference leaves a valid imported citation available.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be created, written, tracked, executed, or parsed.
+/// ´test:integration:an-import-with-an-unrelated-reservation-resolves´
+#[test]
+fn an_import_with_an_unrelated_reservation_resolves() {
+    let mut document = exported_fixture();
+    document.kinds.reserved.push("alien".to_owned());
+    let mut extra = document.kinds.environments[0].clone();
+    extra.kind = document.labels[0].kind.clone();
+    extra.environment = "additional-environment".to_owned();
+    document.kinds.environments.push(extra);
+    for row in document
+        .kinds
+        .environments
+        .iter_mut()
+        .chain(&mut document.kinds.extensions)
+    {
+        if row.kind == "claim" {
+            row.environment = "foreign-unused".to_owned();
+        }
+    }
+    let root = imported_fixture(&document);
+    let plan = plan(root.path());
+    let (sources, _) = plan.labels().read(root.path());
+    let analysis = analyze(plan.labels().adoption(), &sources, &CodeSurface::default());
+    assert_eq!(analysis.citations_resolved(), 1);
+}
+
+/// A kind declared on only one side does not prevent an otherwise valid imported citation.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be created, written, tracked, or parsed.
+/// ´test:integration:one-sided-imported-kind-still-resolves´
+#[test]
+fn one_sided_imported_kind_still_resolves() {
+    let mut document = exported_fixture();
+    let kind = document.labels[0].kind.clone();
+    document.kinds.environments.retain(|row| row.kind != kind);
+    document.kinds.extensions.retain(|row| row.kind != kind);
+    let root = imported_fixture(&document);
+    assert_eq!(configuration(root.path()).refusals(), []);
+    let plan = plan(root.path());
+    let (sources, _) = plan.labels().read(root.path());
+    let analysis = analyze(plan.labels().adoption(), &sources, &CodeSurface::default());
+    assert_eq!(analysis.citations_resolved(), 1);
+
+    let document = exported_fixture();
+    let kind = document.labels[0].kind.clone();
+    let root = imported_fixture(&document);
+    let path = root.path().join(".linter/environments.toml");
+    let text = fs::read_to_string(&path).expect("local environments");
+    let without_kind = text
+        .lines()
+        .filter(|line| !line.contains(&format!("kind = \"{kind}\"")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&path, without_kind).expect("local kind absent");
+    assert_eq!(configuration(root.path()).refusals(), []);
+}
+
+/// Extension-only names for a used kind still refuse when they share no local environment.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be created, written, tracked, or parsed.
+/// ´test:integration:disjoint-extension-only-imported-kind-refuses´
+#[test]
+fn disjoint_extension_only_imported_kind_refuses() {
+    let mut document = exported_fixture();
+    let kind = document.labels[0].kind.clone();
+    let mut moved = document
+        .kinds
+        .environments
+        .iter()
+        .find(|row| row.kind == kind)
+        .expect("used kind row")
+        .clone();
+    moved.environment = "foreign-extension".to_owned();
+    document.kinds.environments.retain(|row| row.kind != kind);
+    document.kinds.extensions.retain(|row| row.kind != kind);
+    document.kinds.extensions.push(moved);
+    let root = imported_fixture(&document);
+    let refusals = configuration(root.path())
+        .refusals()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(refusals.contains("foreign-extension"), "{refusals}");
+}
+
+/// An imported alias cannot claim a local package name with absent or empty-prefix naming.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be created, written, tracked, or parsed.
+/// ´test:integration:imported-alias-cannot-hide-a-local-package-without-naming´
+#[test]
+fn imported_alias_cannot_hide_a_local_package_without_naming() {
+    let root = imported_fixture(&exported_fixture());
+    let path = root.path().join(".linter/owners.toml");
+    let owners = fs::read_to_string(&path).expect("owners");
+    let owners = owners
+        .replace("\"PROJECTA\"]", "\"PROJECTA\", \"EXAMPLEDEMO\"]")
+        .replace("PROJECTA = \"PROJECTA\"", "PROJECTA = \"EXAMPLEDEMO\"");
+    fs::write(path, owners).expect("change import alias");
+    let error = ExecutionPlan::compile(root.path(), configuration(root.path()))
+        .expect_err("local package collision");
+    assert!(
+        matches!(error, superloop_lint::PlanError::Configuration(ref refusals)
+        if matches!(refusals.as_slice(), [superloop_lint::Refusal::ImportedPackage { owner, package, without_naming: true }]
+            if owner == "EXAMPLEDEMO" && package == "example-demo")),
+        "{error:?}"
+    );
+    write(
+        root.path(),
+        ".linter/policy-owner-names.toml",
+        "namespace = \"class.linter.policy.owner.names\"\nversion = [1, 0, 0]\n[set.name-prefix-ignore]\nentry = \"\"\n",
+    );
+    let error = ExecutionPlan::compile(root.path(), configuration(root.path()))
+        .expect_err("empty-prefix collision");
+    assert!(
+        matches!(error, superloop_lint::PlanError::Configuration(ref refusals)
+        if matches!(refusals.as_slice(), [superloop_lint::Refusal::ImportedPackage { owner, package, .. }]
+            if owner == "EXAMPLEDEMO" && package == "example-demo")),
+        "{error:?}"
     );
 }
 
@@ -6420,6 +6806,61 @@ fn the_check_reports_a_missing_tracked_path_once() {
     assert_eq!(code, Some(0), "{clean}");
     assert_eq!(clean["findings"], serde_json::json!([]));
     assert_eq!(clean["failures"], 0);
+}
+
+/// A pipe in an exclusive checkout is ignored, while a pipe replacing a tracked file is reported missing.
+///
+/// # Panics
+/// Panics only if the temporary checkout, pipe creation, or check command fails.
+/// ´test:integration:exclusive-checkout-ignores-pipes-but-reports-replaced-files´
+#[test]
+fn exclusive_checkout_ignores_pipes_but_reports_replaced_files() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    declare(
+        root.path(),
+        "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\npartitions = [{ name = \"fixture\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\nmay_cite = []\n",
+        FIXTURE_ENVIRONMENTS,
+        "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n",
+        "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n",
+    );
+    write(
+        root.path(),
+        ".linter/shape.toml",
+        "namespace = \"org.example.linter.shape\"\nversion = [1, 0, 0]\nuniverse = \"tracked-exclusive\"\nignore = []\n",
+    );
+    write(root.path(), "notes.md", "# Notes\n");
+    track(root.path());
+    let pipe = root.path().join("untracked-pipe");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .expect("mkfifo")
+            .success()
+    );
+    let (code, report) = run(&["check"], root.path());
+    assert_eq!(code, Some(0), "{report}");
+    std::os::unix::fs::symlink("notes.md", root.path().join("untracked-link"))
+        .expect("untracked symlink");
+    let (code, report) = run(&["check"], root.path());
+    assert_eq!(code, Some(3), "{report}");
+    assert!(report.to_string().contains("untracked_path"), "{report}");
+    fs::remove_file(root.path().join("untracked-link")).expect("remove symlink");
+    fs::remove_file(root.path().join("notes.md")).expect("remove tracked file");
+    assert!(
+        Command::new("mkfifo")
+            .arg(root.path().join("notes.md"))
+            .status()
+            .expect("mkfifo")
+            .success()
+    );
+    let (code, report) = run(&["check"], root.path());
+    assert_eq!(code, Some(3), "{report}");
+    assert!(
+        report.to_string().contains("missing_tracked_path"),
+        "{report}"
+    );
+    assert!(report.to_string().contains("notes.md"), "{report}");
 }
 
 /// A declared census surface counts both tracked paths before and after one

@@ -5,6 +5,11 @@
 |Test|Area|Claim|
 |----|----|-----|
 |(`test:integration:runtime-fixture-executes-after-publication`)|identity|A published reader fixture executes through the production command.|
+|(`test:integration:plain-burn-report-does-not-require-python`)||A plain burn report works without a capable Python reader because it never reads Python.|
+|(`test:integration:export-refuses-a-one-time-census-reader-failure`)||An export refuses a failed census read even when the later citation read succeeds.|
+|(`test:integration:failed-python-citation-read-refuses-publication`)||A Python citation read that fails after the readiness probe prevents a success stamp.|
+|(`test:integration:non-utf8-python-file-has-a-finding`)||A non-UTF-8 Python file yields its ordinary file finding and exit 3.|
+|(`test:integration:burn-keeps-allowances-after-python-reader-failure`)||Burn keeps an affected allowance list when the reader fails after its probe.|
 |(`test:integration:python-runtime-is-evidence-beside-stable-build-identity`)|identity|Build reports retain the reader process's runtime and change only that member when the same reader protocol reports another implementation version.|
 |(`test:integration:mixed-python-readers-refuse-before-publication`)|identity|An invocation observing different Python readers refuses rather than publishing a verdict that attributes both readings to one interpreter.|
 |(`test:integration:unusable-python-readers-refuse-before-publication`)|identity|A reader missing a required capability or answering outside the protocol refuses before either build artifact is published.|
@@ -42,7 +47,12 @@
 |(`test:integration:export-build-mode-publishes-report-and-stamp`)|cli|Export build mode publishes its JSON report and touches its stamp after writing the registry.|
 |(`test:integration:an-imported-citation-resolves-through-a-registry`)|check|A package's bracketed citation reaches a mint published by another repository when its may-cite row declares the edge.|
 |(`test:integration:a-retired-imported-label-is-unresolved`)|check|Removing an imported label leaves its citation as the ordinary unresolved citation failure.|
-|(`test:integration:an-import-with-different-kinds-is-refused`)|snapshot|A changed kind relation refuses the import before the corpus can be checked.|
+|(`test:integration:an-import-with-different-kinds-is-refused`)|snapshot|A used kind with disjoint environment names refuses an imported registry.|
+|(`test:integration:an-import-reports-all-disjoint-used-kinds`)||Each disjoint used kind has its own refusal so its importer can repair it.|
+|(`test:integration:an-import-with-an-unrelated-reservation-resolves`)||An unrelated reservation difference leaves a valid imported citation available.|
+|(`test:integration:one-sided-imported-kind-still-resolves`)||A kind declared on only one side does not prevent an otherwise valid imported citation.|
+|(`test:integration:disjoint-extension-only-imported-kind-refuses`)||Extension-only names for a used kind still refuse when they share no local environment.|
+|(`test:integration:imported-alias-cannot-hide-a-local-package-without-naming`)||An imported alias cannot claim a local package name with absent or empty-prefix naming.|
 |(`test:integration:format-namespaces-refuse-foreign-identities-before-checking`)|snapshot|Format namespaces admit corpus-owned core envelopes, preserve the declared burn surface, and refuse foreign lists, policy instances and registries with both the offending namespace and the expected identity before checking.|
 |(`test:integration:unknown-registry-namespace-and-major-are-refused`)|snapshot|The import loader names an unknown namespace and its expected identity, and distinguishes an unknown major version from a namespace refusal.|
 |(`test:integration:a-malformed-imported-registry-is-refused`)|snapshot|A malformed published document refuses the importing snapshot by the registry's path.|
@@ -103,6 +113,7 @@
 |(`test:integration:characterizes-check-bytes`)|harness|A check over this deliberately undeclared fixture refuses before findings can be ordered.|
 |(`test:integration:the-check-reports-a-corpus-finding-once`)|cli|A corpus finding is reported once because reporting it twice doubles a failure count a reader acts on and names the same repair twice.|
 |(`test:integration:the-check-reports-a-missing-tracked-path-once`)|cli|A missing tracked Markdown path draws one corpus finding and no reader failure, so one absent file names one repair; restoring its bytes clears it.|
+|(`test:integration:exclusive-checkout-ignores-pipes-but-reports-replaced-files`)||A pipe in an exclusive checkout is ignored, while a pipe replacing a tracked file is reported missing.|
 |(`test:integration:the-activation-reach-counts-a-missing-tracked-path`)|cli|A declared census surface counts both tracked paths before and after one leaves the checkout, while check reports the absent file once without calling the surface vacuous.|
 |(`test:integration:characterizes-informational-bytes`)|harness|Each informational command refuses before dispatch over this deliberately undeclared fixture.|
 |(`test:integration:characterizes-burn-bytes`)|harness|The burn report fixes its census rows and every surrounding report byte.|
@@ -129,6 +140,7 @@
 |(`test:integration:build-identity-survives-versions-results-and-refusals`)|identity|Both version spellings, findings, clean reports and startup refusals identify the same executable bytes without consulting a sidecar.|
 |(`test:integration:execute-only-linter-keeps-judging-with-named-digest-absence`)|identity|Execute-only installs retain version and formatter access while naming the unreadable image instead of taking either command away from their reader.|
 |(`test:integration:code-span-pipes-preserve-every-cell`)|fmt|Code-span pipes are cell text, so formatting retains all four columns and both literal pipe spellings without rewriting their code spans.|
+|(`test:integration:quoted-tables-keep-their-cells`)||A quoted two-column table keeps its outer and code-span pipes across two formatting passes.|
 |(`test:integration:table-refusals-name-a-location-and-recovery`)|fmt|Ambiguous table refusals identify their category, source range and recovery action; an ambiguous table row names its line and retains the refused source.|
 |(`test:integration:refusal-locations-cross-overlay-slots`)|fmt|Refusals after one or more overlay slots retain original lines and byte offsets, including CRLF padding and a multibyte prefix, in both modes.|
 |(`test:integration:check-reports-an-unformatted-file-without-writing-it`)|fmt|Formatter check mode reports every path that would change, exits with the linter's findings status, and leaves the named file byte-for-byte alone.|

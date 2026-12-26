@@ -153,17 +153,17 @@ impl ExecutionPlan {
             .normalized_imports()
             .keys()
             .filter_map(|name| {
-                let names = names.as_ref()?;
                 workspace
                     .packages()
                     .iter()
-                    .any(|package| {
-                        names
-                            .derive(package.name())
-                            .is_some_and(|prefix| prefix.as_str() == name)
+                    .find(|package| {
+                        crate::roster::effective_owner(names.as_ref(), package.name())
+                            .is_some_and(|prefix| prefix.as_str() == *name)
                     })
-                    .then(|| Refusal::ImportedPackage {
+                    .map(|package| Refusal::ImportedPackage {
                         owner: name.clone(),
+                        package: package.name().to_owned(),
+                        without_naming: names.is_none(),
                     })
             })
             .collect();
@@ -2155,6 +2155,9 @@ fn collect_as_written(
 
         if file_type.is_dir() {
             collect_as_written(root, &child, paths, findings, skip_git);
+            continue;
+        }
+        if skip_git && !(file_type.is_file() || file_type.is_symlink()) {
             continue;
         }
 

@@ -2,61 +2,10 @@
 
 A clean check should mean the linter read the right files. When it finds a problem, the author should know how to fix it. Once those answers are reliable, we can make them cheaper to obtain.
 
-- **0.36.0** accepts correct repositories and exposes failed reads.
 - **0.37.0** tells authors what to type before offering an exception.
 - **0.38.0** cuts waiting time and removes redundant code.
 
 Beyond these releases, requests guide work on interoperability, publishing and authoring conventions. We decline checks that would turn examples or writing preferences into obligations. Dates record requests or observations in 2026. S means a local change, M spans several components and L needs staged work.
-
-## 0.36.0 — Correct verdicts
-
-### Import labels unless the registries contradict each other (S, 12 December)
-
-**Need.** An unrelated difference between kind tables forces authors to replace checked citations with dated links.
-
-**Change.** In the snapshot loader, collect environment names by kind on each side, combining ordinary and extension rows. For each kind used by an imported label, refuse only if both sets are nonempty and have no name in common. Name the registry, kind and both sets. Keep reservations local. A shared name suffices because the label does not identify its original environment.
-
-**Done when.** The reported pair imports. Different `Document` rows, one-sided kinds and unused differences pass. A used kind with disjoint names fails even when defined only by extensions. Update the differing-kinds test and import guide.
-
-### Accept valid tables inside quotations (S, 23 October)
-
-**Need.** The formatter counts a quotation marker as a third cell in a two-column table.
-
-**Change.** Count cells within the parser’s header and row ranges instead of splitting the raw block.
-
-**Done when.** Quoted tables with outer pipes, inline code and carriage returns survive two passes unchanged after formatting, and an extra cell still fails.
-
-### Ignore devices in exclusive checkouts (S, 7 November)
-
-**Need.** A device mounted inside a checkout appears as an untracked change even though Git cannot store it.
-
-**Change.** In the tracked-exclusive walk, keep only regular files, links and directories.
-
-**Done when.** A named pipe passes without special privileges. Untracked files and links still fail, and replacing a tracked file with a pipe reports it missing.
-
-### Reject aliases that hide local packages (S, 25 December)
-
-**Need.** Omitting an optional naming file can let an imported name collide with a local package.
-
-**Change.** Use the matrix reader’s full package name fallback in the plan’s collision check.
-
-**Done when.** The same collision fails with no naming file and with an empty prefix. A distinct alias passes.
-
-### Report a failed Python citation read (S, 7 December)
-
-**Need.** A second read can fail after a successful probe and silently lose citations.
-
-**Change.** Distinguish reader failure from the syntax error inside a successful reader response. Record the former with its file and cause alongside the mixed-runtime check before publication.
-
-**Done when.** A reader failure after a successful probe exits 1 without a success stamp. A syntax error still gives one finding and exit 3. Valid citations resolve.
-
-### Report incomplete configuration discovery (S, 7 December)
-
-**Need.** A directory error can make a declaration appear absent.
-
-**Change.** Share one checked directory listing between snapshot discovery and member selection. Sort unknown names. Defer broader loader changes.
-
-**Done when.** An unreadable directory or entry names the failing location and stops the check. Entry order changes nothing.
 
 ## 0.37.0 — Repairs authors can apply
 
@@ -67,6 +16,22 @@ Beyond these releases, requests guide work on interoperability, publishing and a
 **Change.** For missing or wrong test labels, show `superloop-lint fix --profile test` and its `--write` form. Direct stale indexes, matrices and constant pins to `project --write` and stale assemblies to `assemble --write`. Explain how to attach a headless mint, correct an uncatalogued or misclassified head and assign an unaccounted path before offering allowances.
 
 **Done when.** Following each suggestion clears its example without adding an exception. Empty input and missing ownership get different advice.
+
+### Keep foreign read failures out of allowance records (S, 26 December)
+
+**Need.** Owner A can cite a test in owner B's Python file. If B's census read or parse fails, `burn --append` can record A's unresolved citation as an allowance even though the graph is incomplete.
+
+**Change.** Make a label-graph pair incomplete when any owner's read or parse failure can affect its resolution.
+
+**Done when.** A's list stays unchanged after B's failed read and the result explains the skipped pair.
+
+### Return failed reads from every library result (M, 26 December)
+
+**Need.** Library coverage, report, export, citation-sites and citation harvest functions can discard census or citation read failures.
+
+**Change.** Carry those failures in their existing result types and keep their callers from treating a partial scan as complete.
+
+**Done when.** Each entry point returns the failed path and cause on a one-time reader failure.
 
 ### Help readers find a mistyped label (S, 17 November)
 
@@ -104,7 +69,7 @@ Beyond these releases, requests guide work on interoperability, publishing and a
 
 **Need.** Conflicting matrix examples and a long area register make the package guide hard to use.
 
-**Change.** Move the package README’s area register with its anchors. Correct examples, observation coverage, matrix rules and the distinction between activated and whole-tree coverage. Explain root reach and how different tracked inputs change file citations. Consolidate outdated design notes around shipped decisions.
+**Change.** Move the package README’s area register with its anchors. Correct examples, observation coverage, matrix rules and the distinction between activated and whole-tree coverage. Explain root reach and how different tracked inputs change file citations. Show `\|` for a literal pipe in a table cell, including a code span. Consolidate outdated design notes around shipped decisions.
 
 **Done when.** Examples work from a clean checkout, links resolve and historical instructions cannot be mistaken for current ones.
 
@@ -117,6 +82,30 @@ Beyond these releases, requests guide work on interoperability, publishing and a
 **Change.** Repeat three serial comparisons on identical inputs before choosing the next bottleneck. Measure the full gate and its test portion before and after the changes below.
 
 **Done when.** The comparison reports median user CPU and wall time separately, identifies the largest remaining cost and verifies equivalent results.
+
+### Keep special files from blocking checkout reads (S, 25 December)
+
+**Need.** A pipe replacing a path under `git-tracked` or `as-written` can block a read indefinitely.
+
+**Change.** Check file type before opening selected paths in those modes.
+
+**Done when.** A pipe produces a finite finding instead of hanging.
+
+### Align fallback package naming (S, 25 December)
+
+**Need.** `adoption.rs` derives names differently when the optional owner naming file is absent.
+
+**Change.** Reuse the effective owner derivation shared by planning and matrices.
+
+**Done when.** The same package derives one owner in all three readers.
+
+### Parse table rows once (S, 25 December)
+
+**Need.** `validate_table_rows` parses masked Markdown twice before serialization parses it again.
+
+**Change.** Reuse one parsed table traversal for row validation and formatting.
+
+**Done when.** Formatting keeps the same bytes and rejects the same bad rows with fewer parses.
 
 ### Read each Python file once (M, 8 December)
 
@@ -162,11 +151,12 @@ Beyond these releases, requests guide work on interoperability, publishing and a
 
 - **Interoperability.** Compare producer and benchmark cases (1 November) and check declaration compatibility with a small shared suite (11 December).
 - **Authored evidence.** Resume basis checking (12 December) once the adopter chooses duties, exemptions, roots, target kinds and accepted contracts.
-- **Authoring.** Revisit table heads (25 October), authored to-dos (3 November), exported head text and display delimiters (7 December), and sibling test citations (25 December) with concrete examples and agreed conventions.
+- **Authoring.** Revisit table heads (25 October), authored to-dos (3 November), exported head text and display delimiters (7 December), and sibling test citations (25 December) with concrete examples and agreed conventions. On request, consider an opt-in check for a paragraph repeated word for word in one document (26 December): five repositories contain 27 repeated texts, many deliberate.
 - **Distribution.** Define a fallible library interface (7 December) when an embedder needs it. Stage tagged installations and specifications (17 December) when installer support is agreed.
 
 ## Declined
 
+- Reporting a bare pipe in a table's code span would flag literal code. Five repositories measured on 26 December contain no such case and 27 escaped pipes; the 0.37.0 guide should instead show authors to write `\|` because GitHub splits a cell at a bare pipe.
 - Checking installed-document reachability belongs with publication because only that step sees all destinations.
 - Checking citations in fences would reject examples that illustrate invalid syntax.
 - Generating routes to invariants in contributing guides would omit the reasons to read particular rules first.

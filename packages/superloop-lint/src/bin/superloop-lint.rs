@@ -839,6 +839,9 @@ fn reader_preflight(plan: &ExecutionPlan, command: &Command) -> Result<(), ExitC
     let reads_python = matches!(
         command,
         Command::Check { .. }
+            | Command::Burn { audit: true, .. }
+            | Command::Burn { append: true, .. }
+            | Command::Burn { write: true, .. }
             | Command::Export { .. }
             | Command::CitationSites { .. }
             | Command::Report { .. }

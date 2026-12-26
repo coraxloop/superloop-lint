@@ -8,6 +8,7 @@
 //! | [`build_identity_survives_versions_results_and_refusals`] | identity | Both version spellings, findings, clean reports and startup refusals identify the same executable bytes without consulting a sidecar. |
 //! | [`execute_only_linter_keeps_judging_with_named_digest_absence`] | identity | Execute-only installs retain version and formatter access while naming the unreadable image instead of taking either command away from their reader. |
 //! | [`code_span_pipes_preserve_every_cell`] | fmt | Code-span pipes are cell text, so formatting retains all four columns and both literal pipe spellings without rewriting their code spans. |
+//! | [`quoted_tables_keep_their_cells`] |  | A quoted two-column table keeps its outer and code-span pipes across two formatting passes. |
 //! | [`table_refusals_name_a_location_and_recovery`] | fmt | Ambiguous table refusals identify their category, source range and recovery action; an ambiguous table row names its line and retains the refused source. |
 //! | [`refusal_locations_cross_overlay_slots`] | fmt | Refusals after one or more overlay slots retain original lines and byte offsets, including CRLF padding and a multibyte prefix, in both modes. |
 //! | [`check_reports_an_unformatted_file_without_writing_it`] | fmt | Formatter check mode reports every path that would change, exits with the linter's findings status, and leaves the named file byte-for-byte alone. |
@@ -335,6 +336,46 @@ fn code_span_pipes_preserve_every_cell() {
             );
         }
     }
+}
+
+/// A quoted two-column table keeps its outer and code-span pipes across two formatting passes.
+///
+/// # Panics
+/// Panics only if the temporary fixture cannot be written or the formatter cannot run.
+/// ´test:integration:quoted-tables-keep-their-cells´
+#[test]
+fn quoted_tables_keep_their_cells() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let path = root.path().join("quoted.md");
+    fs::write(
+        &path,
+        "> |Name|Value|\r\n> |----|-----|\r\n> |one|`a|b`|\r\n",
+    )
+    .expect("write table");
+    let mut once = None;
+    for _ in 0..2 {
+        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+            .arg("fmt")
+            .arg(&path)
+            .output()
+            .expect("format table");
+        assert!(output.status.success(), "{output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
+        assert_eq!(report["files_rejected"], 0, "{report}");
+        let bytes = fs::read(&path).expect("formatted table");
+        if let Some(first) = &once {
+            assert_eq!(&bytes, first, "second pass changed table");
+        }
+        once = Some(bytes);
+    }
+    fs::write(&path, "> |Name|Value|\n> |----|-----|\n> |one|two|three|\n").expect("extra cell");
+    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        .arg("fmt")
+        .arg(&path)
+        .output()
+        .expect("format extra cell");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
+    assert_eq!(report["files_rejected"], 1, "{report}");
 }
 
 /// Ambiguous table refusals identify their category, source range and recovery action;
