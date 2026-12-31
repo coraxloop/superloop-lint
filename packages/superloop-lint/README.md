@@ -190,7 +190,7 @@ If you meant a different test, check its documented label before editing the cit
 
 With `profile.tests-conform`, `check` looks for tests outside the selected files. Rust functions count when an attribute path ends in the segment `test`, as in `#[tokio::test]`. A Rust file that does not parse is passed over without a finding. While a workspace manifest has a fault, `check` does not look for unread tests. If an owner has no selected Rust file, `unread_tests` names one example and counts the others. Otherwise each omitted Rust test file gets its own finding. Move tests under `src/` or `tests/` in a package the root manifest includes. For a nested workspace, running beside its manifest requires its own configuration and covers only that tree.
 
-In `as-written`, `check` skips unread test counts while a folder cannot be read. For Python, `check` reports one example and a count only when an owner has files named `test_*.py` or `*_test.py` and no Python test file was selected. It checks these names without starting Python. Rename helpers or move tests under `ci/` or `tests/` with the prefix `test_`.
+In `as-written`, `check` does not look for unread tests while a folder cannot be read. For Python, `check` reports one example and a count only when an owner has files named `test_*.py` or `*_test.py` and no Python test file was selected. It checks these names without starting Python. Rename helpers or move tests under `ci/` or `tests/` with the prefix `test_`.
 
 An allowance names the example path and counts all files it represents. A larger group exceeds the allowance. Review the whole owner and policy before accepting growth with `superloop-lint burn --append --owner OWNER --policy profile.tests-conform`. When the example changes, review the new path and retire unused capacity with `burn --write`. Restore access to unreadable files first.
 
@@ -361,7 +361,7 @@ A refused configuration leaves stdout empty and exits 1. Each reported defect ha
 
 Every `check` attempt except one that panics ends with one identified `kind: observation` JSON line on stderr after semantic publication has been attempted, even when tracing is disabled or the check refuses before a report. A usage error instead ends with an `unadmitted` observation. The bounded stage tree names entered work, inclusive elapsed nanoseconds, outcome and failure class. Seven actual-work counters are measured: running-image read attempts and bytes, label-carrier read attempts, successful files and bytes, read failures, and entered evaluator batches. Twelve further counter names are explicitly unmeasured; an absent stage means its work was not reached. Loss flags mark omitted detail. Default INFO also reports bounded coarse stage completions; these progress records are supplementary. Capture stderr as JSON lines and select the `observation` kind for the final account. Help, version and other commands retain their existing records. Library callers may wrap a check in `record_operation` and receive the observation beside its unchanged result without process output. The boundary and build separation are specified at (`[TOOLS-inv:output:observation-never-judges]`) and (`[TOOLS-inv:output:observation-stays-out-of-build-artifacts]`) in the tools repository’s ``docs/spec/output.md``.
 
-Run `superloop-lint public-set --class included --out FILE` at the repository root or pass `--root DIR`. Git supplies the tracked names and `public-set.toml` selects them. Use `--class excluded` for the remaining names. On exit 0, FILE contains sorted root-relative UTF-8 paths, one per line. An empty class gives an empty file. Split the list only at line feeds. A tracked path can be missing from the checkout. A submodule counts as one path. Stage a new `public-set.toml` before listing paths. Choose a regular file that Git does not track in an existing folder. The command replaces it in one rename. Standard output reports `class`, `paths` (the count written) and `findings` as JSON.
+Run `superloop-lint public-set --class included --out FILE` at the repository root or pass `--root DIR`. Git supplies the tracked names and `public-set.toml` selects them. Use `--class excluded` for the remaining names. On exit 0, FILE contains sorted root-relative UTF-8 paths, one per line. An empty class gives an empty file. Split the list only at line feeds. A tracked path can be missing from the checkout. A submodule counts as one path. Stage a new `public-set.toml` before listing paths. FILE may be new or an existing regular file. Its folder must exist and Git must not track FILE. The command replaces it in one rename. Standard output reports `class`, `paths` (the count written) and `findings` as JSON.
 
 Exit 3 leaves FILE alone and reports zero paths and the problems to fix, including a missing tracked manifest. Exit 1 means Git, the manifest or the output was unavailable. Exit 2 means the arguments need correction. Use the file only after exit 0.
 
@@ -572,7 +572,27 @@ If this fails: the difference between establishing a statement and referring to 
 
 **Section (outline)** · `sec:indexlinter:area-outline`
 
-If this fails: an outline becomes a document nobody can trust, which is worse than having no outline at all. The whole point of a document saying entry by entry what another must contain is that it can be believed, and it is only believable while something checks both directions — an entry claiming a head the document does not carry, and a head no entry claims, are equally drift, and a check running one way lets a document grow silently past its own contract. The relation is declared rather than inferred for the same reason: a checker guessing which of a row's citations was the target is the guess an outline exists to remove.
+If this fails: an outline and its document drift apart while readers still trust the outline.
+
+With `labels.outlines-conform`, name each head once in `Head` and give its repository path in `Document`. Track all labelled heads in each document you name. Use double backticks for both cells and for the optional `Entry` label minted on this page.
+
+For example, suppose `docs/guide.md` has just one labelled heading.
+
+```text
+## Setting up · `sec:guide:setup`
+```
+
+The outline can give both the heading and a summary.
+
+```text
+| Head | Document | Head title | Title |
+| --- | --- | --- | --- |
+| ``sec:guide:setup`` | ``docs/guide.md`` | Setting up | Setup |
+```
+
+`Head title` promises the written name, including any environment name such as **Rule (Setting up)**. Keep case, numbers, punctuation and quotes. Formatting and spacing do not count. In a `#` heading, the name ends at the first `·`. A label cited in a name is left out, but its parentheses stay. If the label kind differs from `sec` and the next paragraph opens with a bold name without its own label, use that name. An empty cell is reported. Use `Title` for your own words. For `stale_head_title`, prefer updating the cell because an allowance for the label also accepts later renames.
+
+When the `assembly.md` of a declared publication has a row for one of its listed parts, add a tracking row for each labelled heading of every listed part on that page. `untracked_part` points to its `Part` row. For a selection, move the outline to another page. Rows for other documents do not count. A manifest without rows for its own parts is left alone. Edit the table yourself. Neither `fix` nor `project --write` updates it.
 
 **Section (owner)** · `sec:indexlinter:area-owner`
 

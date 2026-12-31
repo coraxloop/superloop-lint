@@ -503,6 +503,7 @@ fn allowance_fields(finding: &str, qualified: bool) -> Option<&'static [&'static
         | "refused_constant_value"
         | "missing_constant_warrant"
         | "unfulfilled_outline_entry"
+        | "stale_head_title"
         | "unclaimed_head"
         | "doubly_claimed_head"
         | "untrackable_document"
@@ -517,7 +518,7 @@ fn allowance_fields(finding: &str, qualified: bool) -> Option<&'static [&'static
         "self_qualified_import" | "non_parenthesized_import" | "unregistered_prefix" => {
             &["label", "prefix"]
         }
-        "unread_tests" => &["path"],
+        "untracked_part" | "unread_tests" => &["path"],
         "wrong_inventory_label" => &["label", "found_label"],
         "colliding_derivation" | "defective_claim_line" => &["asset", "labels"],
         "unfixable_standard_place" | "underivable_asset_name" | "missing_claim_statement" => {

@@ -25,7 +25,7 @@ Git may say the tag “is not a commit” and that you are in “detached HEAD�
 
 With rustup, this checkout selects nightly Rust. To use stable Rust, use `cargo +stable` in place of `cargo` below.
 
-The build downloads and runs code from about 120 packages. From this folder, Cargo selects the newest compatible registry versions published at least seven days ago. We haven’t tested the selection Cargo makes for you. We recommend two checks before you build.
+The build downloads and runs code from about 120 packages. From this folder, Cargo selects the newest registry versions that meet the dependency constraints and are at least seven days old. Cargo may select a dependency that needs a newer Rust than 1.100. If the build says so, update Rust and try again. We haven’t tested the selection Cargo makes for you. We recommend two checks before you build.
 
 1. Install GnuPG if `gpg` is missing. Save the [public key](https://github.com/coraxloop.gpg) outside this folder and run `gpg --import` followed by its path. Run `git verify-tag vX.Y.Z` and `git verify-commit HEAD`. Both must say “Good signature” and name the signing key `53DDCF52941F2C6C63257E72E26F67AAF838ACCD`. A warning that the key is uncertified is normal if you haven’t marked it as trusted. The primary fingerprint differs because we sign with a subkey.
 2. Get `cargo-deny` from your distribution or run `cargo install --locked cargo-deny`. Run `cargo generate-lockfile` and then `cargo deny --locked --workspace check advisories sources`. Stop if either check fails.

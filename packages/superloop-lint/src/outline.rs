@@ -34,8 +34,10 @@
 //! Document column. The Head cell names the label the tracked document's head
 //! must mint, and the Document cell names that document by its path from the
 //! repository root, which is the path the carrier reads and every finding prints.
-//! Those two are the relation; everything else a header names is the outline's
-//! own business, carried past untouched.
+//! Entry and Head title are optional. Head title gives the written name of the
+//! head, including any environment name. The outline owns all other columns.
+//! A declared manifest tracking one listed part tracks every listed part
+//! with a labelled head.
 //!
 //! An Entry column, when the header names one, adds an assertion beside the
 //! relation rather than a part of it: the cell names a label the outline itself
@@ -58,7 +60,7 @@
 //! guess is exactly what an outline exists to remove. Both cells stand in the
 //! row, in every form.
 //!
-//! The relation's cells are written as displayed double-backtick spans, and
+//! The Entry, Head and Document cells are written as displayed double-backtick spans, and
 //! that is not decoration. A single-backtick span participates: written that
 //! way, the Entry cell would mint a second time and the Head cell would mint a
 //! label belonging to another document. Those cells display labels as data
@@ -103,6 +105,7 @@
 //! | [`reports_a_head_no_positional_row_claims`] | outline | cites (´claim:outline:a-head-no-row-claims-is-reported-at-both-places´) |
 //! | [`reports_a_positional_row_no_head_fulfils`] | outline | cites (´claim:outline:a-row-no-head-fulfils-is-reported-at-both-places´) |
 //! | [`reads_an_outline_that_declares_nothing`] | outline | A document declaring no tracking at all is read as declaring none, with nothing reported, so outline tracking is something a document opts into by writing a table rather than something every document owes. |
+//! | [`compares_written_titles`] | outline | Only Head title compares the written name apart from formatting and spacing. |
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -115,9 +118,8 @@ use crate::label::Label;
 
 /// The header cell naming the column that carries the claimed head.
 ///
-/// The three cells are what makes a table a tracking declaration: this tool
-/// reads a table as one exactly when its header cells are Entry, Head and
-/// Document (´rule:lintcontracts:burn-families´). The spelling is
+/// The required headers are Head and Document. Entry and Head title are optional
+/// assertions (´rule:lintcontracts:burn-families´). The spelling is
 /// therefore a recognition contract rather than a caption — a table naming its
 /// columns otherwise is not a tracking table with a defect, it is not one.
 ///
@@ -127,7 +129,7 @@ const HEAD_COLUMN: &str = "Head";
 
 /// The header cell naming the column that carries the tracked document.
 ///
-/// The second of the three cells of the recognition contract
+/// The second required cell of the recognition contract
 /// (´rule:lintcontracts:burn-families´).
 ///
 /// ´const:indexlinter:tracking-document-column´ (´[ORCHESTRATION-alg:const:text]´)
@@ -136,7 +138,7 @@ const DOCUMENT_COLUMN: &str = "Document";
 
 /// The header cell naming the optional column that carries the outline entry.
 ///
-/// The third of the three, and the one an outline of records most needs to
+/// The one an outline of records most needs to
 /// avoid: were its per-record tables read as tracking declarations, every row
 /// would verify a declared head against a document that does not yet exist, and
 /// would fail correctly and uselessly
@@ -146,6 +148,14 @@ const DOCUMENT_COLUMN: &str = "Document";
 /// ´const:indexlinter:tracking-entry-column-text-xbe21fb73´
 const ENTRY_COLUMN: &str = "Entry";
 
+/// The optional column that promises the written name of a head.
+///
+/// A summary may use Title (´rule:lintcontracts:burn-families´).
+///
+/// ´const:indexlinter:tracking-head-title-column´ (´[ORCHESTRATION-alg:const:text]´)
+/// ´const:indexlinter:tracking-head-title-column-text-x1f4bdbb5´
+const HEAD_TITLE_COLUMN: &str = "Head title";
+
 /// Where a tracking table's meaningful cells stand in its rows.
 ///
 /// A header names its columns in whatever order the outline finds readable, and
@@ -153,6 +163,7 @@ const ENTRY_COLUMN: &str = "Entry";
 /// positions once per table rather than assuming an arity or an order.
 #[derive(Debug, Clone, Copy)]
 struct Columns {
+    title: Option<usize>,
     entry: Option<usize>,
     head: usize,
     document: usize,
@@ -178,6 +189,7 @@ impl Columns {
         let position = |name: &str| header.iter().position(|cell| cell == name);
 
         Some(Self {
+            title: position(HEAD_TITLE_COLUMN),
             entry: position(ENTRY_COLUMN),
             head: position(HEAD_COLUMN)?,
             document: position(DOCUMENT_COLUMN)?,
@@ -189,6 +201,7 @@ impl Columns {
 /// One declared tracking: the head an outline claims, and where it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackingRow {
+    title: Option<String>,
     entry: Option<Label>,
     head: Label,
     document: PathBuf,
@@ -229,6 +242,7 @@ impl TrackingRow {
 pub struct Outline {
     path: PathBuf,
     rows: Vec<TrackingRow>,
+    rejected_documents: BTreeSet<PathBuf>,
 }
 
 impl Outline {
@@ -272,6 +286,56 @@ pub fn read_outline(path: &Path, source: &str) -> (Outline, Vec<Finding>) {
     reader.finish()
 }
 
+/// A manifest selects all its headed parts as soon as it tracks one of them.
+pub fn check_parts(
+    outline: &Outline,
+    parts: &[crate::assembly::PartRow],
+    headed: &BTreeSet<PathBuf>,
+    findings: &mut Vec<Finding>,
+) {
+    let documents: BTreeSet<_> = outline.rows.iter().map(TrackingRow::document).collect();
+    let part_path = |part: &crate::assembly::PartRow| outline.path.with_file_name(part.name());
+    if !parts
+        .iter()
+        .any(|part| documents.contains(part_path(part).as_path()))
+    {
+        return;
+    }
+    for part in parts {
+        let path = part_path(part);
+        if !documents.contains(path.as_path())
+            && !outline.rejected_documents.contains(&path)
+            && headed.contains(&path)
+        {
+            findings.push(Finding::UntrackedPart {
+                path: crate::pattern::display_path(&path),
+                location: part.location().clone(),
+            });
+        }
+    }
+}
+
+/// Compare the written words, including the environment name and any punctuation.
+fn check_title(row: &TrackingRow, head: &Head, findings: &mut Vec<Finding>) {
+    let Some(title) = &row.title else {
+        return;
+    };
+    let name = head.name().as_str();
+    if !title
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .eq(name.chars().filter(|c| !c.is_whitespace()))
+    {
+        findings.push(Finding::StaleHeadTitle {
+            head: row.head.clone(),
+            title: title.clone(),
+            written: name.to_owned(),
+            location: row.location.clone(),
+            declaration: head.location().clone(),
+        });
+    }
+}
+
 /// Check every declared tracking, both ways.
 ///
 /// The heads are the authored heads of every scanned source, and the mints the
@@ -286,7 +350,7 @@ pub fn validate_tracking(
     mints: &BTreeMap<PathBuf, BTreeSet<Label>>,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let mut claims: BTreeMap<PathBuf, BTreeMap<Label, Vec<(PathBuf, Location)>>> = BTreeMap::new();
+    let mut claims: BTreeMap<PathBuf, BTreeMap<Label, Vec<&TrackingRow>>> = BTreeMap::new();
     let mut declared_at: BTreeMap<(PathBuf, PathBuf), Location> = BTreeMap::new();
 
     for outline in outlines {
@@ -309,7 +373,7 @@ pub fn validate_tracking(
                 .or_default()
                 .entry(row.head.clone())
                 .or_default()
-                .push((outline.path.clone(), row.location.clone()));
+                .push(row);
 
             declared_at
                 .entry((row.document.clone(), outline.path.clone()))
@@ -320,11 +384,11 @@ pub fn validate_tracking(
     for (document, claimed) in &claims {
         let Some(carried) = heads.get(document) else {
             for (head, sites) in claimed {
-                for (_outline, location) in sites {
+                for row in sites {
                     findings.push(Finding::UntrackableDocument {
                         head: head.clone(),
                         document: crate::pattern::display_path(document),
-                        location: location.clone(),
+                        location: row.location.clone(),
                     });
                 }
             }
@@ -332,18 +396,30 @@ pub fn validate_tracking(
             continue;
         };
 
-        let by_label: BTreeMap<&Label, &Head> =
-            carried.iter().map(|head| (head.label(), head)).collect();
+        let mut by_label = BTreeMap::new();
+        for head in carried {
+            by_label
+                .entry(head.label())
+                .and_modify(|site| *site = None)
+                .or_insert(Some(head));
+        }
 
         for (head, sites) in claimed {
             match by_label.get(head) {
-                Some(_carried) => report_double_claims(head, document, sites, &mut findings),
+                Some(site) => {
+                    report_double_claims(head, document, sites, &mut findings);
+                    if let Some(unique) = site {
+                        for row in sites {
+                            check_title(row, unique, &mut findings);
+                        }
+                    }
+                }
                 None => {
-                    for (_outline, location) in sites {
+                    for row in sites {
                         findings.push(Finding::UnfulfilledOutlineEntry {
                             head: head.clone(),
                             document: crate::pattern::display_path(document),
-                            location: location.clone(),
+                            location: row.location.clone(),
                         });
                     }
                 }
@@ -362,19 +438,19 @@ pub fn validate_tracking(
 fn report_double_claims(
     head: &Label,
     document: &Path,
-    sites: &[(PathBuf, Location)],
+    sites: &[&TrackingRow],
     findings: &mut Vec<Finding>,
 ) {
-    let Some((_first_outline, first)) = sites.first() else {
+    let Some(first) = sites.first() else {
         return;
     };
 
-    for (_outline, second) in sites.iter().skip(1) {
+    for second in sites.iter().skip(1) {
         findings.push(Finding::DoublyClaimedHead {
             head: head.clone(),
             document: crate::pattern::display_path(document),
-            first: first.clone(),
-            second: second.clone(),
+            first: first.location.clone(),
+            second: second.location.clone(),
         });
     }
 }
@@ -383,7 +459,7 @@ fn report_double_claims(
 fn report_unclaimed_heads(
     document: &Path,
     carried: &[Head],
-    claimed: &BTreeMap<Label, Vec<(PathBuf, Location)>>,
+    claimed: &BTreeMap<Label, Vec<&TrackingRow>>,
     declared_at: &BTreeMap<(PathBuf, PathBuf), Location>,
     findings: &mut Vec<Finding>,
 ) {
@@ -419,6 +495,7 @@ struct Reader<'a> {
     in_cell: bool,
     row_start: usize,
     rows: Vec<TrackingRow>,
+    rejected_documents: BTreeSet<PathBuf>,
     findings: Vec<Finding>,
 }
 
@@ -433,6 +510,7 @@ impl<'a> Reader<'a> {
             in_cell: false,
             row_start: 0,
             rows: Vec::new(),
+            rejected_documents: BTreeSet::new(),
             findings: Vec::new(),
         }
     }
@@ -532,6 +610,7 @@ impl<'a> Reader<'a> {
         }
 
         self.rows.push(TrackingRow {
+            title: columns.title.map(|index| self.cells[index].clone()),
             entry,
             head,
             document: PathBuf::from(document),
@@ -541,6 +620,10 @@ impl<'a> Reader<'a> {
 
     /// Report a row of a tracking table that is not a tracking.
     fn reject(&mut self, reason: String, location: Location) {
+        // The row already has a diagnosis. Its path alone cannot start coverage.
+        if let Some(document) = self.columns.and_then(|cols| self.cells.get(cols.document)) {
+            self.rejected_documents.insert(PathBuf::from(document));
+        }
         self.findings.push(Finding::MalformedTrackingRow {
             text: self.cells.join(" | "),
             reason,
@@ -553,6 +636,7 @@ impl<'a> Reader<'a> {
             Outline {
                 path: self.path.to_path_buf(),
                 rows: self.rows,
+                rejected_documents: self.rejected_documents,
             },
             self.findings,
         )
@@ -1106,5 +1190,27 @@ mod tests {
 
         assert!(outline.is_empty());
         assert_eq!(findings, []);
+    }
+
+    /// Only Head title compares the written name apart from formatting and spacing.
+    ///
+    /// ´claim:outline:only-head-title-compares-the-written-name´
+    /// ´test:unit:compares-written-titles´
+    #[test]
+    fn compares_written_titles() {
+        let source = tracked_source(
+            "## Use `code` [here](doc) | “now” · `sec:fixture:first`\n\n## Second · `sec:fixture:second`\n\n**Invariant (One claim\nper row)** · `inv:fixture:wrapped`\n",
+        );
+        let table = format!(
+            "|Head|Document|Head title|Title|\n|---|---|---|---|\n\
+             |``sec:fixture:first``|``{TRACKED}``|*Use*   `code` here \\| “now”|Summary|\n\
+             |``sec:fixture:second``|``{TRACKED}``||Second|\n\
+             |``inv:fixture:wrapped``|``{TRACKED}``|Invariant (One claim per row)|Rule|\n"
+        );
+        assert_eq!(codes(&check(&table, &source)), ["stale_head_title"]);
+        let current = table.replace("||Second|", "|Second|Other|");
+        assert_eq!(check(&current, &source), []);
+        let stale = current.replace("“now”", "now");
+        assert_eq!(codes(&check(&stale, &source)), ["stale_head_title"]);
     }
 }

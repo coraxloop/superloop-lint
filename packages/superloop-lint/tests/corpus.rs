@@ -84,6 +84,8 @@
 //! | [`a_cross_owner_citation_without_brackets_fails`] | check | A citation crossing an ownership boundary must say so: written bare it fails, and the failure names the owner that minted the label and spells out the imported form to write instead — delimiters included, since a rendering without them is the one form the grammar reads as nothing. Written that way it resolves. The reader is handed the repair rather than the rule. |
 //! | [`a_head_the_registry_denies_fails_the_check`] | head | cites (´claim:head:a-head-whose-kind-contradicts-its-name-is-a-failure´) |
 //! | [`head_checks_follow_owner_activation`] | head | Head validation follows each declared owner's activation independently. |
+//! | [`manifest_coverage_follows_local_rows`] | check | Coverage starts with a local row and skips parts without labelled heads. |
+//! | [`outline_allowances_select_their_own_subjects`] | check | The manifest owner accepts one missing path and one stale label independently. |
 //! | [`an_outline_and_its_document_track_both_ways`] | check | Outline tracking holds end to end and in both directions: a matching pair passes the command, a head the outline claims going missing fails at the claiming row, and a head no row claims fails at the head with the omitting outline named beside it. Each failure points where the repair belongs. |
 //! | [`the_report_command_describes_the_graph_without_judging_it`] | cli | The report describes and never judges: an uncited mint and a dangling citation are both listed and the command still exits zero, while the check over the same tree fails that citation. A reverse lookup answers when asked, and a malformed question is a usage failure that prints nothing. |
 //! | [`a_small_declared_graph_reports_totals_orphans_dangles_and_hubs`] | graph | The report over a small declared graph is internally consistent: the totals are the mints and citations the sources carry, a citation of a name nobody minted is listed as dangling, the mints nobody cites are the orphans and not every mint is one, the hubs come back ranked by how often they are cited, and within every owner the mints cited and the mints uncited add up to the mints there are. |
@@ -4547,6 +4549,119 @@ fn head_checks_follow_owner_activation() {
             .filter(|finding| finding["code"] == "uncatalogued_head")
             .count(),
         2,
+        "{report}"
+    );
+}
+
+fn tracking_spec(root: &Path, rows: &str) {
+    let list = spec_manifest("| ``alpha.md`` |\n| ``beta.md`` |");
+    write(
+        root,
+        &format!("{SPEC_PARTS}/assembly.md"),
+        &format!("{list}\n| Head | Document | Head title |\n| --- | --- | --- |\n{rows}\n"),
+    );
+    track(root);
+}
+
+fn activate_outlines(root: &Path, allowances: &str) {
+    declare(
+        root,
+        SPEC_OWNERS,
+        FIXTURE_ENVIRONMENTS,
+        "policies = [\n\
+         { owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" },\n\
+         { owner = \"PROJECTA\", policy = \"labels.mints-kind-conform\" },\n\
+         { owner = \"PROJECTA\", policy = \"labels.heads-conform\" },\n\
+         { owner = \"PROJECTA\", policy = \"labels.outlines-conform\" },\n]\n",
+        &format!(
+            "{DECLARED_LISTS}\n[PROJECTA.\"labels.mints-kind-conform\"]\nallowances = []\n\
+             [PROJECTA.\"labels.heads-conform\"]\nallowances = []\n\
+             [PROJECTA.\"labels.outlines-conform\"]\nallowances = [\n{allowances}]\n"
+        ),
+    );
+}
+
+/// Coverage starts with a local row and skips parts without labelled heads.
+///
+/// ´claim:check:coverage-starts-with-a-local-row-and-skips-headless-parts´
+/// ´test:integration:manifest-coverage-follows-local-rows´
+#[test]
+fn manifest_coverage_follows_local_rows() {
+    let temp = tempfile::tempdir().expect("directory");
+    let root = temp.path();
+    spec_fixture(root);
+    let local = format!("| ``sec:fixture:alpha`` | ``{SPEC_PARTS}/alpha.md`` | The alpha part |");
+    let foreign = "| ``sec:fixture:elsewhere`` | ``elsewhere.md`` | Other |";
+    tracking_spec(root, &local.replace("The alpha part", "Old"));
+    let (_, inactive) = run(&["check"], root);
+    for row in inactive["findings"].as_array().expect("findings") {
+        assert_ne!(row["code"], "untracked_part");
+        assert_ne!(row["code"], "stale_head_title");
+    }
+    activate_outlines(root, "");
+    let broken = format!("{local}\n| bad | ``{SPEC_PARTS}/beta.md`` | Other |");
+    for (rows, expected) in [("", 0), (foreign, 0), (&local[..], 1), (&broken[..], 0)] {
+        tracking_spec(root, rows);
+        let (_, report) = run(&["check"], root);
+        let missing: Vec<_> = report["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .filter(|row| row["code"] == "untracked_part")
+            .collect();
+        assert_eq!(missing.len(), expected, "{report}");
+        if let Some(row) = missing.first() {
+            assert_eq!(row["location"]["line"], 8);
+        }
+    }
+    write(root, &format!("{SPEC_PARTS}/beta.md"), "Just prose.\n");
+    let (_, report) = run(&["check"], root);
+    assert!(
+        !report["findings"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .any(|row| row["code"] == "untracked_part")
+    );
+}
+
+/// The manifest owner accepts one missing path and one stale label independently.
+///
+/// ´claim:check:the-manifest-owner-accepts-one-missing-path-and-one-stale-label-independently´
+/// ´test:integration:outline-allowances-select-their-own-subjects´
+#[test]
+fn outline_allowances_select_their_own_subjects() {
+    let temp = tempfile::tempdir().expect("directory");
+    let root = temp.path();
+    spec_fixture(root);
+    activate_outlines(
+        root,
+        &format!(
+            "{{ finding = \"untracked_part\", path = \"{SPEC_PARTS}/beta.md\", maximum = 1 }},\n\
+             {{ finding = \"stale_head_title\", label = \"sec:fixture:alpha\", maximum = 1 }},\n"
+        ),
+    );
+    tracking_spec(
+        root,
+        &format!(
+            "| ``sec:fixture:alpha`` | ``{SPEC_PARTS}/alpha.md`` | Old |\n\
+             | ``inv:fixture:alpha`` | ``{SPEC_PARTS}/alpha.md`` | Old |"
+        ),
+    );
+    let (_, report) = run(&["check"], root);
+    let findings = report["findings"].as_array().expect("findings");
+    for code in ["untracked_part", "stale_head_title"] {
+        assert!(
+            findings
+                .iter()
+                .any(|row| row["code"] == code && row["tolerated"] == true),
+            "{report}"
+        );
+    }
+    assert!(
+        findings
+            .iter()
+            .any(|row| row["code"] == "stale_head_title" && row["tolerated"] != true),
         "{report}"
     );
 }

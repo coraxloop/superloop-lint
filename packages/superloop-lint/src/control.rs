@@ -507,6 +507,8 @@ pub const fn evaluation_failure(finding: &Finding) -> bool {
         | Finding::UncataloguedHead { .. }
         | Finding::MisclassifiedHead { .. }
         | Finding::UnfulfilledOutlineEntry { .. }
+        | Finding::UntrackedPart { .. }
+        | Finding::StaleHeadTitle { .. }
         | Finding::UnclaimedHead { .. }
         | Finding::DoublyClaimedHead { .. }
         | Finding::UnknownOutlineEntry { .. }

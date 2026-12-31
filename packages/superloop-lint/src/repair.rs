@@ -695,6 +695,14 @@ impl Finding {
             Self::UnfulfilledOutlineEntry { .. } => {
                 Repair::edit("Correct the head in this tracking row.")
             }
+            Self::UntrackedPart { .. } => {
+                Repair::edit(
+                    "Add a row for each of its labelled headings or move a partial outline to a separate page.",
+                )
+            }
+            Self::StaleHeadTitle { .. } => Repair::edit(
+                "Update the cell, or rename the column to Title to keep your own words.",
+            ),
             Self::UnclaimedHead { head, outline, .. } => {
                 Repair::edit(format!("Add a tracking row for {head} in {outline}."))
             }

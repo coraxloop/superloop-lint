@@ -10,14 +10,6 @@ Requests guide work on interoperability, publishing and authoring conventions. W
 
 Two builds of one commit can select different dependencies. Consider including the digest of `Cargo.lock` in `--version`. Agree on the change with the owners of the shared build identity and its readers first.
 
-### Check missing rows and titles in document outlines (S, 31 December)
-
-When a manifest lists only some parts of a document, have `labels.outlines-conform` name each part that has no row. Compare each row’s displayed title with the heading it points to.
-
-### Start Rust discovery below the repository root (M, 29 December)
-
-When the root has no manifest, start from a single outermost Cargo.toml. Check owners and dependency edges before deriving labels.
-
 ### Recognise more Rust test attributes (S, 29 December)
 
 Decide which attributes such as `#[rstest]` identify tests and how to count their cases.
@@ -91,6 +83,12 @@ Apply the index exception for the library root to the library target, not to the
 **Done when.** The same release passes cut, replay, archive and extracted acceptance.
 
 ## On request
+
+- **Outline activation.** Outline findings other than `untracked_part` and `stale_head_title` appear even where `labels.outlines-conform` is off, and no allowance can accept them there. Decide first whether the outline owner or the document owner activates `unclaimed_head`.
+
+- **Wrapped heads.** Read a line break in a head as a space. This changes which heads are found and the text in `mintless_head` allowances.
+
+- **Start Rust discovery below the repository root (M, 29 December).** When someone has such a repository, let one optional line name the Cargo manifest. Guessing by search changes the answer when a second manifest appears. Resolve inherited dependency paths beside the named manifest.
 
 - **Export one owner from fewer inputs (29 December).** Revisit `export --owner` if unrelated definition failures regularly block publication. First show that package attribution, shared definitions and internal link targets are complete for the requested owner.
 

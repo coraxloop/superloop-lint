@@ -737,6 +737,7 @@ mod tests {
             &crate::code::CodeSurface::default(),
             None,
             None,
+            None,
             &sites,
         );
         assert_eq!(analysis.resolutions().len(), 1);

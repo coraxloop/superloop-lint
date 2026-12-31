@@ -781,6 +781,26 @@ pub enum Finding {
         /// Where the claiming row stands in the outline.
         location: Location,
     },
+    /// A manifest tracks a sibling but omits this listed part.
+    UntrackedPart {
+        /// Repository path of the missing part.
+        path: String,
+        /// Where the manifest lists it.
+        location: Location,
+    },
+    /// A tracking row gives a different name for a unique head.
+    StaleHeadTitle {
+        /// The claimed label.
+        head: Label,
+        /// What the cell says.
+        title: String,
+        /// What the head says.
+        written: String,
+        /// Where the row stands.
+        location: Location,
+        /// Where the head stands.
+        declaration: Location,
+    },
     /// A tracked document carries a head no outline entry claims.
     UnclaimedHead {
         /// The head standing unclaimed.
@@ -1765,7 +1785,11 @@ impl Finding {
                 fields.insert("label".into(), Scalar(label.to_string()));
                 fields.insert("prefix".into(), Scalar(prefix.to_string()));
             }
-            Self::UnfulfilledOutlineEntry { head, .. }
+            Self::UntrackedPart { path, .. } => {
+                fields.insert("path".into(), Scalar(path.clone()));
+            }
+            Self::StaleHeadTitle { head, .. }
+            | Self::UnfulfilledOutlineEntry { head, .. }
             | Self::UnclaimedHead { head, .. }
             | Self::DoublyClaimedHead { head, .. }
             | Self::UntrackableDocument { head, .. } => {
@@ -1882,6 +1906,8 @@ impl Finding {
             | Self::DataCitationOwnerMismatch { location, .. }
             | Self::PublicSet { location, .. }
             | Self::UnfulfilledOutlineEntry { location, .. }
+            | Self::UntrackedPart { location, .. }
+            | Self::StaleHeadTitle { location, .. }
             | Self::UnclaimedHead { location, .. }
             | Self::UnknownOutlineEntry { location, .. }
             | Self::UntrackableDocument { location, .. }
@@ -2051,6 +2077,8 @@ impl Finding {
             Self::UncataloguedHead { .. } => "uncatalogued_head",
             Self::MisclassifiedHead { .. } => "misclassified_head",
             Self::UnfulfilledOutlineEntry { .. } => "unfulfilled_outline_entry",
+            Self::UntrackedPart { .. } => "untracked_part",
+            Self::StaleHeadTitle { .. } => "stale_head_title",
             Self::UnclaimedHead { .. } => "unclaimed_head",
             Self::DoublyClaimedHead { .. } => "doubly_claimed_head",
             Self::UnknownOutlineEntry { .. } => "unknown_outline_entry",
@@ -2528,6 +2556,20 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{location}: this row claims {head}, which {document} does not carry"
+            ),
+            Self::UntrackedPart { path, location } => write!(
+                formatter,
+                "{location}: Listed part {path} has no tracking row in this manifest."
+            ),
+            Self::StaleHeadTitle {
+                head,
+                title,
+                written,
+                location,
+                declaration,
+            } => write!(
+                formatter,
+                "{location}: Head title for {head} reads “{title}”. {declaration} reads “{written}”."
             ),
             Self::UnclaimedHead {
                 head,

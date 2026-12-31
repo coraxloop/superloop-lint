@@ -850,6 +850,8 @@ impl EmittingPolicy {
                 Some("labels.generated-regions-conform")
             }
             Finding::UnfulfilledOutlineEntry { .. }
+            | Finding::UntrackedPart { .. }
+            | Finding::StaleHeadTitle { .. }
             | Finding::UnclaimedHead { .. }
             | Finding::DoublyClaimedHead { .. }
             | Finding::UnknownOutlineEntry { .. }
@@ -1200,6 +1202,7 @@ pub fn maintenance_guard(
         &CodeSurface::default(),
         None,
         None,
+        None,
         &data,
     );
 
@@ -1223,6 +1226,7 @@ fn verify_assemblies(
     root: &Path,
     publications: &crate::plan::PublicationPlan,
     corpus: &crate::plan::CorpusPlan,
+    analysis: &Analysis,
 ) -> (AssemblyCounts, Vec<Finding>) {
     let mut counts = AssemblyCounts::default();
     let mut findings = Vec::new();
@@ -1241,6 +1245,7 @@ fn verify_assemblies(
             counts.parts += assembled.parts;
         }
 
+        analysis.check_parts(assembly.manifest(), &assembled.rows, &mut findings);
         findings.extend(assembly_findings);
     }
 
@@ -1428,6 +1433,7 @@ fn analyze_for_plan_unobserved(
         sources,
         code,
         Some(plan.activations().subscription("labels.heads-conform")),
+        Some(plan.activations().subscription("labels.outlines-conform")),
         Some((&reach, plan.snapshot().may_cite())),
         data,
     )

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.45.0
+
+### What may change for you
+
+- If you enable `labels.outlines-conform` and track any of a manifest’s own listed parts on that manifest, `check` may report `untracked_part`. Add a row for each labelled heading of the omitted part or move a partial outline to a separate page.
+- With the same policy active, only a column named `Head title` in a tracking table can give `stale_head_title`. Update the wording or rename the column to `Title`.
+- When you build the linter, Cargo may now select dependencies that need a newer Rust than 1.100. Update Rust if the build asks for it.
+
 ## 0.44.0
 
 ### What may change for you

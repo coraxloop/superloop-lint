@@ -299,6 +299,8 @@ impl<'a> WrittenTests<'a> {
 /// The result of checking a carrier.
 #[derive(Debug)]
 pub struct Analysis {
+    manifests: BTreeMap<PathBuf, Outline>,
+    headed: BTreeSet<PathBuf>,
     graph: ReferenceGraph,
     test_hints: BTreeMap<Location, TestHint>,
     findings: Vec<Finding>,
@@ -324,6 +326,18 @@ pub struct ResolvedCitation {
 }
 
 impl Analysis {
+    /// Compare the harvested page with the rows once assembly has verified them.
+    pub(crate) fn check_parts(
+        &self,
+        manifest: &Path,
+        parts: &[crate::assembly::PartRow],
+        findings: &mut Vec<Finding>,
+    ) {
+        if let Some(outline) = self.manifests.get(manifest) {
+            crate::outline::check_parts(outline, parts, &self.headed, findings);
+        }
+    }
+
     /// Advice for this citation, when a covered test explains the miss.
     #[must_use]
     pub(super) fn test_hint(&self, issue: &Finding) -> Option<&TestHint> {
@@ -440,7 +454,7 @@ pub fn analyze_with_policy<'a>(
     heads: Option<crate::subscribe::Subscription<'a>>,
     reach: Option<(&'a crate::layers::Reach, &'a [crate::snapshot::ReachRow])>,
 ) -> Analysis {
-    analyze_with_data_policy(adoption, sources, code, heads, reach, &[])
+    analyze_with_data_policy(adoption, sources, code, heads, None, reach, &[])
 }
 
 /// Resolve selected data values in the same pass as prose and code citations.
@@ -449,12 +463,14 @@ pub fn analyze_with_data_policy<'a>(
     sources: &[Source],
     code: &CodeSurface,
     heads: Option<crate::subscribe::Subscription<'a>>,
+    outlines: Option<crate::subscribe::Subscription<'a>>,
     reach: Option<(&'a crate::layers::Reach, &'a [crate::snapshot::ReachRow])>,
     data: &[crate::data_citation::Site],
 ) -> Analysis {
     use crate::observation::{WorkCounter as Counter, add_work};
     let mut engine = Engine::new(adoption);
     engine.head_subscription = heads;
+    engine.outline_subscription = outlines;
     engine.reach = reach;
 
     engine.seed_imported();
@@ -506,6 +522,7 @@ struct HeldCitation {
 struct Engine<'a> {
     adoption: &'a Adoption,
     head_subscription: Option<crate::subscribe::Subscription<'a>>,
+    outline_subscription: Option<crate::subscribe::Subscription<'a>>,
     reach: Option<(&'a crate::layers::Reach, &'a [crate::snapshot::ReachRow])>,
     graph: ReferenceGraph,
     test_hints: BTreeMap<Location, TestHint>,
@@ -534,6 +551,7 @@ impl<'a> Engine<'a> {
         Self {
             adoption,
             head_subscription: None,
+            outline_subscription: None,
             reach: None,
             graph: ReferenceGraph::new(),
             test_hints: BTreeMap::new(),
@@ -1199,7 +1217,14 @@ impl<'a> Engine<'a> {
             &self.minted_by_source,
         );
 
-        self.findings.extend(findings);
+        let subscription = self.outline_subscription.as_ref();
+        self.findings
+            .extend(findings.into_iter().filter(|finding| match finding {
+                Finding::StaleHeadTitle { location, .. } => {
+                    subscription.is_none_or(|policy| policy.governs(location.path()))
+                }
+                _ => true,
+            }));
     }
 
     fn lookup(&self, owner: &Owner, label: &Label) -> Option<NodeIndex> {
@@ -1242,7 +1267,30 @@ impl<'a> Engine<'a> {
         self.findings
             .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
 
+        // Keep subscribed pages until assembly verifies membership so the part
+        // list is read only once.
+        let manifests: BTreeMap<_, _> = self
+            .outlines
+            .into_iter()
+            .filter(|page| page.path().ends_with(crate::assembly::MANIFEST_FILE))
+            .filter(|page| {
+                self.outline_subscription
+                    .as_ref()
+                    .is_none_or(|subscription| subscription.governs(page.path()))
+            })
+            .map(|page| (page.path().to_owned(), page))
+            .collect();
+        let mut headed = BTreeSet::new();
+        if !manifests.is_empty() {
+            for (path, heads) in self.heads_by_source {
+                if !heads.is_empty() {
+                    headed.insert(path);
+                }
+            }
+        }
         Analysis {
+            manifests,
+            headed,
             graph: self.graph,
             test_hints: self.test_hints,
             findings: self.findings,

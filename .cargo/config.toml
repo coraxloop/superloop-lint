@@ -1,4 +1,5 @@
 [registry]
 global-min-publish-age = "7 days"
 [resolver]
+incompatible-rust-versions = "allow"
 incompatible-publish-age = "deny"

@@ -413,6 +413,8 @@ pub struct Assembled {
     pub draft: bool,
     /// How many parts the manifest listed and the directory carried.
     pub parts: usize,
+    /// Listing sites when every part was read and membership agrees both ways.
+    pub(crate) rows: Vec<PartRow>,
     /// The assembled bytes, when every listed part could be read.
     pub text: Option<String>,
 }
@@ -653,6 +655,11 @@ pub fn verify_in_corpus(
             dormant: false,
             draft,
             parts: listed.len(),
+            rows: if listed.len() == present.len() {
+                rows
+            } else {
+                Vec::new()
+            },
             text: Some(text),
         },
         findings,
@@ -779,6 +786,7 @@ const fn dormant() -> Assembled {
     Assembled {
         dormant: true,
         draft: false,
+        rows: Vec::new(),
         parts: 0,
         text: None,
     }
@@ -789,6 +797,7 @@ const fn unassembled() -> Assembled {
     Assembled {
         dormant: false,
         draft: false,
+        rows: Vec::new(),
         parts: 0,
         text: None,
     }

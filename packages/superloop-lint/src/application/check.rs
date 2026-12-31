@@ -277,7 +277,12 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
         let _observation_guard = observation_span.entered();
         {
             crate::observation::add(Counter::ChecksRun, 1);
-            verify_assemblies(root, plan.publications(), plan.topology().corpus())
+            verify_assemblies(
+                root,
+                plan.publications(),
+                plan.topology().corpus(),
+                &analysis,
+            )
         }
     };
     let mut path_reads = Vec::new();
