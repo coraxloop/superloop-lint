@@ -19,6 +19,8 @@
 //! | [`the_graph_census_refuses_invalid_required_contract_patterns`] | cli | Stars outside the last component and multiple stars in one pattern are refused. |
 //! | [`the_graph_census_refuses_invalid_required_contracts`] | cli | Malformed TOML, missing row fields and unknown contract keys are refused. |
 
+#[path = "support/cli.rs"]
+mod cli;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -92,7 +94,7 @@ fn fixture() -> Fixture {
 }
 
 fn census(fixture: &Fixture, pattern: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    cli::linter()
         .args(["census", "--root"])
         .arg(fixture.root.path())
         .arg("--declared")
@@ -106,7 +108,7 @@ fn census(fixture: &Fixture, pattern: &str) -> Output {
 }
 
 fn census_with_required_path(fixture: &Fixture, contract: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    cli::linter()
         .args(["census", "--root"])
         .arg(fixture.root.path())
         .arg("--declared")
@@ -349,7 +351,7 @@ fn the_graph_census_accepts_required_contract_rows() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/census-required-ok.toml");
     let report_path = fixture.outputs.path().join("census.json");
     let stamp_path = fixture.outputs.path().join("census.stamp");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+    let mut command = cli::linter();
     command
         .args(["census", "--root"])
         .arg(fixture.root.path())

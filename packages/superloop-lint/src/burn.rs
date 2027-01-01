@@ -1818,29 +1818,44 @@ mod tests {
     ///
     /// ´claim:burn:a-surface-opening-with-bytes-that-are-not-text-reaches-only-its-own-tree´
     /// ´test:unit:a-surface-opening-with-bytes-that-are-not-text-reaches-only-its-own-tree´
-    #[cfg(unix)]
     #[test]
     fn a_surface_opening_with_bytes_that_are_not_text_reaches_only_its_own_tree() {
-        use std::os::unix::ffi::OsStringExt as _;
+        use crate::pattern::BytePath;
 
-        let root = tempfile::tempdir().expect("temporary directory");
-        let byte_directory = root.path().join(std::ffi::OsString::from_vec(vec![0xE9]));
-        fs::create_dir(&byte_directory).expect("byte directory");
-        fs::write(byte_directory.join("a.md"), "See §1.1.\n").expect("byte source");
-        fs::create_dir(root.path().join("docs")).expect("docs directory");
-        fs::write(root.path().join("docs/b.md"), "See §2.2.\n").expect("other source");
-        let corpus = CorpusPlan::compile(root.path(), UniverseKind::AsWritten, &[]);
         let pattern = AbnfPattern::parse(r#"%xE9 [ "/" *PATHCHAR ]"#).expect("surface pattern");
-        let list = BurnList::new(
-            "section references",
-            Shape::Legacy(&[LegacyRule::SectionNumber]),
-            areas::places(&pattern),
-            Vec::new(),
-        );
-        let (taken, findings) = census(root.path(), &list, &corpus, &BTreeMap::new());
-        assert_eq!(findings, Vec::new());
-        assert_eq!(taken.files_scanned(), 1);
-        assert_eq!(taken.total(), 1);
-        assert_eq!(taken.rows()[0].path, "%E9/a.md");
+        let places = areas::places(&pattern);
+        let raw = BytePath::from_bytes(b"\xE9/a.md").expect("byte path");
+        let sibling = BytePath::from_bytes("雪/a.md".as_bytes()).expect("UTF-8 path");
+        assert!(pattern.admits_path(&raw));
+        assert!(!pattern.admits_path(&sibling));
+        assert_eq!(places, [Place::from_bytes(b"\xE9")]);
+        assert!(places[0].under(&raw));
+        assert!(!places[0].under(&sibling));
+        assert_eq!(raw.display(), "%E9/a.md");
+
+        // Some volumes require UTF-8 names. Exercise byte traversal on Linux.
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStringExt as _;
+
+            let root = tempfile::tempdir().expect("temporary directory");
+            let byte_directory = root.path().join(std::ffi::OsString::from_vec(vec![0xE9]));
+            fs::create_dir(&byte_directory).expect("byte directory");
+            fs::write(byte_directory.join("a.md"), "See §1.1.\n").expect("byte source");
+            fs::create_dir(root.path().join("docs")).expect("docs directory");
+            fs::write(root.path().join("docs/b.md"), "See §2.2.\n").expect("other source");
+            let corpus = CorpusPlan::compile(root.path(), UniverseKind::AsWritten, &[]);
+            let list = BurnList::new(
+                "section references",
+                Shape::Legacy(&[LegacyRule::SectionNumber]),
+                places,
+                Vec::new(),
+            );
+            let (taken, findings) = census(root.path(), &list, &corpus, &BTreeMap::new());
+            assert_eq!(findings, Vec::new());
+            assert_eq!(taken.files_scanned(), 1);
+            assert_eq!(taken.total(), 1);
+            assert_eq!(taken.rows()[0].path, "%E9/a.md");
+        }
     }
 }

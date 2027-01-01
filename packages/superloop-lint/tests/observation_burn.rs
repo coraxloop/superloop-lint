@@ -108,19 +108,14 @@ fn write_and_refused_maintenance_preserve_effects() {
 ///
 /// ´claim:observation:failed-maintenance-publication-discloses-possible-write´
 /// ´test:integration:failed-maintenance-publication-discloses-possible-write´
-#[cfg(target_os = "linux")]
 #[test]
 fn failed_maintenance_publication_discloses_possible_write() {
     let root = fixtures::build_mode_fixture("# One\n");
-    let full = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .expect("full device");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
         .env("RUST_LOG", "error")
         .current_dir(root.path())
         .args(["burn", "--write", "--root", "."])
-        .stdout(full)
+        .stdout(fixtures::failed_writer())
         .output()
         .expect("maintenance output");
     assert_eq!(output.status.code(), Some(1));

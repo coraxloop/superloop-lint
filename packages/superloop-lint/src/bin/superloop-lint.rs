@@ -1097,6 +1097,10 @@ fn refuse_incoherent_write(plan: WriteGuardPlan<'_>, write: bool) -> Result<(), 
 }
 
 #[cfg(test)]
+#[path = "../../tests/support/identity.rs"]
+mod image_fixture;
+
+#[cfg(test)]
 mod identity_tests {
     /// CLI exit mapping is limited to the four established statuses.
     /// ´claim:observation:selected-exit-codes-stay-stable´
@@ -1198,7 +1202,9 @@ mod identity_tests {
         let record: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(record["kind"], kind);
         assert_eq!(record["identity"]["repository"], "superloop-lint");
-        assert!(record["identity"]["artifact_sha256"].is_string());
+        let executable = std::env::current_exe().unwrap();
+        let digest = super::image_fixture::binary_digest(&executable);
+        super::image_fixture::assert_image(&record["identity"], digest.as_deref());
         assert!(record["fields"].get("payload").is_none());
         assert!(record["fields"].get("location").is_none());
     }

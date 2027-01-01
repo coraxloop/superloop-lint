@@ -10,6 +10,16 @@ use std::process::{Command, Stdio};
 #[path = "git.rs"]
 pub mod git_fixture;
 
+/// Close the reader before spawn so the first write fails.
+///
+/// # Panics
+/// Panics if the system cannot create a pipe.
+pub fn failed_writer() -> Stdio {
+    let (reader, writer) = std::io::pipe().expect("output pipe");
+    drop(reader);
+    writer.into()
+}
+
 pub fn write(root: &Path, relative: &str, text: &str) {
     let path = root.join(relative);
     fs::create_dir_all(path.parent().expect("parent")).expect("create");

@@ -20,6 +20,11 @@
 //! | [`reflowing_one_list_item_keeps_accepted_neighbors_unchanged`] | fmt | Reflowing one item leaves accepted neighboring items byte-identical and a second write changes nothing. |
 //! | [`write_mode_records_a_rejection_and_formats_the_remaining_file`] | fmt | Formatter write mode records a guard rejection for one file of a directory, formats the other, and reports both in one object with the findings status, so one unsafe source no longer costs the tree its formatting. |
 
+#[path = "support/cli.rs"]
+mod cli;
+#[path = "support/identity.rs"]
+mod identity;
+
 use std::fs;
 use std::io::{self, Write as _};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -55,7 +60,7 @@ fn construct_fixtures_have_stable_bytes() {
     ]) {
         fs::write(&path, source).expect("write construct");
         for (index, args) in [vec!["fmt"], vec!["fmt", "--check"]].into_iter().enumerate() {
-            let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+            let output = cli::linter()
                 .args(args)
                 .arg(&path)
                 .output()
@@ -79,18 +84,8 @@ fn construct_fixtures_have_stable_bytes() {
 /// ´test:integration:build-identity-survives-versions-results-and-refusals´
 #[test]
 fn build_identity_survives_versions_results_and_refusals() {
-    use sha2::{Digest, Sha256};
     let binary = env!("CARGO_BIN_EXE_superloop-lint");
-    let digest: String = Sha256::digest(fs::read(binary).expect("binary bytes"))
-        .iter()
-        .flat_map(|byte| {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            [
-                char::from(HEX[usize::from(byte >> 4)]),
-                char::from(HEX[usize::from(byte & 15)]),
-            ]
-        })
-        .collect();
+    let digest = identity::binary_digest(Path::new(binary));
     let root = tempfile::tempdir().expect("fixture");
     let path = root.path().join("clean.md");
     fs::write(&path, "A paragraph.\n").expect("source");
@@ -126,11 +121,7 @@ fn build_identity_survives_versions_results_and_refusals() {
             let identity = &value["identity"];
             assert!(identity.get("source_tree").is_some());
             assert!(value.get("runtime").is_none());
-            assert_eq!(
-                identity["artifact_sha256"], digest,
-                "{arguments:?}: {value}"
-            );
-            assert_eq!(identity["digest_absence"], serde_json::Value::Null);
+            identity::assert_image(identity, digest.as_deref());
             assert_eq!(identity["version"], env!("CARGO_PKG_VERSION"));
             assert_eq!(
                 identity["source_state"],
@@ -157,12 +148,12 @@ fn build_identity_survives_versions_results_and_refusals() {
                     value["fields"]["version"],
                     concat!("superloop-lint ", env!("CARGO_PKG_VERSION"))
                 );
-                assert!(
-                    value["message"]
-                        .as_str()
-                        .expect("message")
-                        .contains(&digest)
-                );
+                let message = value["message"].as_str().expect("message");
+                if let Some(hash) = &digest {
+                    assert!(message.contains(hash), "{message}");
+                } else {
+                    assert_absence_message(message, "no-running-image-handle");
+                }
                 assert_eq!(output.stdout, b"");
                 assert!(output.status.success());
             }
@@ -179,6 +170,14 @@ fn build_identity_survives_versions_results_and_refusals() {
     assert_eq!(output.status.code(), Some(3));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("finding report");
     assert_eq!(Some(report["identity"].clone()), held);
+}
+
+fn assert_absence_message(message: &str, reason: &str) {
+    assert!(
+        message.contains(&format!("artifact digest unavailable ({reason})")),
+        "{message}"
+    );
+    assert!(!message.contains(&format!("sha256:{reason}")), "{message}");
 }
 
 /// Execute-only installs retain version and formatter access while naming the
@@ -221,6 +220,7 @@ fn execute_only_linter_keeps_judging_with_named_digest_absence() {
         vec!["fmt", "--check", path.to_str().expect("path")],
     ] {
         let output = Command::new(&binary)
+            .env_remove("RUST_LOG")
             .args(arguments)
             .output()
             .expect("linter");
@@ -231,19 +231,21 @@ fn execute_only_linter_keeps_judging_with_named_digest_absence() {
             &output.stdout
         };
         let record: serde_json::Value = serde_json::from_slice(bytes).expect("record");
+        // Only Linux tries to read the execute-only image.
+        let reason = if cfg!(target_os = "linux") {
+            "unreadable"
+        } else {
+            "no-running-image-handle"
+        };
         assert_eq!(
-            record["identity"]["artifact_sha256"],
-            serde_json::Value::Null
+            record["identity"].get("artifact_sha256"),
+            Some(&serde_json::Value::Null)
         );
-        assert_eq!(record["identity"]["digest_absence"], "unreadable");
+        assert_eq!(record["identity"]["digest_absence"], reason);
         if record["kind"] == "version" {
             assert!(bytes.starts_with(b"{\"message\":"));
             let message = record["message"].as_str().expect("version message");
-            assert!(
-                message.contains("artifact digest unavailable (unreadable)"),
-                "{message}"
-            );
-            assert!(!message.contains("sha256:unreadable"), "{message}");
+            assert_absence_message(message, reason);
         }
     }
 }
@@ -285,7 +287,7 @@ fn code_span_pipes_preserve_every_cell() {
             (vec!["fmt"], usize::from(!stray.is_empty())),
             (vec!["fmt", "--check"], 0),
         ] {
-            let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+            let output = cli::linter()
                 .args(args)
                 .arg(&path)
                 .output()
@@ -321,7 +323,7 @@ fn code_span_pipes_preserve_every_cell() {
     ] {
         fs::write(&path, before).expect("write unsafe table");
         for args in [vec!["fmt", "--check"], vec!["fmt"]] {
-            let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+            let output = cli::linter()
                 .args(args)
                 .arg(&path)
                 .output()
@@ -354,7 +356,7 @@ fn quoted_tables_keep_their_cells() {
     .expect("write table");
     let mut once = None;
     for _ in 0..2 {
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let output = cli::linter()
             .arg("fmt")
             .arg(&path)
             .output()
@@ -369,7 +371,7 @@ fn quoted_tables_keep_their_cells() {
         once = Some(bytes);
     }
     fs::write(&path, "> |Name|Value|\n> |----|-----|\n> |one|two|three|\n").expect("extra cell");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .arg("fmt")
         .arg(&path)
         .output()
@@ -406,7 +408,7 @@ fn table_refusals_name_a_location_and_recovery() {
     ] {
         fs::write(&path, source).expect("write fixture");
         for args in [vec!["fmt", "--check"], vec!["fmt"]] {
-            let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+            let output = cli::linter()
                 .args(args)
                 .arg(&path)
                 .output()
@@ -465,7 +467,7 @@ fn refusal_locations_cross_overlay_slots() {
                 let end = start + 7;
                 fs::write(&path, &source).expect("write fixture");
                 for args in [vec!["fmt", "--check"], vec!["fmt"]] {
-                    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+                    let output = cli::linter()
                         .args(args)
                         .arg(&path)
                         .output()
@@ -525,7 +527,7 @@ fn check_reports_an_unformatted_file_without_writing_it() {
     let before = "# Heading\r\n\r\nA paragraph that is\r\nhard wrapped.\r\n";
     fs::write(&path, before).expect("write fixture");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["fmt", "--check"])
         .current_dir(root.path())
         .arg(".")
@@ -557,7 +559,7 @@ fn check_reports_an_unformatted_file_without_writing_it() {
         message.contains("line 3") && message.contains("superloop-lint fmt"),
         "{message}"
     );
-    let formatted = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let formatted = cli::linter()
         .args(["fmt", "--"])
         .arg(&path)
         .output()
@@ -570,7 +572,7 @@ fn check_reports_an_unformatted_file_without_writing_it() {
     assert_eq!(fs::read_to_string(&path).expect("read repair"), clean);
     for preserved in [clean.to_owned(), clean.replacen("\r\n", "\n", 1)] {
         fs::write(&path, &preserved).expect("write unchanged document");
-        let next = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let next = cli::linter()
             .args(["fmt", "--check"])
             .arg(&path)
             .output()
@@ -605,7 +607,7 @@ fn check_continues_after_a_guard_rejection() {
     fs::write(&rejected, rejected_before).expect("write rejected fixture");
     fs::write(&reflowable, reflowable_before).expect("write reflowable fixture");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["fmt", "--check"])
         .arg(&rejected)
         .arg(&reflowable)
@@ -692,12 +694,12 @@ fn records_every_non_guard_failure_in_check_and_write_modes() {
     permissions.set_mode(0o000);
     fs::set_permissions(&unreadable, permissions).expect("make fixture unreadable");
 
-    let check_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let check_output = cli::linter()
         .args(["fmt", "--check"])
         .arg(root.path())
         .output()
         .expect("run formatter check");
-    let write_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let write_output = cli::linter()
         .arg("fmt")
         .arg(root.path())
         .output()
@@ -806,7 +808,7 @@ fn verify_repository_walk(directory: &Path) {
         } else {
             repo.clone()
         };
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let output = cli::linter()
             .current_dir(cwd)
             .args(["fmt", "--check"])
             .arg(path)
@@ -852,13 +854,13 @@ fn traversal_failure_allows_other_files_to_be_formatted() {
     permissions.set_mode(0o000);
     fs::set_permissions(&unreadable, permissions).expect("make directory unreadable");
 
-    let check_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let check_output = cli::linter()
         .args(["fmt", "--check"])
         .arg(&reflowable)
         .arg(&unreadable)
         .output()
         .expect("run formatter check");
-    let write_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let write_output = cli::linter()
         .arg("fmt")
         .arg(&reflowable)
         .arg(&unreadable)
@@ -899,7 +901,7 @@ fn leaves_block_quotes_byte_identical_in_check_and_write_modes() {
     let before = include_str!("fixtures/fmt/blockquotes.md");
     fs::write(&path, before).expect("write fixture");
 
-    let check_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let check_output = cli::linter()
         .args(["fmt", "--check"])
         .arg(&path)
         .output()
@@ -911,7 +913,7 @@ fn leaves_block_quotes_byte_identical_in_check_and_write_modes() {
     assert_eq!(check_report["files_changed"], 0);
     assert_eq!(check_report["files_rejected"], 0);
 
-    let write_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let write_output = cli::linter()
         .arg("fmt")
         .arg(&path)
         .output()
@@ -936,7 +938,7 @@ fn leaves_reference_links_and_loose_lists_byte_identical_in_check_and_write_mode
     let before = include_str!("fixtures/fmt/references-and-lists.md");
     fs::write(&path, before).expect("write fixture");
 
-    let check_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let check_output = cli::linter()
         .args(["fmt", "--check"])
         .arg(&path)
         .output()
@@ -948,7 +950,7 @@ fn leaves_reference_links_and_loose_lists_byte_identical_in_check_and_write_mode
     assert_eq!(check_report["files_changed"], 0);
     assert_eq!(check_report["files_rejected"], 0);
 
-    let write_output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let write_output = cli::linter()
         .arg("fmt")
         .arg(&path)
         .output()
@@ -990,7 +992,7 @@ fn reflowing_one_list_item_keeps_accepted_neighbors_unchanged() {
     );
     fs::write(&path, accepted).expect("write accepted list");
     let run = |check: bool| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+        let mut command = cli::linter();
         command.arg("fmt");
         if check {
             command.arg("--check");
@@ -1033,7 +1035,7 @@ fn write_mode_records_a_rejection_and_formats_the_remaining_file() {
     fs::write(&rejected, rejected_before).expect("write rejected fixture");
     fs::write(&reflowable, reflowable_before).expect("write reflowable fixture");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .arg("fmt")
         .arg(root.path())
         .output()

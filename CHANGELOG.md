@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.45.1
+
+Nothing changes in the linter. Some of its tests assumed details of Linux: a digest of the running executable, directory names that are not UTF-8, `/dev/full` and 512-byte units for `ulimit -f`. They no longer do. With `RUST_LOG` set to `warn` or `off`, some tests also failed on Linux. Now they pass.
+
+The release instructions now ask you to review dependency changes before building and to install only a build of the selection you reviewed.
+
 ## 0.45.0
 
 ### What may change for you

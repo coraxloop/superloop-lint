@@ -20,7 +20,7 @@ mod fixtures;
 mod observation;
 
 use observation::{final_observation, stage_by_path};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 /// Project preview, write and convergence retain their effects.
 ///
@@ -147,15 +147,11 @@ fn project_refusal_retains_one_observation() {
 #[test]
 fn project_publication_failure_is_classified_once() {
     let root = fixtures::characterization_projection_fixture();
-    let full = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .expect("full device");
     let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
         .env("RUST_LOG", "off")
         .current_dir(root.path())
         .args(["project", "--write", "--root", "."])
-        .stdout(Stdio::from(full))
+        .stdout(fixtures::failed_writer())
         .output()
         .expect("project stdout failure");
     assert_eq!(output.status.code(), Some(1), "{output:?}");

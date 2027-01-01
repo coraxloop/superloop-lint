@@ -176,8 +176,13 @@
 //! | [`nondeferred_inline_owner_rewrite_is_valid`] | control | The shared envelope boundary rewrites inline owners without duplicating keys even without deferred policies, and malformed source is refused unchanged. |
 //! | [`programme_outside_checkout_names_tracked_directory_requirement`] | cli | A programme outside Git names its row and its tracked-directory requirement. |
 
+#[path = "support/cli.rs"]
+mod cli;
+#[path = "support/identity.rs"]
+mod identity;
 #[path = "support/observation_fixtures.rs"]
 mod observation_fixtures;
+use identity::byte_digest;
 use observation_fixtures::*;
 #[path = "support/observation.rs"]
 mod observation_support;
@@ -205,7 +210,7 @@ fn exported_fixture() -> RegistryDocument {
     ensure_fixture_surface(root.path());
     track(root.path());
     let out = root.path().join("registry.toml");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["export", "--owner", "PROJECTA", "--root"])
         .arg(root.path())
         .arg("--out")
@@ -620,7 +625,7 @@ fn non_utf8_python_file_has_a_finding() {
         b"# coding: latin-1\n\xff\n",
     )
     .expect("non-UTF-8 source");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["check", "--root"])
         .arg(root.path())
         .output()
@@ -715,7 +720,7 @@ fn reader_command(reader: &Path) -> Command {
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").expect("PATH"),
     ));
-    let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+    let mut command = cli::linter();
     command.env("PATH", std::env::join_paths(paths).expect("reader PATH"));
     command
 }
@@ -917,24 +922,16 @@ fn compare_prose_selection(root: &Path) {
     assert_eq!(change["kept"], "printed manual");
     assert_eq!(fs::read(&lists).expect("audit"), original);
 
-    #[cfg(target_os = "linux")]
-    {
-        let blocked = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
-            .args([
-                "burn", "--write", "--owner", "EXAMPLE", "--policy", policy, "--root",
-            ])
-            .arg(root)
-            .stderr(
-                fs::OpenOptions::new()
-                    .write(true)
-                    .open("/dev/full")
-                    .expect("full sink"),
-            )
-            .output()
-            .expect("reject failed notice");
-        assert_eq!(blocked.status.code(), Some(1));
-        assert_eq!(fs::read(&lists).expect("notice before write"), original);
-    }
+    let blocked = cli::linter()
+        .args([
+            "burn", "--write", "--owner", "EXAMPLE", "--policy", policy, "--root",
+        ])
+        .arg(root)
+        .stderr(observation_fixtures::failed_writer())
+        .output()
+        .expect("reject failed notice");
+    assert_eq!(blocked.status.code(), Some(1));
+    assert_eq!(fs::read(&lists).expect("notice before write"), original);
     let written = maintain_pair(root, "--write", "EXAMPLE", policy);
     assert_eq!(
         written["targets"][0]["removed"][0]["kept"],
@@ -975,7 +972,7 @@ fn failed_prose_read_preserves_the_list() {
     let lists = root.path().join(".linter/lists.toml");
     let policy = "legacy.section-references";
     let maintain = |mode: &str| {
-        Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        cli::linter()
             .args([
                 "burn", mode, "--owner", "EXAMPLE", "--policy", policy, "--root",
             ])
@@ -1332,7 +1329,7 @@ fn foreign_definition_failure_blocks_append() {
     write(root.path(), "docs/one.md", "## One · `sec:fixture:one`\n");
     track(root.path());
     let run = || {
-        Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        cli::linter()
             .args([
                 "burn", "--append", "--owner", "DEMO", "--policy", policy, "--root",
             ])
@@ -1592,7 +1589,7 @@ fn unusable_python_readers_refuse_before_publication() {
                 &std::env::var_os("PATH").expect("PATH"),
             ))
             .collect::<Vec<_>>();
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let output = cli::linter()
             .env("PATH", std::env::join_paths(paths).expect("reader PATH"))
             .env("FIXTURE_PYTHON_VERSION", "9.8.7-final0")
             .env(variable, "1")
@@ -1616,7 +1613,7 @@ fn unusable_python_readers_refuse_before_publication() {
 }
 
 fn check_carrier(root: &Path) -> (std::process::Output, serde_json::Value) {
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["check", "--root"])
         .arg(root)
         .output()
@@ -2084,7 +2081,7 @@ fn python_docstrings_participate_in_production_resolution() {
             tests[0].location().offset(),
             source.find("def test_").expect("test offset")
         );
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let output = cli::linter()
             .env("LC_ALL", "C")
             .args(["check", "--root"])
             .arg(root.path())
@@ -2251,7 +2248,7 @@ fn python_source_boundaries_are_explicit() {
     }
     write(root.path(), "ci/test_docstring_carrier.py", fixture);
     track(root.path());
-    let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+    let mut command = cli::linter();
     command
         .args([
             "fix",
@@ -2320,7 +2317,7 @@ fn assert_missing_python_refusal(root: &Path) {
         "{fallback:?}"
     );
     fs::remove_file(commands.path().join("python")).expect("remove fallback");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .env("PATH", commands.path())
         .args(["check", "--root"])
         .arg(root)
@@ -2364,7 +2361,7 @@ fn python_fix_repairs_only_safe_docstring_shapes() {
     write(root.path(), "ci/test_prose.py", prose);
     write(root.path(), "ci/test_inline.py", inline);
     track(root.path());
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args([
             "fix",
             "--profile",
@@ -2895,6 +2892,7 @@ fn a_file_size_limit_keeps_the_original_bytes() {
     let root = tempfile::tempdir().expect("folder");
     let run_limited = |limit: &str, args: &[&str]| {
         Command::new("sh")
+            .env_remove("RUST_LOG")
             .current_dir(root.path())
             .args([
                 "-c",
@@ -2931,7 +2929,27 @@ fn a_file_size_limit_keeps_the_original_bytes() {
                 .to_string_lossy()
                 .starts_with(".publication-staged-"))
     );
-    let original = "## Hi\nText.\n".repeat(42);
+    // One unit of sh's file limit can be 512 or 1024 bytes. Measure it with
+    // the same shell so only the formatted text crosses the limit.
+    let probe = Command::new("sh")
+        .current_dir(root.path())
+        .args([
+            "-c",
+            r#"trap "" XFSZ; ulimit -f 1 || exit 2; printf "%01025d" 0 > probe"#,
+        ])
+        .output()
+        .expect("measure shell file limit");
+    // printf should fail at the limit, so judge the bytes it managed to write.
+    let stderr = String::from_utf8_lossy(&probe.stderr);
+    let size = fs::metadata(root.path().join("probe"))
+        .unwrap_or_else(|error| panic!("cannot read probe size: {error}; sh: {stderr}"))
+        .len();
+    let rows = match size {
+        512 => 42,
+        1024 => 84,
+        bytes => panic!("expected a 512 or 1024 byte limit, got {bytes} bytes; sh: {stderr}"),
+    };
+    let original = "## Hi\nText.\n".repeat(rows);
     write(root.path(), "note.md", &original);
     let result = run_limited("1", &["fmt", "note.md"]);
     assert_eq!(result.status.code(), Some(3));
@@ -3302,7 +3320,7 @@ fn an_exported_code_font_title_round_trips() {
     ensure_fixture_surface(root.path());
     track(root.path());
     let out = root.path().join("registry.toml");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["export", "--owner", "PROJECTA", "--root"])
         .arg(root.path())
         .arg("--out")
@@ -3335,7 +3353,7 @@ fn export_refuses_a_head_with_no_words() {
     ensure_fixture_surface(root.path());
     track(root.path());
     let out = root.path().join("registry.toml");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["export", "--owner", "PROJECTA", "--root"])
         .arg(root.path())
         .arg("--out")
@@ -3372,7 +3390,7 @@ fn two_exports_over_one_tree_are_byte_identical() {
     let left = root.path().join("left.toml");
     let right = root.path().join("right.toml");
     for out in [&left, &right] {
-        let result = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let result = cli::linter()
             .args(["export", "--owner", "PROJECTA", "--root"])
             .arg(root.path())
             .arg("--out")
@@ -3404,7 +3422,7 @@ fn an_export_refuses_an_unknown_owner() {
     ensure_fixture_surface(root.path());
     track(root.path());
     let out = root.path().join("unknown.toml");
-    let result = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let result = cli::linter()
         .args(["export", "--owner", "UNSEEN", "--root"])
         .arg(root.path())
         .arg("--out")
@@ -3431,7 +3449,7 @@ fn an_export_refuses_an_unknown_owner() {
 fn export_refuses_bad_configuration_and_output_path() {
     let root = tempfile::tempdir().expect("temporary directory");
     let out = root.path().join("labels.toml");
-    let absent = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let absent = cli::linter()
         .args(["export", "--owner", "PROJECTA", "--root"])
         .arg(root.path())
         .arg("--out")
@@ -3446,7 +3464,7 @@ fn export_refuses_bad_configuration_and_output_path() {
     ensure_fixture_surface(root.path());
     track(root.path());
     let unwritable = root.path().join("missing/labels.toml");
-    let failed = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let failed = cli::linter()
         .args(["export", "--owner", "PROJECTA", "--root"])
         .arg(root.path())
         .arg("--out")
@@ -3481,7 +3499,7 @@ fn export_build_mode_publishes_report_and_stamp() {
     let out = root.path().join("labels.toml");
     let report = root.path().join("report.json");
     let stamp = root.path().join("stamp");
-    let result = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let result = cli::linter()
         .args(["export", "--owner", "PROJECTA", "--root"])
         .arg(root.path())
         .arg("--out")
@@ -3805,7 +3823,7 @@ fn imported_alias_cannot_hide_a_local_package_without_naming() {
 fn format_namespaces_refuse_foreign_identities_before_checking() {
     let root = tempfile::tempdir().expect("temporary namespace fixture");
     let check = |root: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        cli::linter()
             .env("RUST_LOG", "error")
             .args(["check", "--root"])
             .arg(root)
@@ -4005,7 +4023,6 @@ fn an_imported_owner_with_a_partition_is_refused() {
         )
     }));
 }
-use sha2::{Digest, Sha256};
 
 fn index_adoption(
     packages: &[Package],
@@ -5662,7 +5679,7 @@ fn the_check_command_emits_json_and_exits_clean() {
     track(root.path());
     ensure_fixture_surface(root.path());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["check", "--root"])
         .arg(root.path())
         .output()
@@ -5703,7 +5720,7 @@ fn the_check_command_reports_elapsed_micros() {
     track(root.path());
     ensure_fixture_surface(root.path());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["check", "--root"])
         .arg(root.path())
         .output()
@@ -5733,7 +5750,7 @@ fn the_check_command_exits_nonzero_on_findings() {
     track(root.path());
     ensure_fixture_surface(root.path());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["check", "--root"])
         .arg(root.path())
         .output()
@@ -5881,7 +5898,7 @@ fn protect_member_lists(sparse: bool) {
         return;
     }
     fs::remove_file(root.join("packages/demo/Cargo.toml")).expect("lose member");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["burn", "--write", "--root"])
         .arg(root)
         .output()
@@ -5969,10 +5986,7 @@ fn follow(repair: &serde_json::Value, field: &str) -> serde_json::Value {
         .iter()
         .map(|word| word.as_str().expect("literal argument"));
     assert_eq!(words.next(), Some("superloop-lint"));
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
-        .args(words)
-        .output()
-        .expect("execute repair");
+    let output = cli::linter().args(words).output().expect("execute repair");
     assert!(!output.stdout.is_empty(), "{repair} {field} {output:?}");
     assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
     serde_json::from_slice(&output.stdout).expect("command report")
@@ -5982,7 +5996,7 @@ fn follow(repair: &serde_json::Value, field: &str) -> serde_json::Value {
 fn run(arguments: &[&str], root: &Path) -> (Option<i32>, serde_json::Value) {
     ensure_fixture_surface(root);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(arguments)
         .arg("--root")
         .arg(root)
@@ -6021,7 +6035,7 @@ fn declare_fixture_profile(root: &Path, policy: &str) {
 
 fn assert_relative_previews(directory: &tempfile::TempDir, root: &Path) {
     for (cwd, input) in [(root, "."), (directory.path(), "-reader's copy")] {
-        let diagnostic = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let diagnostic = cli::linter()
             .current_dir(cwd)
             .args(["check", &format!("--root={input}")])
             .output()
@@ -6331,7 +6345,7 @@ fn append_admits_spdx_path_without_remaining_failure() {
         "namespace = \"class.linter.policy.spdx\"\nversion = [1, 0, 0]\n[set.identifier]\ngpl = \"GPL-3.0-or-later\"\n[set.copyright]\nfixture = \"2026 Fixture contributors\"\n[owners.PROJECTA.identifier]\nexclude = []\npartitions = [{ name = \"all\", identifier = \"gpl\", pattern = '*VCHAR' }]\n[owners.PROJECTA.copyright]\nexclude = []\npartitions = [{ name = \"all\", copyright = \"fixture\", pattern = '*VCHAR' }]\n",
     );
     track(root.path());
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["burn", "--append", "--root"])
         .arg(root.path())
         .output()
@@ -7515,7 +7529,7 @@ fn public_pack_fixture() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
 
 /// Run a check under the superloop-pack command-contract inputs.
 fn run_public_pack(root: &Path, input: &Path) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    cli::linter()
         .arg("--public-pack")
         .arg("--burn-input")
         .arg(input)
@@ -7714,11 +7728,9 @@ fn run_build_check_with_filter(
     stamp: &Path,
     filter: Option<&str>,
 ) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+    let mut command = cli::linter();
     if let Some(filter) = filter {
         command.env("RUST_LOG", filter);
-    } else {
-        command.env_remove("RUST_LOG");
     }
     command
         .args(["check", "--root"])
@@ -7742,7 +7754,7 @@ use observation_support::{final_observation, stderr_records};
 #[test]
 fn check_observation_covers_admission_and_publication() {
     let root = build_mode_fixture("## Head · `sec:fixture:head`\n\nCites (`sec:fixture:head`).\n");
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .env("RUST_LOG", "info")
         .args(["check", "--root"])
         .arg(root.path())
@@ -7806,11 +7818,9 @@ fn check_observation_survives_filters_and_configuration_refusal() {
         Some("superloop-lint-observation=off"),
         Some("superloop-lint-observation=trace"),
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+        let mut command = cli::linter();
         if let Some(filter) = filter {
             command.env("RUST_LOG", filter);
-        } else {
-            command.env_remove("RUST_LOG");
         }
         let output = command
             .args(["check", "--root"])
@@ -7849,11 +7859,9 @@ fn check_observation_survives_filters_and_configuration_refusal() {
         (Some("warn"), true, false),
         (None, false, false),
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_superloop-lint"));
+        let mut command = cli::linter();
         if let Some(filter) = filter {
             command.env("RUST_LOG", filter);
-        } else {
-            command.env_remove("RUST_LOG");
         }
         if debug {
             command.arg("--debug");
@@ -7974,14 +7982,14 @@ fn a_nonempty_build_stamp_is_preserved_and_refused() {
 fn incomplete_and_writing_output_pairs_are_usage_errors() {
     let output = tempfile::tempdir().expect("output directory");
     let report = output.path().join("check.json");
-    let lone = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let lone = cli::linter()
         .args(["check", "--write-report"])
         .arg(&report)
         .output()
         .expect("lone report");
     assert_eq!(lone.status.code(), Some(2));
     let stamp = output.path().join("check.stamp");
-    let single = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let single = cli::linter()
         .args(["check", "--write-stamp"])
         .arg(&stamp)
         .output()
@@ -7991,7 +7999,7 @@ fn incomplete_and_writing_output_pairs_are_usage_errors() {
         (std::path::Path::new(""), stamp.as_path(), "--write-report"),
         (report.as_path(), std::path::Path::new(""), "--write-stamp"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let output = cli::linter()
             .arg("check")
             .arg("--write-report")
             .arg(report_path)
@@ -8012,7 +8020,7 @@ fn incomplete_and_writing_output_pairs_are_usage_errors() {
         vec!["fmt"],
         vec!["assemble", "--write"],
     ] {
-        let write = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let write = cli::linter()
             .args(&args)
             .arg("--write-report")
             .arg(&report)
@@ -8028,7 +8036,7 @@ fn incomplete_and_writing_output_pairs_are_usage_errors() {
     assert_eq!(alias.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&alias.stderr).contains("aliased checker outputs"));
     assert!(!report.exists());
-    let retired_text = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let retired_text = cli::linter()
         .args(["check", "--text"])
         .output()
         .expect("retired argument");
@@ -8059,8 +8067,7 @@ fn an_absent_declaration_refuses_without_running_the_command() {
     );
     track(root.path());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
-        .env_remove("RUST_LOG")
+    let output = cli::linter()
         .args(["check", "--root"])
         .arg(root.path())
         .output()
@@ -8131,7 +8138,7 @@ fn a_refused_snapshot_exits_one_with_an_empty_stdout() {
     );
 
     for command in ["check", "burn", "coverage", "shape"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let output = cli::linter()
             .args([command, "--root"])
             .arg(root.path())
             .output()
@@ -8176,7 +8183,7 @@ fn a_dependent_policy_without_label_prerequisites_refuses_loudly() {
         ("fix-todo", &["fix", "--profile", "todo"][..]),
         ("burn-audit", &["burn", "--audit"][..]),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let output = cli::linter()
             .env("RUST_LOG", "error")
             .args(arguments)
             .args(["--root"])
@@ -8223,7 +8230,7 @@ fn a_parsed_snapshot_that_disagrees_is_judged_rather_than_refused() {
     );
     track(root.path());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["check", "--root"])
         .arg(root.path())
         .output()
@@ -8277,7 +8284,7 @@ fn a_writing_mode_refuses_a_declaration_that_disagrees_with_the_tree() {
     track(root.path());
 
     for command in ["burn", "project", "assemble"] {
-        let refused = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let refused = cli::linter()
             .args([command, "--root"])
             .arg(root.path())
             .arg("--write")
@@ -8287,7 +8294,7 @@ fn a_writing_mode_refuses_a_declaration_that_disagrees_with_the_tree() {
         assert_eq!(refused.status.code(), Some(1), "{command}");
         assert!(refused.stdout.is_empty(), "{command}");
 
-        let read_only = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let read_only = cli::linter()
             .args([command, "--root"])
             .arg(root.path())
             .output()
@@ -8364,18 +8371,6 @@ fn a_title_minting_the_departed_document_kind_fails_at_the_catalogue() {
     assert_eq!(repaired["heads_validated"], 1);
 }
 
-/// The lowercase SHA-256 spelling used by every byte oracle.
-fn byte_digest(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-
-    let mut digest = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
-        digest.push(char::from(HEX[usize::from(byte >> 4)]));
-        digest.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    digest
-}
-
 /// Frozen semantic bytes exclude runtime evidence as well as build identity.
 ///
 /// # Panics
@@ -8385,10 +8380,7 @@ fn byte_digest(bytes: &[u8]) -> String {
 /// ´test:integration:frozen-oracles-exclude-runtime-evidence´
 #[test]
 fn frozen_oracles_exclude_runtime_evidence() {
-    let version = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
-        .arg("--version")
-        .output()
-        .expect("version");
+    let version = cli::linter().arg("--version").output().expect("version");
     let record: serde_json::Value = serde_json::from_slice(&version.stderr).expect("record");
     let identity = serde_json::to_string(&record["identity"]).expect("identity");
     let bytes = format!(
@@ -8409,10 +8401,8 @@ fn frozen_bytes(name: &str, bytes: &[u8], expected_len: usize, expected_digest: 
     let bytes = if bytes.starts_with(b"{\"identity\":") {
         let value: serde_json::Value = serde_json::from_slice(bytes).expect("identified report");
         assert_eq!(value["identity"]["schema"], 1);
-        assert_eq!(
-            value["identity"]["artifact_sha256"],
-            byte_digest(&fs::read(env!("CARGO_BIN_EXE_superloop-lint")).expect("binary bytes"))
-        );
+        let digest = identity::binary_digest(Path::new(env!("CARGO_BIN_EXE_superloop-lint")));
+        identity::assert_image(&value["identity"], digest.as_deref());
         // Consume only provenance values, retaining the semantic bytes verbatim.
         // Runtime contains a nested object, so a first-brace search is not enough.
         let mut remaining = &bytes[1..];
@@ -8790,7 +8780,7 @@ fn exclusive_checkout_ignores_pipes_but_reports_replaced_files() {
         let stamp = published.path().join("stamp");
         let report = published.path().join("report.json");
         fs::write(&stamp, "previous").expect("previous success");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        let mut child = cli::linter()
             .args(["check", "--root"])
             .arg(root.path())
             .arg("--write-report")
@@ -9050,7 +9040,7 @@ fn python_repairs_need_a_complete_owner_census() {
     };
     assert!(sibling_repair().get("argv").is_none());
     let repair = || {
-        Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+        cli::linter()
             .args([
                 "fix",
                 "--profile",
@@ -9236,7 +9226,7 @@ fn a_workspace_error_holds_python_edits() {
     );
     write(root.path(), "lost/Cargo.toml", "[package\n");
     track(root.path());
-    let repaired = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let repaired = cli::linter()
         .args([
             "fix",
             "--profile",
@@ -9546,7 +9536,7 @@ fn assembly_requires_a_readable_directory_inventory() {
     let output = tempfile::tempdir().expect("publication");
     let stamp = output.path().join("stamp");
     fs::write(&stamp, "old stamp").expect("prior stamp");
-    let result = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let result = cli::linter()
         .args(["assemble", "--write-report"])
         .arg(output.path().join("report.json"))
         .arg("--write-stamp")
@@ -9660,7 +9650,7 @@ fn verify_linked_writers() {
             symlink(&external, destination).expect("link");
             let saved = tree(other.path());
             let (exit, report) = if args[0] == "fmt" {
-                let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+                let output = cli::linter()
                     .arg("fmt")
                     .arg(&file)
                     .output()
@@ -9923,7 +9913,7 @@ fn citation_sites_preserve_resolved_addresses() {
     );
     ensure_fixture_surface(root.path());
     track(root.path());
-    let output = Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    let output = cli::linter()
         .args(["citation-sites", "--root"])
         .arg(root.path())
         .output()
@@ -9934,10 +9924,8 @@ fn citation_sites_preserve_resolved_addresses() {
         String::from_utf8_lossy(&output.stderr)
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("protocol");
-    assert_eq!(
-        report["identity"]["artifact_sha256"],
-        byte_digest(&fs::read(env!("CARGO_BIN_EXE_superloop-lint")).expect("binary bytes"))
-    );
+    let digest = identity::binary_digest(Path::new(env!("CARGO_BIN_EXE_superloop-lint")));
+    identity::assert_image(&report["identity"], digest.as_deref());
     assert_eq!(
         report,
         serde_json::json!({
@@ -10697,7 +10685,7 @@ fn programme_outside_checkout_names_tracked_directory_requirement() {
 }
 
 fn programme_command(root: &Path, arguments: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_superloop-lint"))
+    cli::linter()
         .env("RUST_LOG", "info")
         .args(arguments)
         .arg("--root")
