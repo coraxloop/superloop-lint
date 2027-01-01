@@ -9,6 +9,9 @@
 //! |------|------|-------|
 //! | [`refused_patterns_end_to_end`] | refused | Check reports a selected word, append records one counted allowance, and check then passes with the finding tolerated. Check and maintenance preserve typed refusal counts through the command surface. |
 
+#[path = "support/labels.rs"]
+mod labels;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -20,6 +23,18 @@ fn write(root: &Path, path: &str, text: &str) {
     let target = root.join(path);
     fs::create_dir_all(target.parent().expect("fixture parent")).expect("create fixture directory");
     fs::write(target, text).expect("write fixture file");
+}
+
+fn activate(root: &Path, owners: &[&str]) {
+    let policies = labels::syntax_only(
+        owners,
+        r#"{ owner = "DEMO", policy = "labels.refused-patterns" }"#,
+    );
+    write(
+        root,
+        ".linter/policies.toml",
+        &format!("namespace = \"org.example.linter.policies\"\nversion = [1, 0, 0]\n{policies}"),
+    );
 }
 
 fn fixture() -> tempfile::TempDir {
@@ -35,11 +50,7 @@ fn fixture() -> tempfile::TempDir {
         ".linter/environments.toml",
         "namespace = \"org.example.linter.environments\"\nversion = [1, 0, 0]\nreserved_kinds = []\nreserved_extensions = []\nenvironments = []\nextensions = []\n",
     );
-    write(
-        root.path(),
-        ".linter/policies.toml",
-        "namespace = \"org.example.linter.policies\"\nversion = [1, 0, 0]\npolicies = [{ owner = \"DEMO\", policy = \"labels.mints-well-formed\" }, { owner = \"DEMO\", policy = \"labels.refused-patterns\" }]\n",
-    );
+    activate(root.path(), &["DEMO"]);
     write(
         root.path(),
         ".linter/lists.toml",
@@ -224,16 +235,7 @@ fn owner_and_carrier_filtering() {
             "{ name = \"declarations\", owner = \"DEMO\", pattern = '(%s\"README.md\" / %s\".linter\" [ \"/\" *VCHAR ])' }, { name = \"other\", owner = \"OTHER\", pattern = '%s\"docs\" [ \"/\" *VCHAR ]' }",
         );
     write(root.path(), ".linter/owners.toml", &owners);
-    let policies =
-        fs::read_to_string(root.path().join(".linter/policies.toml")).expect("policy activations");
-    write(
-        root.path(),
-        ".linter/policies.toml",
-        &policies.replace(
-            "policies = [",
-            "policies = [{ owner = \"OTHER\", policy = \"labels.mints-well-formed\" }, ",
-        ),
-    );
+    activate(root.path(), &["DEMO", "OTHER"]);
     let lists =
         fs::read_to_string(root.path().join(".linter/lists.toml")).expect("allowance lists");
     write(

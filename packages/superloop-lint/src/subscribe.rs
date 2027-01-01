@@ -102,7 +102,7 @@ impl<'a> Subscription<'a> {
         Subscription::planned(partitions, Some(owners))
     }
 
-    /// Decide whether this policy applies to the repository-relative file.
+    /// Return the active owner of the repository-relative file.
     ///
     /// The path is attributed by the declared partition: exactly one row must
     /// account it, and the subscription consulted is that row's owner's. A
@@ -110,14 +110,11 @@ impl<'a> Subscription<'a> {
     /// more than one does — is not governed, because the partition verdict has
     /// already named the defect and no fallback attribution is invented here.
     #[must_use]
-    pub fn governs(&self, path: &Path) -> bool {
+    pub fn governing(&self, path: &Path) -> Option<&str> {
         let routed = &self.routed;
 
-        let Some(candidate) =
-            crate::pattern::path_bytes(path).and_then(|bytes| BytePath::from_bytes(bytes).ok())
-        else {
-            return false;
-        };
+        let candidate =
+            crate::pattern::path_bytes(path).and_then(|bytes| BytePath::from_bytes(bytes).ok())?;
 
         let mut rows = routed
             .partitions
@@ -127,9 +124,16 @@ impl<'a> Subscription<'a> {
         match (rows.next(), rows.next()) {
             (Some(row), None) => routed
                 .owners
-                .is_some_and(|owners| owners.contains(row.owner.as_str())),
-            _ => false,
+                .filter(|owners| owners.contains(row.owner.as_str()))
+                .map(|_| row.owner.as_str()),
+            _ => None,
         }
+    }
+
+    /// Decide whether this policy applies to the repository-relative file.
+    #[must_use]
+    pub fn governs(&self, path: &Path) -> bool {
+        self.governing(path).is_some()
     }
 }
 

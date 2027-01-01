@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.47.0
+
+### What may change for you
+
+- You have to do something if you enabled `labels.mints-well-formed` for an owner and left any of the seven label checks off. First update the linter everywhere you check the repository. Versions 0.46.0 and earlier refuse the new key. Run `check` as shown in the [upgrade guide](packages/superloop-lint/README.md#choose-label-checks). It fails and prints the edits for the whole repository. To keep all seven checks, copy the activations and list tables. To leave checks off, copy the `omitted_label_checks` assignment. The declaration versions stay the same.
+- You need do nothing if each owner has all seven checks on or leaves label checks off entirely. Owners without label checks get no reminder. Review those owners if you rely on checks in Rust comments or Python test docstrings.
+- You may see fewer findings about duplicate labels, reserved kinds, citations and generated regions. The owner of the file you would edit chooses each check. Comment syntax findings now belong to `labels.mints-well-formed`. Constant pin findings count under `projection.constant-pins-current`.
+
 ## 0.46.0
 
 ### What may change for you

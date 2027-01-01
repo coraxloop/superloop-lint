@@ -183,6 +183,9 @@ pub struct CheckReport {
     /// configuration; every compiled command plan carries it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub configuration: Option<ConfigurationCounts>,
+    /// A hidden open fence still prevents a complete citation census.
+    #[serde(skip)]
+    pub(crate) incomplete_commentary: Vec<String>,
     /// Findings in groups from successive checks.
     pub findings: Vec<ReportedFinding>,
 }
@@ -364,6 +367,7 @@ impl CheckReport {
             burn,
             layers,
             configuration,
+            incomplete_commentary: Vec::new(),
             findings,
         }
     }

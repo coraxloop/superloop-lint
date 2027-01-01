@@ -178,11 +178,10 @@ pub const DECLARED_OWNERS: &str = "root_owner = \"PROJECTA\"\nowners = [\"PROJEC
     may_cite = []\n";
 
 /// The activation file a declared fixture starts from.
-pub const DECLARED_POLICIES: &str =
-    "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n";
+pub const DECLARED_POLICIES: &str = "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }, { owner = \"PROJECTA\", policy = \"labels.mints-unique\" }]\nomitted_label_checks = [{ owners = [\"PROJECTA\"], policies = [\"labels.mints-kind-conform\", \"labels.citations-local-resolve\", \"labels.citations-import-form\", \"labels.citations-imported-resolve\", \"labels.citations-layer-conform\", \"labels.generated-regions-conform\"] }]\n";
 
 /// The list file a declared fixture starts from.
-pub const DECLARED_LISTS: &str = "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n";
+pub const DECLARED_LISTS: &str = "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n[PROJECTA.\"labels.mints-unique\"]\nallowances = []\n";
 
 pub fn build_mode_fixture(source: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("temporary corpus");

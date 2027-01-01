@@ -75,6 +75,7 @@ policies = [
   { owner = "DEMO", policy = "profile.tests-conform" },
   { owner = "DEMO", policy = "projection.test-matrices-current" },
 ]
+omitted_label_checks = [{ owners = ["DEMO"], policies = ["labels.mints-unique", "labels.mints-kind-conform", "labels.citations-local-resolve", "labels.citations-import-form", "labels.citations-imported-resolve", "labels.citations-layer-conform", "labels.generated-regions-conform"] }]
 EOF
 cat > .linter/lists.toml <<'EOF'
 namespace = "class.linter.lists"
@@ -117,9 +118,9 @@ ignore = [{ name = "vendored", pattern = '%s"vendor/" *PATHCHAR' }]
 
 In owners, give that owner the whole tree with `*PATHCHAR`. Keep the environment file as written for ordinary Markdown.
 
-Even with only `labels.mints-well-formed`, a citation that fails to resolve can fail `check`. An allowance requires an active owner and policy pair.
+DEMO names the seven checks it leaves off so you can see what a passing result covers. Owners that leave off the same checks can share a row. Remove each check as you enable it. Remove the owner when all seven are on. An allowance requires an active owner and policy pair.
 
-Begin with just `labels.mints-well-formed` in policies and its one table in lists. Stage the declarations and any new files you want checked. Run `check` as above. Each owner and policy together form a maintenance pair. To keep today’s eligible findings temporarily, inspect the audit, append only for that pair and review the diff before committing it.
+To start with syntax alone, keep the omissions row and the syntax activation with its list table. Stage the declarations and any new files you want checked. Run `check` as above. Each owner and policy together form a maintenance pair. To keep today’s eligible findings temporarily, inspect the audit, append only for that pair and review the diff before committing it.
 
 ```sh
 audit=$(mktemp)
@@ -190,13 +191,33 @@ for row in json.load(sys.stdin)["findings"]:
 
 If you meant a different test, check its documented label before editing the citation. Pass `--allow-dirty` to `fix` only if you intend to review a mixed diff. To reduce a limit after fixing the listed sites, use `burn --audit` for the same owner and policy and review the proposed reduction before running `burn --write`.
 
-A policy applies to a file when the owner of the file you would edit to fix the finding has activated that policy. Seven label policies still report wherever the linter reads labels, even if nobody activated them: `labels.mints-unique`, `labels.mints-kind-conform`, `labels.citations-local-resolve`, `labels.citations-imported-resolve`, `labels.citations-import-form`, `labels.citations-layer-conform` and `labels.generated-regions-conform`. The linter reads comments in Rust sources and Python tests for every owner and warns there about malformed labels. A package can contain files with different owners. Enable test, claim and to-do checks for the owner of the source file. Enable the folder matrix for the owner of its README. Tests in other owners’ files still supply rows. A name such as `parses_URL` gives no label and no row, and only an owner with `profile.tests-conform` hears of it.
+A policy applies to a file when the owner of the file you would edit to fix the finding has activated that policy. The linter reads comments in Rust sources and Python tests for every owner. Near misses, unclosed commentary fences, malformed commentary citations and unwarranted commentary mints belong to `labels.mints-well-formed`. Citations and generated occurrences belong to their respective policies. An incomplete read still blocks answers that need it. Remove a check’s name from `omitted_label_checks` and run `check`. It prints the rows and tables to add. A package can contain files with different owners. Enable test, claim and to-do checks for the owner of the source file. Enable the folder matrix for the owner of its README. Tests in other owners’ files still supply rows. A name such as `parses_URL` gives no label and no row, and only an owner with `profile.tests-conform` hears of it.
 
 With `profile.tests-conform`, `check` looks for tests outside the selected files. Rust functions count when an attribute path ends in the segment `test`, as in `#[tokio::test]`. Each qualifying function counts once. For example, `#[rstest] fn doubles(#[case] n: u8) { assert_eq!(n + n, 2 * n); }` contributes no test. A Rust file that does not parse is passed over without a finding. While a workspace manifest has a fault, `check` does not look for unread tests. If an owner has no selected Rust file, `unread_tests` names one example and counts the others. Otherwise each omitted Rust test file gets its own finding. Move tests under `src/` or `tests/` in a package the root manifest includes. For a nested workspace, running beside its manifest requires its own configuration and covers only that tree.
 
 In `as-written`, `check` does not look for unread tests while a folder cannot be read. For Python, `check` reports one example and a count only when an owner has files named `test_*.py` or `*_test.py` and no Python test file was selected. It checks these names without starting Python. Rename helpers or move tests under `ci/` or `tests/` with the prefix `test_`.
 
 An allowance names the example path and counts all files it represents. A larger group exceeds the allowance. Review the whole owner and policy before accepting growth with `superloop-lint burn --append --owner OWNER --policy profile.tests-conform`. When the example changes, review the new path and retire unused capacity with `burn --write`. Restore access to unreadable files first.
+
+### Choose label checks
+
+Update every copy of the linter before adding `omitted_label_checks`. To read the edits without JSON escapes, run
+
+```sh
+superloop-lint check --root . | python3 -c 'import json, sys
+for f in json.load(sys.stdin)["findings"]:
+    if f["code"] == "omitted_label_checks": print(f["message"], "\n")'
+```
+
+|Check|What it checks|
+|-----|--------------|
+|`labels.mints-unique`|A label has one definition in its owner.|
+|`labels.mints-kind-conform`|Written labels respect reserved kinds.|
+|`labels.citations-local-resolve`|Local citations reach a definition.|
+|`labels.citations-import-form`|Imports stand in parentheses and name another owner.|
+|`labels.citations-imported-resolve`|Imported citations resolve in the named owner.|
+|`labels.citations-layer-conform`|Imports follow the declared dependency direction.|
+|`labels.generated-regions-conform`|Generated regions cite labels correctly.|
 
 ### Refresh a matrix · `sec:indexlinter:refresh-a-matrix`
 
@@ -454,7 +475,7 @@ A first-level Markdown heading is read as the environment `Document`, irrespecti
 
 By default, every declared owner with attributed Markdown sources, including the root and crateless owners, must activate ``labels.mints-well-formed`` with its paired list; otherwise configuration fails rather than silently omitting that owner's prose.
 
-An optional top-level `non_participating = [{ owner = "UPSTREAM", reason = "Unchanged upstream archive" }]` relation in ``.linter/owners.toml`` exempts each named owner from prose activation. Each row requires a unique registered owner and a nonempty reason, and that owner must activate no ``labels.*`` policy, including deferred policies. Its paths remain in the partition and census and in every other activated policy. Configuration reports list non-participating rows when present. This is an explicit declaration of upstream status, not a content-integrity attestation.
+An optional top-level `non_participating = [{ owner = "UPSTREAM", reason = "Unchanged upstream archive" }]` relation in ``.linter/owners.toml`` exempts each named owner from label checks in prose and comments. Each row requires a unique registered owner and a nonempty reason, and that owner must activate no ``labels.*`` policy, including deferred policies. Its paths remain in the partition and census and in every other activated policy. Configuration reports list non-participating rows when present. This is an explicit declaration of upstream status, not a content-integrity attestation.
 
 A declared nested corpus is another exemption from this owner's prose count, because its own snapshot is the evidence it is checked; only that owner's Markdown beneath the nested root is exempt, and its paths remain visible to all other policies.
 
@@ -638,6 +659,8 @@ A finding's class is its `code` member.
 
 |Code|Meaning|
 |----|-------|
+|``omitted_label_checks``|Failure for an owner whose declared omissions differ from its inactive label checks. The first message gives the shared edit.|
+|``incomplete_allowance_comparison``|An open comment fence prevents the linter from comparing unused allowances.|
 |``inactive_prose_owner``|Failure naming an owner, its Markdown source count, and the missing ``labels.mints-well-formed`` activation.|
 
 The ``unresolved_citation`` finding names the searched owner and registered prefix for an imported label missing from that owner's registry; an unknown prefix remains ``unregistered_prefix``.

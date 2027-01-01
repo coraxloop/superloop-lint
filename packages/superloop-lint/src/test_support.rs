@@ -161,6 +161,27 @@ fn write_surface(root: &Path, partitions: &[OwnerRow], policies: &[Pair]) {
     }
 
     policy_text.push_str("]\n");
+    for pair in policies
+        .iter()
+        .filter(|pair| pair.policy == "labels.mints-well-formed")
+    {
+        let missing: Vec<_> = crate::snapshot::LABEL_CHECKS
+            .into_iter()
+            .filter(|name| {
+                !policies
+                    .iter()
+                    .any(|other| other.owner == pair.owner && other.policy == *name)
+            })
+            .collect();
+        if !missing.is_empty() {
+            writeln!(
+                policy_text,
+                "[[omitted_label_checks]]\nowners = [{:?}]\npolicies = {missing:?}",
+                pair.owner
+            )
+            .expect("fixture omissions");
+        }
+    }
     fs::write(directory.join("policies.toml"), policy_text).expect("activation document");
     fs::write(directory.join("lists.toml"), list_text).expect("list document");
     fs::write(

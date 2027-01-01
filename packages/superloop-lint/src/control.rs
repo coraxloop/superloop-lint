@@ -348,8 +348,9 @@ fn observe(
                     .push("this pair has no execution plan".into());
                 return observation;
             };
-            let report =
-                report.get_or_insert_with(|| crate::application::check::evaluate(execution, 1));
+            let report = report.get_or_insert_with(|| {
+                crate::application::check::evaluate(execution, 1, Vec::new())
+            });
             for reported in &report.findings {
                 let finding = &reported.finding;
                 if reported.read_policy.is_none() && prevents_comparison(&route, finding) {
@@ -422,7 +423,7 @@ fn blocked_test_input(route: &ControlObservationPlan<'_>, finding: &Finding) -> 
         })
 }
 
-fn prevents_comparison(route: &ControlObservationPlan<'_>, finding: &Finding) -> bool {
+pub fn prevents_comparison(route: &ControlObservationPlan<'_>, finding: &Finding) -> bool {
     if let Finding::UnreadTests {
         failed: true,
         owner,
@@ -550,6 +551,8 @@ pub const fn evaluation_failure(finding: &Finding) -> bool {
         | Finding::UnwarrantedConstantPin { .. }
         | Finding::MissingConstantWarrant { .. }
         | Finding::NothingGoverned { .. }
+        | Finding::IncompleteAllowanceComparison { .. }
+        | Finding::OmittedLabelChecks { .. }
         | Finding::InactiveProseOwner { .. }
         | Finding::UnreadTests { .. }
         | Finding::UngovernedActivation { .. }
@@ -587,6 +590,17 @@ fn observe_fingerprints(
     report: &CheckReport,
     observation: &mut Observation,
 ) {
+    if matches!(route.observer(), Some(Observer::LabelGraph))
+        && !report.incomplete_commentary.is_empty()
+    {
+        observation.complete = false;
+        observation.failed = true;
+        for location in &report.incomplete_commentary {
+            observation.explanations.push(format!(
+                "{location}: close this code fence to finish reading citations."
+            ));
+        }
+    }
     let mut details = BTreeMap::<String, (String, u64)>::new();
 
     for reported in &report.findings {

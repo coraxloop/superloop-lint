@@ -916,7 +916,7 @@ impl Finding {
                     )
                 }
             }
-            Self::InactiveProseOwner { .. } => Repair::embedded(),
+            Self::IncompleteAllowanceComparison { .. } | Self::OmittedLabelChecks { .. } | Self::InactiveProseOwner { .. } => Repair::embedded(),
             Self::UnreadTests { failed: true, .. } => {
                 Repair::edit("Restore access to the source and run check again.")
             }

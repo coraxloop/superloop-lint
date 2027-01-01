@@ -1287,6 +1287,20 @@ pub enum Finding {
         /// Which of the two ways the run came to govern nothing.
         cause: UngovernedCause,
     },
+    /// An incomplete comment scan prevents comparison with a recorded ceiling.
+    IncompleteAllowanceComparison {
+        /// The first open fence in this file.
+        location: Location,
+        /// Allowance comparisons held by this file.
+        pairs: String,
+    },
+    /// One syntax owner needs to confirm which checks are off.
+    OmittedLabelChecks {
+        /// Owner whose declaration needs an edit.
+        owner: String,
+        /// Shared instructions appear once for owners with the same gap.
+        advice: String,
+    },
     /// A declared owner's Markdown sources have no prose-policy activation.
     InactiveProseOwner {
         /// The declared owner whose prose is not harvested.
@@ -1964,6 +1978,7 @@ impl Finding {
             | Self::UnwarrantedConstantPin { location, .. }
             | Self::MissingConstantWarrant { location, .. }
             | Self::FilePathCitation { location, .. }
+            | Self::IncompleteAllowanceComparison { location, .. }
             | Self::UnclosedCommentaryFence { location } => Some(location),
             // The occurrence beyond the register is named when the census can
             // point at one, and a growth found with no occurrence to name is a
@@ -1973,6 +1988,7 @@ impl Finding {
             Self::TraversalFailure { .. }
             | Self::UnderivablePackageName { .. }
             | Self::UnderivableFolderMatrix { .. }
+            | Self::OmittedLabelChecks { .. }
             | Self::InactiveProseOwner { .. }
             | Self::NothingGoverned { .. }
             | Self::UnreadTests { .. }
@@ -2121,6 +2137,8 @@ impl Finding {
             Self::UnwarrantedConstantPin { .. } => "unwarranted_constant_pin",
             Self::MissingConstantWarrant { .. } => "missing_constant_warrant",
             Self::NothingGoverned { .. } => "nothing_governed",
+            Self::IncompleteAllowanceComparison { .. } => "incomplete_allowance_comparison",
+            Self::OmittedLabelChecks { .. } => "omitted_label_checks",
             Self::InactiveProseOwner { .. } => "inactive_prose_owner",
             Self::UnreadTests { .. } => "unread_tests",
             Self::UngovernedActivation { .. } => "ungoverned_activation",
@@ -2913,6 +2931,14 @@ impl fmt::Display for Finding {
             Self::MissingConstantWarrant { identity, location } => write!(
                 formatter,
                 "{location}: {identity} cites no warrant, and its documentation admits owing none"
+            ),
+            Self::IncompleteAllowanceComparison { location, pairs } => write!(
+                formatter,
+                "{location}: this code fence is never closed, so the linter could not compare unused allowances for {pairs}. Close the fence or lower the allowance by hand."
+            ),
+            Self::OmittedLabelChecks { owner, advice } => write!(
+                formatter,
+                ".linter/policies.toml: {owner} must update its label checks. {advice}"
             ),
             Self::InactiveProseOwner { owner, sources } => write!(
                 formatter,

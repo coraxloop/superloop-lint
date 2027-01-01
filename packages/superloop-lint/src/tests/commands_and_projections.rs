@@ -614,6 +614,11 @@ fn flags_and_restores_a_hand_edited_constant_pin() {
         reported.findings
     );
 
+    assert_eq!(
+        crate::application::EmittingPolicy::of(&reported.findings[0].finding),
+        Some(crate::subscribe::CONSTANT_PINS_POLICY)
+    );
+
     let repaired = project_with(root.path(), Some(&projection_names()), &[], None, true);
 
     assert_eq!(repaired.constant.rewritten, 1, "and the write undoes it");

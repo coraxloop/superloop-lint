@@ -6,9 +6,9 @@ Requests guide work on interoperability, publishing and authoring conventions. W
 
 ## Planned work
 
-### Respect activation for the seven label policies (M, 1 January 2027)
+### Narrow the effect of open comment fences (S, 1 January 2027)
 
-The guide lists the seven. Report their findings only where the file’s owner activated the policy, and let an allowance accept them there. Keep reading code comments for every owner. Give `unclosed_commentary_fence`, `malformed_commentary_citation` and `unwarranted_commentary_mint` a policy, and let `non_participating` cover comments too. First list the policies authors must enable to keep their current checks.
+An open fence can hide citations in its own file. Review which allowance comparisons need those citations, including unpublished labels, and make `check` and `burn` agree when the root checks reach with label syntax off.
 
 ### Name the tests a matrix leaves out (S, 1 January 2027)
 
@@ -17,10 +17,6 @@ A test name such as `parses_URL` gives no label and no row. State the omission i
 ### Group to-do and legacy collisions by file owner (S, 1 January 2027)
 
 Compare labels across packages owned by the same owner. This will catch a to-do label used in two packages and let different owners use the same label in one package.
-
-### Count constant pin findings under their projection (S, 1 January 2027)
-
-Credit missing, wrong and unwarranted pins to the destination owner’s pin policy so its report shows how many pins need attention.
 
 ### Count tests consistently across partitions (S, 1 January 2027)
 

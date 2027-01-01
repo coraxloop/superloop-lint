@@ -55,22 +55,26 @@ pub fn check_with(root: &Path, declared: &Configuration) -> CheckReport {
 
 pub fn check_with_plan(plan: &ExecutionPlan) -> CheckReport {
     let workers = std::thread::available_parallelism().map_or(1, |count| count.get().min(4));
-    evaluate(plan, workers)
+    evaluate(plan, workers, label_notices(plan.snapshot()))
 }
 
-pub fn evaluate(plan: &ExecutionPlan, workers: usize) -> CheckReport {
+pub fn evaluate(plan: &ExecutionPlan, workers: usize, notices: Vec<crate::Finding>) -> CheckReport {
     {
         let observation_span = crate::observation_span!("check.evaluate");
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
         let _observation_guard = observation_span.entered();
-        check_with_plan_unobserved(plan, workers)
+        check_with_plan_unobserved(plan, workers, notices)
     }
 }
 #[expect(
     clippy::too_many_lines,
     reason = "the report assembles all passes in finding order"
 )]
-pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -> CheckReport {
+pub(super) fn check_with_plan_unobserved(
+    plan: &ExecutionPlan,
+    workers: usize,
+    notices: Vec<crate::Finding>,
+) -> CheckReport {
     let root = plan.root();
     let declared = plan.snapshot();
     let packages = plan.workspace().packages().to_vec();
@@ -304,7 +308,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
             verify_migrations(root, plan, &mut path_reads)
         }
     };
-    let (layers, layer_findings) = {
+    let (mut layers, layer_findings) = {
         let observation_span = crate::observation_span!("check.layers.check");
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
         let _observation_guard = observation_span.entered();
@@ -387,6 +391,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
             extend_findings(&mut before, &mut producers, burn_findings, None);
             extend_findings(&mut before, &mut producers, layer_findings, None);
             extend_findings(&mut before, &mut producers, configuration_findings, None);
+            extend_findings(&mut before, &mut producers, notices, None);
             // The vacuity reports are raised here rather than where the configuration
             // is verified, because a writing mode's guard refuses on any finding.
             extend_findings(
@@ -429,7 +434,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
             producers.push(Some(policy));
         }
     }
-    let tolerated = {
+    let attribution = {
         let observation_span = crate::observation_span!("check.findings.attribute");
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
         let _observation_guard = observation_span.entered();
@@ -469,6 +474,19 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
                 matrix,
             };
 
+            layers.violations = before
+                .iter()
+                .chain(analysis.findings())
+                .enumerate()
+                .filter(|(index, finding)| {
+                    !attribution.withheld.contains(index)
+                        && matches!(
+                            finding,
+                            crate::Finding::UnreachedImport { .. }
+                                | crate::Finding::PolicyImport { .. }
+                        )
+                })
+                .count();
             let verdicts = Verdicts {
                 public_pack: declared.public_pack(),
                 assembly,
@@ -477,6 +495,18 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
                 configuration,
             };
 
+            let hidden_fences = before
+                .iter()
+                .chain(analysis.findings())
+                .enumerate()
+                .filter(|(index, _)| attribution.withheld.contains(index))
+                .filter_map(|(_, finding)| match finding {
+                    crate::Finding::UnclosedCommentaryFence { location } => {
+                        Some(location.to_string())
+                    }
+                    _ => None,
+                })
+                .collect();
             let fingerprints = before
                 .iter()
                 .chain(analysis.findings())
@@ -496,6 +526,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
                 .into_iter()
                 .chain(analysis.findings().iter().cloned())
                 .enumerate()
+                .filter(|(index, _)| !attribution.withheld.contains(index))
                 .filter(|(_, finding)| display_verdict(listing_failed, finding))
                 .map(|(index, finding)| {
                     let producer = producers.get(index).copied().flatten();
@@ -542,7 +573,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
                     };
                     let mut reported = crate::report::ReportedFinding::new(
                         finding,
-                        tolerated.contains(&index),
+                        attribution.tolerated.contains(&index),
                         &context,
                     );
                     reported.read_policy = read_policy;
@@ -551,6 +582,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
                 .collect();
             let mut report =
                 CheckReport::from_reported(root, &analysis, passes, verdicts, findings);
+            report.incomplete_commentary = hidden_fences;
             report.public_set = public_set;
             report.with_deferred(declared.deferred_policies())
         }
@@ -757,4 +789,145 @@ const fn display_verdict(listing_failed: bool, finding: &crate::Finding) -> bool
         | Finding::FilePathIdleGlossRow { .. } => !listing_failed,
         _ => true,
     }
+}
+
+/// Show a shared edit once while retaining one failure per owner.
+fn label_notices(snapshot: &crate::snapshot::Snapshot) -> Vec<crate::Finding> {
+    use crate::snapshot::LABEL_CHECKS;
+    use std::collections::BTreeMap;
+
+    let mut gaps = BTreeMap::new();
+    let mut wrong = Vec::new();
+    for pair in snapshot
+        .policies()
+        .iter()
+        .filter(|pair| pair.policy == "labels.mints-well-formed")
+    {
+        let owner = pair.owner.as_str();
+        let missing: Vec<_> = LABEL_CHECKS
+            .into_iter()
+            .filter(|policy| {
+                !snapshot
+                    .policies()
+                    .iter()
+                    .any(|p| p.owner == owner && p.policy == *policy)
+            })
+            .collect();
+        let matches = snapshot
+            .omissions()
+            .get(owner)
+            .map_or(missing.is_empty(), |row| {
+                row.len() == missing.len() && missing.iter().all(|policy| row.contains(*policy))
+            });
+        if !matches {
+            wrong.push(owner);
+        }
+        if !missing.is_empty() {
+            gaps.insert(owner, missing);
+        }
+    }
+    wrong.sort_unstable();
+    let Some(&first) = wrong.first() else {
+        return Vec::new();
+    };
+    let mut advice = omission_advice(snapshot, &wrong, gaps);
+    wrong
+        .iter()
+        .map(|owner| crate::Finding::OmittedLabelChecks {
+            owner: (*owner).to_owned(),
+            advice: std::mem::replace(&mut advice, format!("See the edit for {first}.")),
+        })
+        .collect()
+}
+
+type Gaps<'a> = std::collections::BTreeMap<&'a str, Vec<&'static str>>;
+
+fn omission_edit(snapshot: &crate::snapshot::Snapshot, gaps: &Gaps<'_>) -> String {
+    use std::fmt::Write as _;
+    if gaps.is_empty() {
+        return "Delete omitted_label_checks, including all its tables.".into();
+    }
+    let mut groups: Vec<(&[&str], Vec<&str>)> = Vec::new();
+    for (&owner, gap) in gaps {
+        if let Some((_, owners)) = groups
+            .iter_mut()
+            .find(|(checks, _)| *checks == gap.as_slice())
+        {
+            owners.push(owner);
+        } else {
+            groups.push((gap, vec![owner]));
+        }
+    }
+    let instruction = if snapshot.omissions().is_empty() {
+        "After the policies array, add these lines."
+    } else {
+        "Replace the omitted_label_checks assignment or all [[omitted_label_checks]] tables with these lines."
+    };
+    let mut text = format!("{instruction}\nomitted_label_checks = [\n");
+    for (policies, owners) in groups {
+        let _ = writeln!(
+            text,
+            "  {{ owners = {owners:?}, policies = {policies:?} }},"
+        );
+    }
+    text.push(']');
+    text
+}
+
+fn omission_advice(
+    snapshot: &crate::snapshot::Snapshot,
+    wrong: &[&str],
+    mut gaps: Gaps<'_>,
+) -> String {
+    use std::fmt::Write as _;
+    let mut advice = String::from(
+        "A clean result covers only the checks that are on, so omitted_label_checks must name exactly the ones left off.\n",
+    );
+    let mut pairs = Vec::new();
+    let mut enabling = Vec::new();
+    let off = omission_edit(snapshot, &gaps);
+    for &owner in wrong {
+        if let Some(missing) = gaps.remove(owner) {
+            enabling.push(owner);
+            pairs.extend(missing.into_iter().map(|policy| (owner, policy)));
+        }
+    }
+    if pairs.is_empty() {
+        let _ = write!(
+            advice,
+            "All seven checks are on for {}.\n{off}",
+            wrong.join(", ")
+        );
+        return advice;
+    }
+    let _ = writeln!(
+        advice,
+        "Choose one edit. Each covers every owner that needs one.\n\nTo leave the checks off:\n{off}\n\nTo turn them on for {}:\nAdd these rows inside the policies array.",
+        enabling.join(", ")
+    );
+    let root = snapshot.root_owner();
+    if pairs
+        .iter()
+        .any(|(_, policy)| *policy == "labels.citations-layer-conform")
+        && !snapshot
+            .policies()
+            .iter()
+            .any(|p| p.owner == root && p.policy == "owners.reach-conform")
+    {
+        pairs.push((root, "owners.reach-conform"));
+    }
+    for (owner, policy) in &pairs {
+        let _ = writeln!(advice, "  {{ owner = {owner:?}, policy = {policy:?} }},");
+    }
+    if !snapshot.omissions().is_empty() {
+        let _ = writeln!(advice, "{}", omission_edit(snapshot, &gaps));
+    }
+    advice.push_str("Add these tables at the end of .linter/lists.toml.");
+    for (owner, policy) in pairs {
+        let _ = write!(advice, "\n[{owner}.{policy:?}]\nallowances = []");
+    }
+    advice.push_str(
+        "\n\nFor a mixture, turn on what you want and run check again. It then prints the rest.",
+    );
+    advice
 }

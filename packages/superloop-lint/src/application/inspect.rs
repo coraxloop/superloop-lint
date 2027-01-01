@@ -132,6 +132,7 @@ pub fn report_with_plan(
         summary: summarise(&analysis, label, hubs),
         dangling: dangling(&analysis)
             .into_iter()
+            .filter(|finding| super::applicable_pair(plan, finding, None).is_ok())
             .map(|finding| {
                 let context = crate::repair::Context {
                     invocation: Some(crate::repair::Invocation {

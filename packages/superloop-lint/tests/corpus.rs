@@ -180,6 +180,8 @@
 mod cli;
 #[path = "support/identity.rs"]
 mod identity;
+#[path = "support/labels.rs"]
+mod labels;
 #[path = "support/observation_fixtures.rs"]
 mod observation_fixtures;
 use identity::byte_digest;
@@ -246,6 +248,7 @@ fn carrier_fixture() -> tempfile::TempDir {
         writeln!(lists, "[PROJECTA.\"{policy}\"]\nallowances = []").expect("string");
     }
     activations.push_str("]\n");
+    activations.push_str(r#"omitted_label_checks = [{ owners = ["PROJECTA"], policies = ["labels.mints-kind-conform", "labels.citations-import-form", "labels.citations-imported-resolve", "labels.citations-layer-conform", "labels.generated-regions-conform"] }]"#);
     declare(
         root.path(),
         "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\npartitions = [{ name = \"python-tests\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\nmay_cite = []\n",
@@ -830,9 +833,10 @@ fn compare_sibling_family(
     let active = fs::read_to_string(&policies).expect("policies");
     fs::write(
         &policies,
-        active.replace(
+        active.replacen(
             "policies = [",
             r#"policies = [{owner="EXAMPLE", policy="legacy.todos"},"#,
+            1,
         ),
     )
     .expect("activate sibling");
@@ -1622,6 +1626,34 @@ fn check_carrier(root: &Path) -> (std::process::Output, serde_json::Value) {
     (output, report)
 }
 
+/// Extend a syntax fixture with the citation checks that its example needs.
+fn activate_citations(root: &Path, owner: &str, checks: &[&str], prerequisites: &[(&str, &str)]) {
+    let path = root.join(".linter/policies.toml");
+    let active = fs::read_to_string(&path).expect("policies");
+    let (rows, _) = active
+        .split_once("omitted_label_checks =")
+        .expect("syntax omissions");
+    let mut rows = rows
+        .trim_end()
+        .strip_suffix(']')
+        .expect("activation array")
+        .to_owned();
+    let lists = root.join(".linter/lists.toml");
+    let mut tables = fs::read_to_string(&lists).expect("lists");
+    for (name, policy) in checks
+        .iter()
+        .map(|&policy| (owner, policy))
+        .chain(prerequisites.iter().copied())
+    {
+        write!(rows, ", {{ owner = {name:?}, policy = {policy:?} }}").expect("activation");
+        writeln!(tables, "\n[{name}.{policy:?}]\nallowances = []").expect("table");
+    }
+    rows.push_str("]\n");
+    rows.push_str(&labels::omissions(&[owner], checks));
+    fs::write(path, rows).expect("citation policies");
+    fs::write(lists, tables).expect("citation lists");
+}
+
 const LOCAL_POLICY: &str = "profile.notice-dispositions-conform";
 const LOCAL_PROGRAMME: &str = "{ package = \"packages/local-lint\", binary = \"local-lint\" }";
 
@@ -1638,17 +1670,21 @@ fn programme_fixture(policy: &str, programme: Option<&str>, list: &str) -> tempf
         write!(activation, ", programme = {programme}").expect("string");
     }
     activation.push_str(" }");
-    let policies = if policy == "labels.mints-well-formed" {
-        format!("policies = [{activation}]\n")
-    } else {
-        format!(
-            "policies = [{{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }}, {activation}]\n"
+    let (policies, lists) = if policy == "labels.mints-well-formed" {
+        (
+            format!(
+                "policies = [{activation}]\n{}",
+                labels::omissions(&["PROJECTA"], &[])
+            ),
+            format!("[PROJECTA.\"{policy}\"]\n{list}\n"),
         )
-    };
-    let lists = if policy == "labels.mints-well-formed" {
-        format!("[PROJECTA.\"{policy}\"]\n{list}\n")
     } else {
-        format!("{DECLARED_LISTS}\n[PROJECTA.\"{policy}\"]\n{list}\n")
+        (
+            labels::syntax_only(&["PROJECTA"], &activation),
+            format!(
+                "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n\n[PROJECTA.\"{policy}\"]\n{list}\n"
+            ),
+        )
     };
     declare(
         root.path(),
@@ -1863,6 +1899,14 @@ fn deferred_list_requires_supported_shape() {
 #[test]
 fn deferred_policy_does_not_hide_catalogued_failure() {
     let root = programme_fixture(LOCAL_POLICY, Some(LOCAL_PROGRAMME), "allowances = []");
+    // Reading syntax alone cannot judge the missing target in this example.
+    // The missing target must exercise resolution, even beside a deferred policy.
+    activate_citations(
+        root.path(),
+        "PROJECTA",
+        &["labels.mints-unique", "labels.citations-local-resolve"],
+        &[],
+    );
     write(
         root.path(),
         "adr/one.md",
@@ -2276,7 +2320,7 @@ fn assert_inactive_fix_needs_no_python(root: &Path, command: &mut Command) {
         root,
         "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\npartitions = [{ name = \"python-tests\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\nmay_cite = []\n",
         FIXTURE_ENVIRONMENTS,
-        "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n",
+        &labels::syntax_only(&["PROJECTA"], ""),
         "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n",
     );
     let reader = runtime_reader();
@@ -2615,7 +2659,7 @@ fn imported_fixture(document: &RegistryDocument) -> tempfile::TempDir {
          ]\n\
          may_cite = [{ owner = \"DEMO\", target = \"PROJECTA\" }]\n",
         FIXTURE_ENVIRONMENTS,
-        "policies = [{ owner = \"DEMO\", policy = \"labels.mints-well-formed\" }]\n",
+        &labels::syntax_only(&["DEMO"], ""),
         "[DEMO.\"labels.mints-well-formed\"]\nallowances = []\n",
     );
     write(
@@ -3136,16 +3180,18 @@ fn prefixed_registry_import_resolves_renamed_and_overridden_citations() {
         "packages/demo/docs/edges.toml",
         "edges = [{ endpoint = 'ALT-DESIGN::sec:fixture:two' }]\n",
     );
-    let policies_path = root.path().join(".linter/policies.toml");
-    let policies = fs::read_to_string(&policies_path).expect("policies").replace(
-        "policies = [",
-        "policies = [{ owner = \"DEMO\", policy = \"labels.data-citations\" }, { owner = \"DEMO\", policy = \"labels.citations-local-resolve\" }, { owner = \"DEMO\", policy = \"labels.citations-imported-resolve\" }, { owner = \"DEMO\", policy = \"labels.mints-unique\" }, { owner = \"DEMO\", policy = \"labels.citations-import-form\" }, { owner = \"ROOT\", policy = \"owners.reach-conform\" },",
+    activate_citations(
+        root.path(),
+        "DEMO",
+        &[
+            "labels.data-citations",
+            "labels.citations-local-resolve",
+            "labels.citations-imported-resolve",
+            "labels.mints-unique",
+            "labels.citations-import-form",
+        ],
+        &[("ROOT", "owners.reach-conform")],
     );
-    fs::write(policies_path, policies).expect("data policy activation");
-    let lists_path = root.path().join(".linter/lists.toml");
-    let lists = fs::read_to_string(&lists_path).expect("lists");
-    fs::write(lists_path, format!("{lists}\n[DEMO.\"labels.data-citations\"]\nallowances = []\n[DEMO.\"labels.citations-local-resolve\"]\nallowances = []\n[DEMO.\"labels.citations-imported-resolve\"]\nallowances = []\n[DEMO.\"labels.mints-unique\"]\nallowances = []\n[DEMO.\"labels.citations-import-form\"]\nallowances = []\n[ROOT.\"owners.reach-conform\"]\nallowances = []\n"))
-        .expect("data policy list");
     write(
         root.path(),
         ".linter/policy-data-citations.toml",
@@ -3834,7 +3880,10 @@ fn format_namespaces_refuse_foreign_identities_before_checking() {
         root.path(),
         "root_owner = \"EXAMPLE\"\nowners = [\"EXAMPLE\"]\npartitions = [{ name = \"all\", owner = \"EXAMPLE\", pattern = '*VCHAR' }]\nmay_cite = []\n",
         "environments = []\n",
-        "policies = [{ owner = \"EXAMPLE\", policy = \"legacy.section-references\" }, { owner = \"EXAMPLE\", policy = \"labels.mints-well-formed\" }]\n",
+        &labels::syntax_only(
+            &["EXAMPLE"],
+            r#"{ owner = "EXAMPLE", policy = "legacy.section-references" }"#,
+        ),
         "[EXAMPLE.\"legacy.section-references\"]\npath_counts = []\n[EXAMPLE.\"labels.mints-well-formed\"]\nallowances = []\n",
     );
     let policy = ".linter/policy-legacy-section-references.toml";
@@ -4293,12 +4342,29 @@ fn import_hint_fixture() -> tempfile::TempDir {
         "README.md",
         "(`sec:units:measure-conversion`)\n",
     );
+    let mut policies = String::from("policies = [");
+    let mut lists = String::new();
+    for owner in ["PROJECTA", "UNITS", "READER"] {
+        for policy in [
+            "labels.mints-well-formed",
+            "labels.mints-unique",
+            "labels.citations-local-resolve",
+            "labels.citations-import-form",
+            "labels.citations-imported-resolve",
+        ] {
+            write!(policies, "{{ owner = {owner:?}, policy = {policy:?} }},").expect("policy");
+            writeln!(lists, "[{owner}.{policy:?}]\nallowances = []").expect("list");
+        }
+    }
+    policies.push_str(r#"]
+omitted_label_checks = [{ owners = ["PROJECTA", "UNITS", "READER"], policies = ["labels.mints-kind-conform", "labels.citations-layer-conform", "labels.generated-regions-conform"] }]
+"#);
     declare(
         root.path(),
         "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\", \"UNITS\", \"READER\"]\npartitions = [{ name = \"root\", owner = \"PROJECTA\", pattern = '(%s\"README.md\" / %s\"Cargo.toml\" / %s\".linter\" [ \"/\" *VCHAR ])' }, { name = \"units\", owner = \"UNITS\", pattern = '%s\"crates/units\" [ \"/\" *VCHAR ]' }, { name = \"reader\", owner = \"READER\", pattern = '%s\"crates/reader\" [ \"/\" *VCHAR ]' }]\nmay_cite = []\n",
         FIXTURE_ENVIRONMENTS,
-        "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }, { owner = \"UNITS\", policy = \"labels.mints-well-formed\" }, { owner = \"READER\", policy = \"labels.mints-well-formed\" }]\n",
-        "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n[UNITS.\"labels.mints-well-formed\"]\nallowances = []\n[READER.\"labels.mints-well-formed\"]\nallowances = []\n",
+        &policies,
+        &lists,
     );
     track(root.path());
     root
@@ -4509,10 +4575,11 @@ fn a_head_the_registry_denies_fails_the_check() {
 fn activate_fixture_heads(root: &Path, owner: &str) {
     let path = root.join(".linter/policies.toml");
     let policies = fs::read_to_string(&path).expect("read policies");
+    let policies = policies.replace("\"labels.mints-kind-conform\", ", "");
     let pairs = format!(
         "policies = [{{ owner = \"{owner}\", policy = \"labels.mints-kind-conform\" }}, {{ owner = \"{owner}\", policy = \"labels.heads-conform\" }},"
     );
-    fs::write(path, policies.replace("policies = [", &pairs)).expect("activate heads");
+    fs::write(path, policies.replacen("policies = [", &pairs, 1)).expect("activate heads");
     let path = root.join(".linter/lists.toml");
     let mut lists = fs::read_to_string(&path).expect("read lists");
     writeln!(lists, "\n[{owner}.\"labels.mints-kind-conform\"]\nallowances = []\n[{owner}.\"labels.heads-conform\"]\nallowances = []").expect("write lists");
@@ -4585,13 +4652,16 @@ fn activate_outlines(root: &Path, owners: &str, allowances: &str) {
         root,
         owners,
         FIXTURE_ENVIRONMENTS,
-        "policies = [\n\
-         { owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" },\n\
-         { owner = \"PROJECTA\", policy = \"labels.mints-kind-conform\" },\n\
-         { owner = \"PROJECTA\", policy = \"labels.heads-conform\" },\n\
-         { owner = \"PROJECTA\", policy = \"labels.outlines-conform\" },\n]\n",
         &format!(
-            "{DECLARED_LISTS}\n[PROJECTA.\"labels.mints-kind-conform\"]\nallowances = []\n\
+            "policies = [\n\
+         {{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }},\n\
+         {{ owner = \"PROJECTA\", policy = \"labels.mints-kind-conform\" }},\n\
+         {{ owner = \"PROJECTA\", policy = \"labels.heads-conform\" }},\n\
+         {{ owner = \"PROJECTA\", policy = \"labels.outlines-conform\" }},\n]\n{}",
+            labels::omissions(&["PROJECTA"], &["labels.mints-kind-conform"])
+        ),
+        &format!(
+            "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n\n[PROJECTA.\"labels.mints-kind-conform\"]\nallowances = []\n\
              [PROJECTA.\"labels.heads-conform\"]\nallowances = []\n\
              [PROJECTA.\"labels.outlines-conform\"]\nallowances = [\n{allowances}]\n"
         ),
@@ -4960,6 +5030,26 @@ fn a_small_declared_graph_reports_totals_orphans_dangles_and_hubs() {
     track(root.path());
     ensure_fixture_surface(root.path());
 
+    let quiet =
+        superloop_lint::report(root.path(), None, superloop_lint::DEFAULT_HUBS).expect("graph");
+    assert!(quiet.dangling.is_empty());
+    let path = root.path().join(".linter/policies.toml");
+    let original = fs::read_to_string(&path).expect("policies");
+    let mut active = original
+        .split("omitted_label_checks")
+        .next()
+        .expect("activation array")
+        .trim_end()
+        .trim_end_matches(']')
+        .to_owned();
+    let mut lists = fs::read_to_string(root.path().join(".linter/lists.toml")).expect("lists");
+    for policy in ["labels.mints-unique", "labels.citations-local-resolve"] {
+        write!(active, ", {{ owner = \"PROJECTA\", policy = {policy:?} }}").expect("activation");
+        writeln!(lists, "\n[PROJECTA.{policy:?}]\nallowances = []").expect("table");
+    }
+    active.push_str("]\n");
+    write(root.path(), ".linter/policies.toml", &active);
+    write(root.path(), ".linter/lists.toml", &lists);
     let report = superloop_lint::report(root.path(), None, superloop_lint::DEFAULT_HUBS)
         .expect("complete inspection");
 
@@ -6030,9 +6120,9 @@ fn declare_fixture_profile(root: &Path, policy: &str) {
     let policies =
         fs::read_to_string(root.join(".linter/policies.toml")).expect("fixture policies");
     let lists = fs::read_to_string(root.join(".linter/lists.toml")).expect("fixture lists");
-    write(root, ".linter/policies.toml", &policies.replace("policies = [", &format!(
+    write(root, ".linter/policies.toml", &policies.replacen("policies = [", &format!(
         "policies = [{{ owner = \"PROJECTA\", policy = {policy:?} }}, {{ owner = \"DEMO\", policy = {policy:?} }},"
-    )));
+    ), 1));
     write(
         root,
         ".linter/lists.toml",
@@ -6337,9 +6427,10 @@ fn append_admits_spdx_path_without_remaining_failure() {
     write(
         root.path(),
         ".linter/policies.toml",
-        &policies.replace(
-            "policies = [",
-            "policies = [{ owner = \"PROJECTA\", policy = \"spdx.headers-conform\" }, ",
+        &policies.replacen(
+            "\npolicies = [",
+            "\npolicies = [{ owner = \"PROJECTA\", policy = \"spdx.headers-conform\" }, ",
+            1,
         ),
     );
     let lists = fs::read_to_string(root.path().join(".linter/lists.toml")).expect("lists");
@@ -7710,7 +7801,7 @@ fn ensure_fixture_surface(root: &Path) {
             "policies = [\
                { owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" },\
                { owner = \"DEMO\", policy = \"labels.mints-well-formed\" }\
-             ]\n",
+             ]\nomitted_label_checks = [{ owners = [\"PROJECTA\", \"DEMO\"], policies = [\"labels.mints-unique\", \"labels.mints-kind-conform\", \"labels.citations-local-resolve\", \"labels.citations-import-form\", \"labels.citations-imported-resolve\", \"labels.citations-layer-conform\", \"labels.generated-regions-conform\"] }]\n",
             "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n\n\
              [DEMO.\"labels.mints-well-formed\"]\nallowances = []\n",
         );
@@ -7721,8 +7812,8 @@ fn ensure_fixture_surface(root: &Path) {
              partitions = [{ name = \"fixture\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\n\
              may_cite = []\n",
             FIXTURE_ENVIRONMENTS,
-            "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n",
-            "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n",
+            "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }, { owner = \"PROJECTA\", policy = \"labels.mints-unique\" }, { owner = \"PROJECTA\", policy = \"labels.citations-local-resolve\" }]\nomitted_label_checks = [{ owners = [\"PROJECTA\"], policies = [\"labels.mints-kind-conform\", \"labels.citations-import-form\", \"labels.citations-imported-resolve\", \"labels.citations-layer-conform\", \"labels.generated-regions-conform\"] }]\n",
+            "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n[PROJECTA.\"labels.mints-unique\"]\nallowances = []\n[PROJECTA.\"labels.citations-local-resolve\"]\nallowances = []\n",
         );
     }
 }
@@ -8234,8 +8325,8 @@ fn a_parsed_snapshot_that_disagrees_is_judged_rather_than_refused() {
         root.path(),
         DECLARED_OWNERS,
         "environments = []\n",
-        DECLARED_POLICIES,
-        DECLARED_LISTS,
+        &labels::syntax_only(&["PROJECTA"], ""),
+        "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n",
     );
     track(root.path());
 
@@ -8650,7 +8741,7 @@ fn the_check_reports_a_corpus_finding_once() {
          partitions = [{ name = \"fixture\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\n\
          may_cite = []\n",
         FIXTURE_ENVIRONMENTS,
-        "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n",
+        &labels::syntax_only(&["PROJECTA"], ""),
         "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n",
     );
     write(
@@ -8695,7 +8786,7 @@ fn the_check_reports_a_missing_tracked_path_once() {
          partitions = [{ name = \"fixture\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\n\
          may_cite = []\n",
         FIXTURE_ENVIRONMENTS,
-        "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n",
+        &labels::syntax_only(&["PROJECTA"], ""),
         "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n",
     );
     write(
@@ -8735,7 +8826,7 @@ fn exclusive_checkout_ignores_pipes_but_reports_replaced_files() {
         root.path(),
         "root_owner = \"PROJECTA\"\nowners = [\"PROJECTA\"]\npartitions = [{ name = \"fixture\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\nmay_cite = []\n",
         FIXTURE_ENVIRONMENTS,
-        "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n",
+        &labels::syntax_only(&["PROJECTA"], ""),
         "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n",
     );
     write(
@@ -8836,8 +8927,10 @@ fn the_activation_reach_counts_a_missing_tracked_path() {
          partitions = [{ name = \"fixture\", owner = \"PROJECTA\", pattern = '*VCHAR' }]\n\
          may_cite = []\n",
         FIXTURE_ENVIRONMENTS,
-        "policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }, \
-         { owner = \"PROJECTA\", policy = \"legacy.section-references\" }]\n",
+        &labels::syntax_only(
+            &["PROJECTA"],
+            r#"{ owner = "PROJECTA", policy = "legacy.section-references" }"#,
+        ),
         "[PROJECTA.\"labels.mints-well-formed\"]\nallowances = []\n\n\
          [PROJECTA.\"legacy.section-references\"]\npath_counts = []\n",
     );
@@ -9991,9 +10084,10 @@ fn non_participating_owner_keeps_upstream_bytes() {
         } else {
             ""
         };
-        let policies = DECLARED_POLICIES.replace(
+        let policies = DECLARED_POLICIES.replacen(
             "policies = [",
             &format!("policies = [{{ owner = \"PROJECTB\", policy = {policy:?}{programme} }}, "),
+            1,
         );
         let lists = format!("{DECLARED_LISTS}\n[PROJECTB.{policy:?}]\nallowances = []\n");
         declare(
@@ -10242,12 +10336,15 @@ fn two_broken_list_families_have_two_records() {
 fn two_broken_deferred_lists_have_two_records() {
     let root = programme_fixture(LOCAL_POLICY, Some(LOCAL_PROGRAMME), "paths = []");
     let policies = root.path().join(".linter/policies.toml");
-    let mut policy_text = fs::read_to_string(&policies).expect("policies");
-    let closing = policy_text.rfind(']').expect("activation array");
-    policy_text.insert_str(
-        closing,
-        ", { owner = \"PROJECTA\", policy = \"labels.upstream-fixture\", programme = { package = \"packages/local-lint\", binary = \"local-lint\" } }",
-    );
+    let policy_text = fs::read_to_string(&policies).expect("policies");
+    let activations = policy_text
+        .lines()
+        .find(|line| line.starts_with("policies = ["))
+        .expect("policy row");
+    let prefix = activations
+        .strip_suffix(']')
+        .expect("inline activation array");
+    let policy_text = policy_text.replacen(activations, &format!("{prefix}, {{ owner = \"PROJECTA\", policy = \"labels.upstream-fixture\", programme = {{ package = \"packages/local-lint\", binary = \"local-lint\" }} }}]"), 1);
     fs::write(policies, policy_text).expect("two activations");
     let lists = root.path().join(".linter/lists.toml");
     let mut list_text = fs::read_to_string(&lists).expect("lists");
@@ -10299,9 +10396,15 @@ fn deferred_list_rewrite_preserves_bytes_and_order() {
     let text = fs::read_to_string(&policies).expect("policies");
     fs::write(
         &policies,
-        text.replace(
+        text.replacen(
             "policies = [",
             "policies = [{ owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, ",
+            1,
+        )
+        .replacen(
+            "owners = [\"PROJECTA\"]",
+            "owners = [\"PROJECTA\", \"PROJECTB\"]",
+            1,
         ),
     )
     .expect("second catalogued policy");
@@ -10393,9 +10496,15 @@ fn assert_deactivated_lists_are_removed(root: &Path, policies: &Path, lists: &st
     let text = fs::read_to_string(policies).expect("active policies");
     fs::write(
         policies,
-        text.replace(
+        text.replacen(
             "{ owner = \"PROJECTB\", policy = \"labels.mints-well-formed\" }, ",
             "",
+            1,
+        )
+        .replacen(
+            "owners = [\"PROJECTA\", \"PROJECTB\"]",
+            "owners = [\"PROJECTA\"]",
+            1,
         ),
     )
     .expect("deactivate second catalogued policy");
@@ -10455,9 +10564,10 @@ fn deferred_family_replacements_are_disjoint() {
     let policies = fs::read_to_string(&policy_path).expect("policies");
     fs::write(
         &policy_path,
-        policies.replace(
-            "policies = [",
-            "policies = [{ owner = \"PROJECTA\", policy = \"references.prefix-numbers-absent\" }, ",
+        policies.replacen(
+            "\npolicies = [",
+            "\npolicies = [{ owner = \"PROJECTA\", policy = \"references.prefix-numbers-absent\" }, ",
+            1,
         ),
     )
     .expect("activate families");

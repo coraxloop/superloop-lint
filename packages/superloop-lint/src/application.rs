@@ -319,7 +319,7 @@ pub fn failed_graph_input(finding: &Finding) -> Option<String> {
         Finding::MissingTrackedPath { path }
         | Finding::TraversalFailure { path, .. }
         | Finding::SourceParseFailure { path, .. } => Some(path.clone()),
-        Finding::UnpairedBacktick { location } | Finding::UnclosedCommentaryFence { location } => {
+        Finding::UnpairedBacktick { location } => {
             Some(crate::pattern::display_path(location.path()))
         }
         _ => None,
@@ -808,14 +808,25 @@ impl EmittingPolicy {
     }
 
     /// The programme that emitted this finding, where exactly one does.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one mapping from findings to their emitting policies"
+    )]
     pub fn of(finding: &Finding) -> Option<&'static str> {
         if finding.primary_location().is_some_and(Location::is_data) {
             return Some(crate::subscribe::DATA_CITATIONS_POLICY);
         }
         match finding {
-            Finding::NearMiss { .. } | Finding::UnpairedBacktick { .. } => {
-                Some("labels.mints-well-formed")
+            Finding::MissingConstantPin { .. }
+            | Finding::WrongConstantPin { .. }
+            | Finding::UnwarrantedConstantPin { .. } => {
+                Some(crate::subscribe::CONSTANT_PINS_POLICY)
             }
+            Finding::UnclosedCommentaryFence { .. }
+            | Finding::MalformedCommentaryCitation { .. }
+            | Finding::UnwarrantedCommentaryMint { .. }
+            | Finding::NearMiss { .. }
+            | Finding::UnpairedBacktick { .. } => Some("labels.mints-well-formed"),
             Finding::UnwarrantedReservedKind { .. } => Some("labels.mints-kind-conform"),
             Finding::DuplicateMint { .. } => Some("labels.mints-unique"),
             Finding::MintlessHead { .. }
@@ -907,22 +918,133 @@ impl EmittingPolicy {
     }
 }
 
-/// Count every finding against the pair that produced it and return the report
-/// positions admitted by typed allowances.
-///
-/// A finding belongs to a pair when the pair's policy is the programme that
-/// emitted it and the pair's owner is the owner whose share it stands in. What
-/// neither half answers is counted once as unattributed rather than dropped, so
-/// the entries and that tally together are the findings the report carries.
-///
-/// The carrier's own findings travel beside the analysis's because the report
-/// joins the two in that order, and a tally over one of them would report a
-/// pair as quiet about defects the run is going to print. The returned
-/// positions index that joined order, which `CheckReport::new` repeats.
-#[expect(
-    clippy::too_many_lines,
-    reason = "attribution and capacity share one final finding order"
-)]
+/// Keep the original evidence available to readers that need a complete graph.
+#[derive(Default)]
+struct AttributionResult {
+    withheld: BTreeSet<usize>,
+    tolerated: BTreeSet<usize>,
+}
+
+impl AttributionResult {
+    // Unused capacity goes between the producer and analysis findings.
+    fn insert_unused(
+        &mut self,
+        raised: &mut Vec<Finding>,
+        producers: &mut Vec<Option<&'static str>>,
+        mut unused: Vec<Finding>,
+        blocked: BTreeMap<std::path::PathBuf, (Location, Vec<String>)>,
+        counts: Option<&mut ConfigurationCounts>,
+    ) {
+        if let Some(counts) = counts {
+            counts.unattributed_findings += blocked.len();
+        }
+        unused.extend(blocked.into_values().map(|(location, pairs)| {
+            Finding::IncompleteAllowanceComparison {
+                location,
+                pairs: pairs.join(", "),
+            }
+        }));
+        let carrier_len = raised.len();
+        let unused_len = unused.len();
+        raised.extend(unused);
+        producers.resize(raised.len(), None);
+        for indices in [&mut self.tolerated, &mut self.withheld] {
+            let tail = indices.split_off(&carrier_len);
+            indices.extend(tail.into_iter().map(|index| index + unused_len));
+        }
+    }
+}
+
+// One owner declares these observations for the entire repository. Evidence
+// can land in another share, including the lists file and the reach declaration.
+const fn owner_selects(observer: crate::catalogue::Observer) -> bool {
+    use crate::catalogue::Observer;
+    match observer {
+        Observer::BurnFamily(_)
+        | Observer::OwnerReach
+        | Observer::OwnerRoster
+        | Observer::AssemblyPublications
+        | Observer::ReferenceMigration => false,
+        Observer::LabelGraph
+        | Observer::TestProfile
+        | Observer::TodoProfile
+        | Observer::LegacyProfile
+        | Observer::ClaimProfile
+        | Observer::ConstantProfile
+        | Observer::TestIndexes
+        | Observer::TestMatrices
+        | Observer::ConstantPins
+        | Observer::SpdxHeaders
+        | Observer::InterchangeEnvelopes
+        | Observer::TextNames
+        | Observer::FilePathCitations => true,
+    }
+}
+
+fn applicable_pair<'a>(
+    plan: &'a ExecutionPlan,
+    finding: &Finding,
+    producer: Option<&'static str>,
+) -> Result<Option<&'a Pair>, ()> {
+    let Some((policy, owner)) = EmittingPolicy::of_with_producer(finding, producer)
+        .zip(governing_owner(plan.topology().partition(), finding))
+    else {
+        return Ok(None);
+    };
+    let pair = plan
+        .snapshot()
+        .policies()
+        .iter()
+        .find(|pair| pair.family.is_none() && pair.policy == policy && pair.owner == owner);
+    if pair.is_none()
+        && crate::catalogue::catalogued(policy).is_some_and(|entry| owner_selects(entry.observer))
+    {
+        return Err(());
+    }
+    Ok(pair)
+}
+
+/// A visible failure already explains a skipped comparison. When only
+/// hidden fences prevent it, name each file once across all affected pairs.
+fn comparison_complete<'a>(
+    route: &crate::plan::ControlObservationPlan<'_>,
+    findings: impl Iterator<Item = &'a Finding> + Clone,
+    independent: &BTreeMap<String, &str>,
+    withheld: &BTreeSet<usize>,
+    blocked: &mut BTreeMap<std::path::PathBuf, (Location, Vec<String>)>,
+) -> bool {
+    let evidence = findings
+        .enumerate()
+        .filter(|(_, finding)| !independent.contains_key(&finding.to_string()));
+    if crate::control::allowance_route_complete(route, evidence.clone().map(|(_, finding)| finding))
+    {
+        return true;
+    }
+    if crate::control::allowance_route_complete(
+        route,
+        evidence
+            .clone()
+            .filter(|(index, _)| !withheld.contains(index))
+            .map(|(_, finding)| finding),
+    ) {
+        for (index, finding) in evidence {
+            if withheld.contains(&index)
+                && let Finding::UnclosedCommentaryFence { location } = finding
+                && crate::control::prevents_comparison(route, finding)
+            {
+                let (_, pairs) = blocked
+                    .entry(location.path().to_path_buf())
+                    .or_insert_with(|| (location.clone(), Vec::new()));
+                let pair = format!("{} ({})", route.owner(), route.policy());
+                if pairs.last() != Some(&pair) {
+                    pairs.push(pair);
+                }
+            }
+        }
+    }
+    false
+}
+
 fn attribute_findings(
     plan: &ExecutionPlan,
     analysis: &Analysis,
@@ -930,27 +1052,21 @@ fn attribute_findings(
     producers: &mut Vec<Option<&'static str>>,
     independent: &BTreeMap<String, &str>,
     mut counts: Option<&mut ConfigurationCounts>,
-) -> BTreeSet<usize> {
-    let mut tolerated = BTreeSet::new();
+) -> AttributionResult {
+    let mut result = AttributionResult::default();
     let mut seen = BTreeMap::<(Pair, crate::finding::AllowanceSubject), u64>::new();
-
-    let partition = plan.topology().partition();
 
     for (index, finding) in raised.iter().chain(analysis.findings()).enumerate() {
         let producer = producers.get(index).copied().flatten();
-        let attributed = EmittingPolicy::of_with_producer(finding, producer)
-            .zip(governing_owner(partition, finding));
-        let pair = attributed.and_then(|(policy, owner)| {
-            plan.snapshot()
-                .policies()
-                .iter()
-                .find(|pair| pair.family.is_none() && pair.policy == policy && pair.owner == owner)
-        });
+        let Ok(pair) = applicable_pair(plan, finding, producer) else {
+            result.withheld.insert(index);
+            continue;
+        };
         let admitted = pair.is_some_and(|pair| {
             subject_is_tolerated(pair, finding, plan.snapshot().lists(), &mut seen)
         });
         if admitted {
-            tolerated.insert(index);
+            result.tolerated.insert(index);
         }
 
         if let Some(counts) = counts.as_mut() {
@@ -982,6 +1098,7 @@ fn attribute_findings(
     let lists_text =
         crate::observation::destination::read_text(plan.root(), &plan.root().join(&lists_path))
             .unwrap_or_default();
+    let mut blocked = BTreeMap::new();
     let mut unused = Vec::new();
     for (pair, rows) in plan.snapshot().lists() {
         let Rows::Allowances(rows) = rows else {
@@ -990,23 +1107,26 @@ fn attribute_findings(
         let Some(route) = plan.control_write().observation(pair) else {
             continue;
         };
-        if !crate::control::allowance_route_complete(
-            &route,
-            raised
-                .iter()
-                .chain(analysis.findings())
-                .filter(|finding| !independent.contains_key(&finding.to_string())),
-        ) {
-            continue;
-        }
-        for row in rows {
+        let unused_rows = rows.iter().filter_map(|row| {
             let observed = seen
                 .get(&(pair.clone(), row.subject.clone()))
                 .copied()
                 .unwrap_or_default();
-            if row.maximum <= observed {
-                continue;
-            }
+            (row.maximum > observed).then_some((row, observed))
+        });
+        let mut unused_rows = unused_rows.peekable();
+        if unused_rows.peek().is_none()
+            || !comparison_complete(
+                &route,
+                raised.iter().chain(analysis.findings()),
+                independent,
+                &result.withheld,
+                &mut blocked,
+            )
+        {
+            continue;
+        }
+        for (row, observed) in unused_rows {
             let offset = allowance_row_offset(&lists_text, pair, row);
             unused.push(Finding::UnusedAllowanceCapacity {
                 root: plan.root().display().to_string(),
@@ -1028,20 +1148,8 @@ fn attribute_findings(
             }
         }
     }
-    let carrier_len = raised.len();
-    let unused_len = unused.len();
-    raised.extend(unused);
-    producers.resize(raised.len(), None);
-    tolerated
-        .into_iter()
-        .map(|index| {
-            if index >= carrier_len {
-                index + unused_len
-            } else {
-                index
-            }
-        })
-        .collect()
+    result.insert_unused(raised, producers, unused, blocked, counts);
+    result
 }
 
 fn allowance_row_offset(text: &str, pair: &Pair, row: &crate::snapshot::Allowance) -> usize {

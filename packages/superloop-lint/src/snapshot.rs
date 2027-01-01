@@ -1441,6 +1441,7 @@ pub struct Snapshot {
     environment_extensions: Vec<EnvironmentRow>,
     reserved_kinds: BTreeSet<String>,
     reserved_extensions: BTreeSet<String>,
+    omissions: BTreeMap<String, BTreeSet<String>>,
     policies: Vec<Pair>,
     deferred: Vec<DeferredPolicy>,
     lists: BTreeMap<Pair, Rows>,
@@ -1475,6 +1476,7 @@ pub struct DeclarationCore {
     environment_extensions: Vec<EnvironmentRow>,
     reserved_kinds: BTreeSet<String>,
     reserved_extensions: BTreeSet<String>,
+    omissions: BTreeMap<String, BTreeSet<String>>,
     policies: Vec<Pair>,
     deferred: Vec<DeferredPolicy>,
     deployments: BTreeMap<(String, String), String>,
@@ -1509,6 +1511,7 @@ impl DeclarationCore {
             environment_extensions: self.environment_extensions,
             reserved_kinds: self.reserved_kinds,
             reserved_extensions: self.reserved_extensions,
+            omissions: self.omissions,
             policies: self.policies,
             deferred: self.deferred,
             lists,
@@ -1680,6 +1683,10 @@ impl Snapshot {
                 .map(|row| (row.environment.as_str(), row.kind.as_str())),
         )
         .with_reserved(self.reserved_extensions.iter().map(String::as_str))
+    }
+
+    pub(crate) const fn omissions(&self) -> &BTreeMap<String, BTreeSet<String>> {
+        &self.omissions
     }
 
     /// The activated owner-and-policy pairs.
@@ -2360,6 +2367,63 @@ struct RawPolicies {
     #[serde(default, rename = "version")]
     _version: [u64; 3],
     policies: Vec<RawPair>,
+    #[serde(default)]
+    omitted_label_checks: Vec<RawOmissions>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOmissions {
+    owners: Vec<String>,
+    policies: Vec<String>,
+}
+
+pub const LABEL_CHECKS: [&str; 7] = [
+    "labels.mints-unique",
+    "labels.mints-kind-conform",
+    "labels.citations-local-resolve",
+    "labels.citations-import-form",
+    "labels.citations-imported-resolve",
+    "labels.citations-layer-conform",
+    "labels.generated-regions-conform",
+];
+
+fn label_omissions(
+    rows: Vec<RawOmissions>,
+    policies: &[Pair],
+    refusals: &mut Vec<Refusal>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let eligible = activating(policies, "labels.mints-well-formed");
+    let mut declared = BTreeMap::new();
+    let mut refuse = |message: String| {
+        refusals.push(Refusal::Malformed {
+            file: POLICIES_FILE,
+            message: format!("omitted_label_checks: {message}"),
+        });
+    };
+    for row in rows {
+        let mut names = BTreeSet::new();
+        if row.owners.is_empty() || row.policies.is_empty() {
+            refuse("each row needs at least one owner and one policy".into());
+        }
+        for policy in row.policies {
+            if !LABEL_CHECKS.contains(&policy.as_str()) {
+                refuse(format!("unknown label check {policy}"));
+            } else if !names.insert(policy.clone()) {
+                refuse(format!("repeated label check {policy}"));
+            }
+        }
+        for owner in row.owners {
+            if !eligible.contains(&owner) {
+                refuse(format!(
+                    "{owner} does not activate labels.mints-well-formed. Remove it from this row."
+                ));
+            } else if declared.insert(owner.clone(), names.clone()).is_some() {
+                refuse(format!("repeated owner {owner}"));
+            }
+        }
+    }
+    declared
 }
 
 /// One raw activation row: an owner and the program it activates.
@@ -2633,6 +2697,7 @@ fn load(
     });
     let (policies, deferred) =
         activation_pairs(root, &raw_policies.policies, &registered, &mut refusals);
+    let omissions = label_omissions(raw_policies.omitted_label_checks, &policies, &mut refusals);
     let non_participating = non_participating_owners(
         &raw_owners.non_participating,
         &registered,
@@ -2732,6 +2797,7 @@ fn load(
         environment_extensions,
         reserved_kinds,
         reserved_extensions,
+        omissions,
         policies,
         deferred,
         deployments,

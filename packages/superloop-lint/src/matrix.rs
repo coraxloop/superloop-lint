@@ -297,13 +297,13 @@ pub fn planned_folders(
         let Some(level) = classify(source.package_directory(), &directory) else {
             continue;
         };
-        if !subscription.governs(&directory.join(README)) {
+        let Some(owner) = subscription.governing(&directory.join(README)) else {
             continue;
-        }
+        };
         let Some(prefix) = crate::roster::effective_owner(names, source.package()) else {
-            if underivable.insert(source.package().to_owned()) {
+            if underivable.insert((owner, source.package())) {
                 findings.push(Finding::UnderivablePackageName {
-                    owner: source.owner().to_owned(),
+                    owner: owner.to_owned(),
                     package: source.package().to_owned(),
                     directory: source.package_directory().display().to_string(),
                 });
@@ -317,7 +317,7 @@ pub fn planned_folders(
             level,
         ) else {
             findings.push(Finding::UnderivableFolderMatrix {
-                owner: source.owner().to_owned(),
+                owner: owner.to_owned(),
                 directory: directory.display().to_string(),
             });
             continue;

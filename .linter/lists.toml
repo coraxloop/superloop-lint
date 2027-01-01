@@ -27,3 +27,27 @@ allowances = []
 
 [SUPERLOOPLINT."projection.test-matrices-current"]
 allowances = []
+
+[SUPERLOOPLINT."labels.mints-unique"]
+allowances = []
+
+[SUPERLOOPLINT."labels.mints-kind-conform"]
+allowances = []
+
+[SUPERLOOPLINT."labels.citations-local-resolve"]
+allowances = []
+
+[SUPERLOOPLINT."labels.citations-import-form"]
+allowances = []
+
+[SUPERLOOPLINT."labels.citations-imported-resolve"]
+allowances = []
+
+[SUPERLOOPLINT."labels.citations-layer-conform"]
+allowances = []
+
+[SUPERLOOPLINT."labels.generated-regions-conform"]
+allowances = []
+
+[SUPERLOOPLINT."owners.reach-conform"]
+allowances = []

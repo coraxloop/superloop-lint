@@ -29,6 +29,9 @@
 //! | [`a_kept_row_still_ratchets_in_both_directions`] | control | Marking a row kept changes no ratchet judgment: an observation above its ceiling raises growth, and one below its ceiling raises a stale entry. |
 //! | [`lowering_preserves_a_kept_reason`] | control | Lowering a kept row moves its ceiling to the census and writes its reason beside the new ceiling. |
 
+#[path = "../../tests/support/labels.rs"]
+mod labels;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -157,10 +160,10 @@ fn label_tree() -> TempDir {
     write(
         root.path(),
         ".linter/policies.toml",
-        "namespace = \"org.example.linter.policies\"\n\
-             version = [1, 0, 0]\n\
-             \n\
-             policies = [{ owner = \"PROJECTA\", policy = \"labels.mints-well-formed\" }]\n",
+        &format!(
+            "namespace = \"org.example.linter.policies\"\nversion = [1, 0, 0]\n\n{}",
+            labels::syntax_only(&["PROJECTA"], "")
+        ),
     );
     write(
         root.path(),
@@ -480,9 +483,10 @@ fn unsupported_allowance_row_explains_manual_removal() {
     write(
         root.path(),
         ".linter/policies.toml",
-        &policies.replace(
-            "policies = [",
-            "policies = [{ owner = \"PROJECTA\", policy = \"assembly.publications-current\" }, ",
+        &policies.replacen(
+            "\npolicies = [",
+            "\npolicies = [{ owner = \"PROJECTA\", policy = \"assembly.publications-current\" }, ",
+            1,
         ),
     );
     let path = root.path().join(".linter/lists.toml");
@@ -724,6 +728,56 @@ fn typed_subject_raises_and_partially_lowers() {
 fn analysis_tolerance_stays_aligned_beside_unused_capacity() {
     let root = citation_tree();
     let before = check(root.path());
+    let notice = before
+        .findings
+        .iter()
+        .find(|row| row.finding.code() == "omitted_label_checks")
+        .expect("partial activation");
+    let edit = notice
+        .message
+        .lines()
+        .skip_while(|line| !line.starts_with("omitted_label_checks ="))
+        .take_while(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(edit.ends_with(']'));
+    let path = root.path().join(".linter/policies.toml");
+    let original = std::fs::read_to_string(&path).expect("policies");
+    std::fs::write(&path, format!("{original}\n{edit}\n")).expect("declare omissions");
+    let confirmed = check(root.path());
+    assert_eq!(confirmed.failures + 1, before.failures);
+    assert!(
+        confirmed
+            .findings
+            .iter()
+            .all(|row| row.finding.code() != "omitted_label_checks")
+    );
+    std::fs::write(
+        &path,
+        format!(
+            "{original}\n{}\n",
+            edit.replace("labels.citations-import-form", "labels.mints-unique")
+        ),
+    )
+    .expect("stale omissions");
+    let stale = check(root.path());
+    assert_eq!(stale.failures, before.failures);
+    for invalid in [
+        edit.replace("PROJECTA", "UNKNOWN"),
+        edit.replace("PROJECTA", "PROJECTA\", \"PROJECTA"),
+        edit.replace("labels.citations-import-form", "unknown"),
+        edit.replace(
+            "labels.citations-import-form",
+            "labels.citations-imported-resolve",
+        ),
+    ] {
+        std::fs::write(&path, format!("{original}\n{invalid}\n")).expect("invalid omissions");
+        assert!(
+            !matches!(configuration(root.path()), Configuration::Present(_)),
+            "{invalid}"
+        );
+    }
+    std::fs::write(&path, original).expect("restore policies");
     let advice = before
         .findings
         .iter()

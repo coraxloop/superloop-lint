@@ -2893,7 +2893,7 @@ mod tests {
     fn underivable_package_name_reports_a_matrix_finding() {
         let sources = [super::ProfileSource {
             package: "my_crate".to_owned(),
-            owner: "PROJECTA".to_owned(),
+            owner: "PROJECTB".to_owned(),
             package_directory: PathBuf::from("packages/my_crate"),
             path: PathBuf::from("packages/my_crate/src/lib.rs"),
         }];
@@ -2922,7 +2922,7 @@ mod tests {
     fn underivable_folder_name_reports_a_matrix_finding() {
         let sources = [super::ProfileSource {
             package: "demo".to_owned(),
-            owner: "PROJECTA".to_owned(),
+            owner: "PROJECTB".to_owned(),
             package_directory: PathBuf::from("packages/demo"),
             path: PathBuf::from("packages/demo/src/tests/Bad.Dir/case.rs"),
         }];
