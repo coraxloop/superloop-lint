@@ -3,7 +3,7 @@ members = ["packages/superloop-lint", "packages/pulldown-cmark-to-cmark", "packa
 resolver = "3"
 
 [workspace.package]
-version = "0.47.0"
+version = "0.48.0"
 edition = "2024"
 # Older Cargo versions can select packages younger than seven days.
 rust-version = "1.100"
@@ -14,13 +14,13 @@ repository = "https://github.com/coraxloop/superloop-lint"
 
 # End a temporary requirement with # HOLD what breaks | what lifts it | backlog item
 [workspace.dependencies]
-# superloop-tools-shared v0.37.0
-superloop-byte-match = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "a7f0d441cd6f739f4db973e7007518c0414996b1" }
-superloop-file-publication = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "a7f0d441cd6f739f4db973e7007518c0414996b1" }
-superloop-machine-output = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "a7f0d441cd6f739f4db973e7007518c0414996b1" }
-superloop-publication-selection = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "a7f0d441cd6f739f4db973e7007518c0414996b1" }
-superloop-test-support = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "a7f0d441cd6f739f4db973e7007518c0414996b1" }
-superloop-source-identity = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "a7f0d441cd6f739f4db973e7007518c0414996b1" }
+# superloop-tools-shared v0.38.1
+superloop-byte-match = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "06173da72aad121a1e994c01722ce16ddbffb87c" }
+superloop-file-publication = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "06173da72aad121a1e994c01722ce16ddbffb87c" }
+superloop-machine-output = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "06173da72aad121a1e994c01722ce16ddbffb87c" }
+superloop-publication-selection = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "06173da72aad121a1e994c01722ce16ddbffb87c" }
+superloop-test-support = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "06173da72aad121a1e994c01722ce16ddbffb87c" }
+superloop-source-identity = { git = "https://github.com/coraxloop/superloop-tools-shared", rev = "06173da72aad121a1e994c01722ce16ddbffb87c" }
 superloop-publication-profile = { path = "packages/superloop-publication-profile" }
 pulldown-cmark-to-cmark = { path = "packages/pulldown-cmark-to-cmark" }
 clap = { version = "4", features = ["derive"] }

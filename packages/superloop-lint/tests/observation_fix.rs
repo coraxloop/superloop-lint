@@ -45,7 +45,12 @@ fn unobserved_sweep(root: &Path) {
     let mut notices = Vec::new();
     for path in ["src/a.rs", "src/b.rs"] {
         let source = fs::read_to_string(root.join(path)).expect("original source");
-        let (found, findings) = scan_todos("example-fixture", Path::new(path), &source);
+        let (found, findings) = scan_todos(
+            "example-fixture",
+            "example-fixture",
+            Path::new(path),
+            &source,
+        );
         assert!(findings.is_empty(), "{findings:?}");
         notices.extend(found);
     }

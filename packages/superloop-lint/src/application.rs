@@ -169,10 +169,17 @@ fn extend_findings(
 // Label resolution still needs code mints and their owned commentary places
 // outside an activated inventory profile. Covering supplies that vocabulary;
 // only the selected profile runs above judge or count inventory conformance.
+struct CodeInventory {
+    surface: CodeSurface,
+    findings: Vec<Finding>,
+    omissions: BTreeMap<PathBuf, usize>,
+    claims: Vec<crate::claim::CoveredClaim>,
+}
+
 fn label_code_surface_prepared(
     plan: &ExecutionPlan,
     facts: &mut crate::source_facts::SourceFacts,
-) -> (CodeSurface, Vec<Finding>) {
+) -> CodeInventory {
     {
         let observation_span = crate::observation_span!("check.code.harvest");
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
@@ -187,11 +194,11 @@ fn label_code_surface_unobserved(
     plan: &ExecutionPlan,
     facts: &mut crate::source_facts::SourceFacts,
     read_todos: impl FnOnce() -> (crate::todo::TodoCensus, Vec<Finding>),
-) -> (CodeSurface, Vec<Finding>) {
+) -> CodeInventory {
     let packages = plan.workspace().packages();
     let (tests, mut findings) =
         crate::census::take_planned_census_prepared(plan.root(), plan.profiles().sources(), facts);
-    let (assets, _) = cover(packages, &tests);
+    let (assets, skipped) = cover(packages, &tests);
     let (todos, todo_reads) = read_todos();
     findings.extend(
         todo_reads
@@ -209,7 +216,12 @@ fn label_code_surface_unobserved(
         .with_claims(&claims)
         .with_citations(citations);
     code.tests = assets;
-    (code, findings)
+    CodeInventory {
+        surface: code,
+        findings,
+        omissions: crate::matrix::omissions(&skipped),
+        claims,
+    }
 }
 
 fn selected_claim_assets(plan: &ExecutionPlan, assets: &[CoveredAsset]) -> Vec<CoveredAsset> {
@@ -1854,7 +1866,9 @@ mod tests {
             plan.profiles().sources(),
             plan.profiles().constant_sources(),
         );
-        let (_, failures) = super::label_code_surface_unobserved(&plan, &mut facts, || {
+        let super::CodeInventory {
+            findings: failures, ..
+        } = super::label_code_surface_unobserved(&plan, &mut facts, || {
             fs::remove_file(&path).expect("interrupt read");
             let result = super::take_planned_todo_census(root.path(), plan.profiles().sources());
             fs::write(&path, bytes).expect("restore before citation read");
@@ -1901,8 +1915,27 @@ mod tests {
         let matrix = fs::read_to_string(root.path().join(directory).join("README.md"))
             .expect("written matrix");
         assert!(matrix.contains("test:unit:works"));
+        let omission = "1 test omitted because its name gives no label.";
+        assert!(matrix.contains(omission), "{matrix}");
         let report = check(root.path());
         assert!(report.findings.is_empty(), "{:?}", report.findings);
+
+        let readme = root.path().join(directory).join("README.md");
+        fs::write(
+            root.path().join(directory).join("lib.rs"),
+            "#[test]\nfn parses_URL() {}\n",
+        )
+        .expect("only omitted");
+        assert!(!check(root.path()).findings.is_empty());
+        for _ in 0..2 {
+            let plan =
+                super::execution_plan(root.path(), crate::snapshot::configuration(root.path()));
+            let written = super::project_with_plan(&plan, true);
+            assert_eq!(written.failures, 0, "{:?}", written.findings);
+            let text = fs::read_to_string(&readme).expect("matrix");
+            assert!(text.ends_with(&format!("\n{omission}\n")), "{text}");
+            assert!(check(root.path()).findings.is_empty());
+        }
     }
 
     /// Only the table owner can supply a missing row, even when the heading
@@ -2032,6 +2065,8 @@ mod tests {
         assert!(report.findings.is_empty(), "{:#?}", report.findings);
         assert_eq!(report.profile.files_scanned, 0);
         assert_eq!(report.todo.files_scanned, 0);
+        assert_eq!(report.legacy.files_scanned, 0);
+        assert_eq!(report.constant.files_scanned, 0);
         assert_eq!(report.claim.covered, 0);
         let plan = super::execution_plan(root.path(), crate::snapshot::configuration(root.path()));
         let adoption = plan.labels().adoption();
@@ -2059,6 +2094,8 @@ mod tests {
         let report = check(root.path());
         assert_eq!(report.profile.covered, 2);
         assert_eq!(report.todo.files_scanned, 0);
+        assert_eq!(report.legacy.files_scanned, 0);
+        assert_eq!(report.constant.files_scanned, 0);
         assert_eq!(report.claim.covered, 0);
 
         let plan = super::execution_plan(root.path(), crate::snapshot::configuration(root.path()));

@@ -86,6 +86,7 @@
 //! | [`writes_no_notice_on_a_dry_run`] | fix | cites (´claim:fix:a-dry-run-counts-what-it-would-do-and-writes-nothing´) |
 //! | [`preserves_a_notices_indentation_and_line_endings`] | fix | cites (´claim:fix:a-written-line-matches-the-files-indentation-and-line-endings´) |
 //! | [`sweeps_several_notices_in_one_file`] | fix | cites (´claim:fix:every-site-in-one-file-is-swept-in-one-pass´) |
+//! | [`reserves_the_label_of_a_refused_notice`] | fix | A refused notice keeps its label, so the last notice cannot take it. |
 //! | [`refuses_a_notice_whose_marker_has_moved`] | fix | cites (´claim:fix:a-place-the-sweep-cannot-repair-is-refused-and-left-untouched´) |
 //! | [`restores_a_perturbed_notice_to_the_canonical_form`] | fix | A notice perturbed by hand is restored to exactly the bytes the sweep writes from a clean line — not merely to something the reader accepts. The canonical form is taken from the writer itself rather than typed into the test, so the guarantee cannot drift with the writer: a label that is not the derivation, a label of the wrong area, and no label at all all converge on the one form, and the restored line then stands. |
 
@@ -456,6 +457,85 @@ fn unfixable_python(asset: &CoveredAsset, reason: String) -> Finding {
     }
 }
 
+// A refused notice keeps its label, so reconsider proposals until no new refusal appears.
+fn refused_notices<'a>(ordered: &[&'a CoveredNotice]) -> BTreeMap<usize, &'a CoveredNotice> {
+    let mut refused = BTreeMap::new();
+    loop {
+        let mut held = BTreeMap::new();
+        for (index, &covered) in ordered.iter().enumerate() {
+            let site = covered.notice();
+            if let Some(label) = site.carried()
+                && (label == covered.label() || refused.contains_key(&index))
+            {
+                held.entry((site.owner(), label)).or_insert(covered);
+            }
+        }
+
+        let before = refused.len();
+        for (index, &covered) in ordered.iter().enumerate() {
+            let site = covered.notice();
+            if site.carried() == Some(covered.label()) || refused.contains_key(&index) {
+                continue;
+            }
+            if let Some(first) = held.get(&(site.owner(), covered.label())) {
+                refused.insert(index, *first);
+            } else {
+                held.insert((site.owner(), covered.label()), covered);
+            }
+        }
+        if refused.len() == before {
+            return refused;
+        }
+    }
+}
+
+fn group_notices<'a>(
+    notices: &'a [CoveredNotice],
+    outcome: &mut FixOutcome,
+    findings: &mut Vec<Finding>,
+) -> BTreeMap<PathBuf, Vec<&'a CoveredNotice>> {
+    let mut by_file: BTreeMap<PathBuf, Vec<&CoveredNotice>> = BTreeMap::new();
+
+    let mut ordered: Vec<_> = notices.iter().collect();
+    ordered.sort_by_key(|covered| {
+        let site = covered.notice();
+        (site.path().as_os_str(), site.location().offset())
+    });
+    let refused = refused_notices(&ordered);
+    for (index, notice) in ordered.into_iter().enumerate() {
+        outcome.covered += 1;
+        let site = notice.notice();
+        if let Some(first) = refused.get(&index) {
+            outcome.refused += 1;
+            let location = first.notice().location();
+            let label = notice.label();
+            let reason = if first.label() == label {
+                format!(
+                    "{location} also derives {label}. {}, then run fix again.",
+                    crate::todo::summary_advice(site.location())
+                )
+            } else {
+                format!(
+                    "{location} still carries {label}. Repair that notice first, then run fix again."
+                )
+            };
+            findings.push(Finding::UnfixableStandardPlace {
+                owner: site.owner().to_owned(),
+                asset: site.summary().to_owned(),
+                reason,
+                location: site.location().clone(),
+            });
+            continue;
+        }
+        by_file
+            .entry(notice.notice().path().to_path_buf())
+            .or_default()
+            .push(notice);
+    }
+
+    by_file
+}
+
 /// Write the derived label at the standard place of every covered notice.
 ///
 /// The to-do half of the sweep. With `dry_run` set, every edit is computed and
@@ -468,15 +548,7 @@ pub fn fix_todos(
 ) -> (FixOutcome, Vec<Finding>) {
     let mut outcome = FixOutcome::default();
     let mut findings = Vec::new();
-    let mut by_file: BTreeMap<PathBuf, Vec<&CoveredNotice>> = BTreeMap::new();
-
-    for notice in notices {
-        outcome.covered += 1;
-        by_file
-            .entry(notice.notice().path().to_path_buf())
-            .or_default()
-            .push(notice);
-    }
+    let by_file = group_notices(notices, &mut outcome, &mut findings);
 
     for (path, file_notices) in by_file {
         let before = (outcome.inserted, outcome.repaired);
@@ -528,7 +600,7 @@ pub fn fix_todos(
                 Err(reason) => {
                     outcome.refused += 1;
                     findings.push(Finding::UnfixableStandardPlace {
-                        owner: notice.package().to_owned(),
+                        owner: notice.owner().to_owned(),
                         asset: notice.summary().to_owned(),
                         reason,
                         location: notice.location().clone(),
@@ -1252,6 +1324,23 @@ mod tests {
         );
         assert_eq!(outcome.inserted, 2);
         assert_eq!(outcome.files_changed, 1);
+    }
+
+    /// A refused notice keeps its label, so the last notice cannot take it.
+    ///
+    /// ´claim:fix:a-refused-notice-keeps-its-label´
+    /// ´test:unit:reserves-the-label-of-a-refused-notice´
+    #[test]
+    fn reserves_the_label_of_a_refused_notice() {
+        let source = format!(
+            "// TODO {ACUTE}todo:code:read-the-flag{ACUTE}: write the flag\n\
+             // TODO {ACUTE}todo:code:write-the-flag{ACUTE}: write the flag\n\
+             // TODO: read the flag\n"
+        );
+        let (written, outcome, findings) = sweep_todos(&source, false);
+        assert_eq!(written, source);
+        assert_eq!(outcome.refused, 2);
+        assert_eq!(findings.len(), 2);
     }
 
     /// A notice whose marker is no longer where the census found it is refused

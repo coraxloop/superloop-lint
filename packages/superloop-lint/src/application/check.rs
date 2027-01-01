@@ -159,7 +159,7 @@ pub(super) fn check_with_plan_unobserved(
             )
         }
     };
-    let (claim, claims, claim_findings) = {
+    let (claim, _, claim_findings) = {
         let observation_span = crate::observation_span!("check.inventory.claims");
         crate::observation::apply_attribution(
             &observation_span,
@@ -205,7 +205,12 @@ pub(super) fn check_with_plan_unobserved(
             )
         }
     };
-    let (code, code_findings) = label_code_surface_prepared(plan, &mut facts);
+    let super::CodeInventory {
+        surface: code,
+        findings: code_findings,
+        omissions,
+        claims,
+    } = label_code_surface_prepared(plan, &mut facts);
     // As in project, a destination can draw on every source in its folder.
     let projection_assets = code.tests.clone();
     drop(facts);
@@ -241,8 +246,14 @@ pub(super) fn check_with_plan_unobserved(
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
         let _observation_guard = observation_span.entered();
         {
-            summarise_coverage(&analysis, adoption, &claims, claim.covered, DEFAULT_UNCITED)
-                .counts()
+            summarise_coverage(
+                &analysis,
+                adoption,
+                &claims,
+                projection_assets.len(),
+                DEFAULT_UNCITED,
+            )
+            .counts()
         }
     };
     let indexes = plan
@@ -271,6 +282,9 @@ pub(super) fn check_with_plan_unobserved(
         let _observation_guard = observation_span.entered();
         planned_folders(plan.profiles().sources(), names.as_ref(), &matrices)
     };
+    for folder in &mut matrix_folders {
+        folder.set_omissions(&omissions);
+    }
     matrix_folders.retain(|folder| !incomplete.contains(folder.directory()));
     let (matrix, matrix_findings) = {
         let observation_span = crate::observation_span!("check.matrices.check");

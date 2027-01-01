@@ -37,9 +37,8 @@
 //! down what it means to do. An uncited claim is not even that: most statements
 //! are established once and never referred to again, exactly as most mints of the
 //! prose corpus are orphans. Both are facts, both are counted, and neither moves
-//! an exit status. The report's whole force is that the facts are visible and are
-//! computed from the same census the check judges against, so a reviewer and a
-//! gate can never be reading two different corpora.
+//! an exit status. Both `coverage` and the coverage counts in `check` use every
+//! covered test. The file owner chooses whether to check its claim statement.
 //!
 use std::collections::{BTreeMap, BTreeSet};
 

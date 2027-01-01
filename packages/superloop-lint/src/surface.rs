@@ -301,7 +301,14 @@ pub enum ListEntry {
 impl ListEntry {
     fn decode(value: toml::Value) -> Result<Self, Vec<(Option<String>, ListIssue)>> {
         let Some(table) = value.as_table() else {
-            return Err(vec![(None, ListIssue::Malformed("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables".into()))]);
+            return Err(vec![(
+                None,
+                ListIssue::Malformed(
+                    "list entry requires a singleton table with allowances, path_counts, \
+             or paths, or a family table of such singleton tables"
+                        .into(),
+                ),
+            )]);
         };
         let family_map = table.values().any(toml::Value::is_table)
             && !["allowances", "path_counts", "paths"]
@@ -348,7 +355,11 @@ impl ListEntry {
 
 fn decode_list_table(value: toml::Value) -> Result<ListTable, Vec<ListIssue>> {
     let Some(table) = value.as_table() else {
-        return Err(vec![ListIssue::Malformed("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables".into())]);
+        return Err(vec![ListIssue::Malformed(
+            "list entry requires a singleton table with allowances, path_counts, \
+             or paths, or a family table of such singleton tables"
+                .into(),
+        )]);
     };
     let mut issues = Vec::new();
     if let Some(rows) = table.get("allowances").and_then(toml::Value::as_array) {
@@ -374,7 +385,13 @@ fn decode_list_table(value: toml::Value) -> Result<ListTable, Vec<ListIssue>> {
     if !issues.is_empty() {
         return Err(issues);
     }
-    value.try_into().map_err(|error: toml::de::Error| vec![ListIssue::Malformed(format!("list entry requires a singleton table with allowances, path_counts, or paths, or a family table of such singleton tables: {}", error.to_string().trim_end()))])
+    value.try_into().map_err(|error: toml::de::Error| {
+        vec![ListIssue::Malformed(format!(
+            "list entry requires a singleton table with allowances, path_counts, \
+             or paths, or a family table of such singleton tables: {}",
+            error.to_string().trim_end()
+        ))]
+    })
 }
 
 /// One raw table retaining row order, duplicates, and undecoded identities.

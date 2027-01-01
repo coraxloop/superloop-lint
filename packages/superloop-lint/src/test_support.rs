@@ -312,7 +312,12 @@ pub fn sweep_notices(text: &str, dry_run: bool) -> (String, FixOutcome, Vec<Find
 /// Cover the to-do notices carried by one invented package source.
 pub fn notices_of(text: &str) -> Vec<CoveredNotice> {
     let packages = vec![Package::new("example-demo", "")];
-    let (notices, _orphans) = scan_todos("example-demo", Path::new("src/demo.rs"), text);
+    let (notices, _orphans) = scan_todos(
+        "example-demo",
+        "example-demo",
+        Path::new("src/demo.rs"),
+        text,
+    );
     let census = TodoCensus::from_notices(notices, 1);
     let (covered, _findings) = cover_todos(&packages, &census);
 

@@ -7,7 +7,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`counts_the_claims_the_census_holds`] | coverage | The report counts covered tests, authored claim labels, tests without such labels, mints and citations from the same census used by the check. These counts describe label coverage regardless of statement conformance. |
+//! | [`counts_the_claims_the_census_holds`] | coverage | The report counts covered tests, authored claim labels, tests without such labels, mints and citations across file owners, even where claim checks are off. |
 //! | [`lists_the_claims_no_test_cites`] | coverage | A statement no sibling test cites is counted and listed: most statements are established once and referred to never, so this is a fact about the corpus rather than a defect of it, and the listing is bounded because the uncited outnumber the cited many times over. |
 //! | [`witnesses_an_intent_a_test_carries`] | coverage | An intent is a claim minted in prose, and it is witnessed exactly when a covered test of the same owner carries that label. The two registries stay apart — the prose mint stands in the carrier, the test's in the census — so one statement may be written in both places without colliding, and writing the test is the whole of what turns an intent into coverage. |
 //! | [`witnesses_an_intent_a_citation_carries`] | coverage | A statement a test only cites still witnesses the intent that named it: the intent asks whether anything establishes the statement, and a citing test establishes it as surely as the sibling it points at. Otherwise an intent minted for shared coverage would read as unkept whenever the mint happened to sit in another file. |
@@ -127,10 +127,9 @@ fn prose() -> Vec<Source> {
 }
 
 /// The report counts covered tests, authored claim labels, tests without such
-/// labels, mints and citations from the same census used by the check. These
-/// counts describe label coverage regardless of statement conformance.
+/// labels, mints and citations across file owners, even where claim checks are off.
 ///
-/// ´claim:coverage:the-report-counts-the-census-the-check-judges-against´
+/// ´claim:coverage:the-report-counts-covered-tests-across-owners´
 /// ´test:crate:counts-the-claims-the-census-holds´
 #[test]
 fn counts_the_claims_the_census_holds() {

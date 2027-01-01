@@ -659,6 +659,14 @@ impl Finding {
                 )),
                 _ => Repair::None,
             },
+            Self::CollidingDerivation {
+                first_label,
+                second,
+                ..
+            } if matches!(first_label.kind(), "todo" | "legacy") => Repair::edit(format!(
+                "{} and update its label. Across files, the later path in byte order comes second.",
+                crate::todo::summary_advice(second)
+            )),
             Self::CollidingDerivation { .. } => {
                 Repair::edit("Rename one asset so its derived label is unique.")
             }
@@ -695,11 +703,9 @@ impl Finding {
             Self::UnfulfilledOutlineEntry { .. } => {
                 Repair::edit("Correct the head in this tracking row.")
             }
-            Self::UntrackedPart { .. } => {
-                Repair::edit(
-                    "Add a row for each of its labelled headings or move a partial outline to a separate page.",
-                )
-            }
+            Self::UntrackedPart { .. } => Repair::edit(
+                "Add a row for each of its labelled headings or move a partial outline to a separate page.",
+            ),
             Self::StaleHeadTitle { .. } => Repair::edit(
                 "Update the cell, or rename the column to Title to keep your own words.",
             ),
@@ -729,7 +735,8 @@ impl Finding {
                 absent: false,
                 ..
             } => Repair::edit(format!(
-                "Move any hand edits in {target} into {parts} first. Then run assemble --write. It regenerates all stale publications."
+                "Move any hand edits in {target} into {parts} first. \
+                 Then run assemble --write. It regenerates all stale publications."
             )),
             Self::StaleAssembly { absent: true, .. } => context.edited_target.map_or_else(
                 || {
@@ -740,9 +747,13 @@ impl Finding {
                         false,
                     )
                 },
-                |other| Repair::edit(format!(
-                    "Save hand edits in existing publications such as {other} in their parts first. Then run assemble --write. It regenerates all stale publications."
-                )),
+                |other| {
+                    Repair::edit(format!(
+                        "Save hand edits in existing publications such as {other} in their parts \
+                     first. \
+                     Then run assemble --write. It regenerates all stale publications."
+                    ))
+                },
             ),
             Self::DraftAssemblyWrite { .. } => {
                 Repair::edit("Finish the draft and review its status before publishing.")
@@ -762,9 +773,9 @@ impl Finding {
             Self::UndeclaredBurnSurface { .. } => {
                 Repair::edit("Declare the files this family checks.")
             }
-            Self::StaleBurnEntry { found: None, .. } if context.pair.is_none() => {
-                Repair::edit("Check the prose and code places first. If the file moved, move its row and reason.")
-            }
+            Self::StaleBurnEntry { found: None, .. } if context.pair.is_none() => Repair::edit(
+                "Check the prose and code places first. If the file moved, move its row and reason.",
+            ),
             Self::StaleBurnEntry { .. } => context.pair.map_or_else(
                 || {
                     Repair::edit(
@@ -853,9 +864,14 @@ impl Finding {
             Self::MalformedCommentaryCitation { .. } => {
                 Repair::edit("Wrap just the label span in parentheses.")
             }
-            Self::DanglingGeneratedCitation { label, location } if context.graph_failure.is_some() => {
+            Self::DanglingGeneratedCitation { label, location }
+                if context.graph_failure.is_some() =>
+            {
                 let path = context.graph_failure.unwrap_or_default();
-                *diagnosis = format!("{location}: cannot confirm the target of {label} because {path} could not be evaluated{}", location.data_note());
+                *diagnosis = format!(
+                    "{location}: cannot confirm the target of {label} because {path} could not be evaluated{}",
+                    location.data_note()
+                );
                 Repair::edit("Repair the reported source failure and check again.")
             }
             Self::DanglingGeneratedCitation { .. } => Repair::action(
@@ -878,7 +894,9 @@ impl Finding {
                 Repair::edit(format!("Declare a value admitted by {program}."))
             }
             Self::MissingConstantPin { expected, .. } | Self::WrongConstantPin { expected, .. }
-                if context.invocation.is_some() && !context.writable && context.adoption.is_none() =>
+                if context.invocation.is_some()
+                    && !context.writable
+                    && context.adoption.is_none() =>
             {
                 Repair::edit(format!(
                     "The pin for {expected} was not written. Put the identity alone on a /// line and run superloop-lint project --write again. If a finding says the file could not be written, repair that first."
@@ -916,14 +934,18 @@ impl Finding {
                     )
                 }
             }
-            Self::IncompleteAllowanceComparison { .. } | Self::OmittedLabelChecks { .. } | Self::InactiveProseOwner { .. } => Repair::embedded(),
+            Self::IncompleteAllowanceComparison { .. }
+            | Self::OmittedLabelChecks { .. }
+            | Self::InactiveProseOwner { .. } => Repair::embedded(),
             Self::UnreadTests { failed: true, .. } => {
                 Repair::edit("Restore access to the source and run check again.")
             }
             Self::UnreadTests { owner, path, .. } => {
                 let pair = Pair::singleton(owner, "profile.tests-conform");
                 Repair::action(
-                    format!("Review all findings for this owner and policy before accepting {path}."),
+                    format!(
+                        "Review all findings for this owner and policy before accepting {path}."
+                    ),
                     context.invocation.as_ref(),
                     Action::Append(&pair),
                     false,

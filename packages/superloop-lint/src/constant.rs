@@ -596,7 +596,8 @@ impl ConstantDeclaration {
 pub struct ConstantCensus {
     incomplete_packages: std::collections::BTreeSet<String>,
     declarations: Vec<ConstantDeclaration>,
-    files_scanned: usize,
+    read_paths: Vec<std::path::PathBuf>,
+    precomputed_files: usize,
 }
 
 impl ConstantCensus {
@@ -610,7 +611,8 @@ impl ConstantCensus {
         Self {
             incomplete_packages: std::collections::BTreeSet::new(),
             declarations,
-            files_scanned,
+            read_paths: Vec::new(),
+            precomputed_files: files_scanned,
         }
     }
 
@@ -623,7 +625,7 @@ impl ConstantCensus {
     /// How many Rust sources the census parsed.
     #[must_use]
     pub const fn files_scanned(&self) -> usize {
-        self.files_scanned
+        self.precomputed_files + self.read_paths.len()
     }
 
     /// What each trait member's implementations supply, gathered per owner.
@@ -874,7 +876,7 @@ fn is_notice(line: &str) -> bool {
 /// What the constant pass found.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConstantAnalysis {
-    /// How many Rust sources the census parsed.
+    /// How many Rust sources the profile read.
     pub files_scanned: usize,
     /// How many declarations the census covers.
     ///
@@ -1182,9 +1184,17 @@ pub fn analyze_constants(
 ) -> (ConstantAnalysis, Vec<CoveredConstant>, Vec<Finding>) {
     let (covered, mut findings) = cover_constants(census);
     let mut analysis = ConstantAnalysis {
-        files_scanned: census.files_scanned(),
-        declarations: census.declarations().len(),
-        covered: covered.len(),
+        files_scanned: census.precomputed_files
+            + census
+                .read_paths
+                .iter()
+                .filter(|path| profile.governs(path))
+                .count(),
+        declarations: census
+            .declarations()
+            .iter()
+            .filter(|declaration| profile.governs(declaration.path()))
+            .count(),
         ..ConstantAnalysis::default()
     };
 
@@ -1202,10 +1212,13 @@ pub fn analyze_constants(
     }
 
     for constant in &covered {
-        *analysis
-            .by_program
-            .entry(constant.program.as_str().to_owned())
-            .or_default() += 1;
+        if profile.governs(constant.path()) {
+            analysis.covered += 1;
+            *analysis
+                .by_program
+                .entry(constant.program.as_str().to_owned())
+                .or_default() += 1;
+        }
 
         if !subscription.governs(constant.path()) {
             continue;
@@ -1267,7 +1280,7 @@ pub fn take_planned_constant_census_prepared(
             }
         };
 
-        census.files_scanned += 1;
+        census.read_paths.push(path.to_path_buf());
 
         match facts.constants(source.package(), path, &text) {
             Ok(declarations) => census.declarations.extend(declarations),

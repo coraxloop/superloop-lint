@@ -173,12 +173,13 @@ fn admit_projection(write: bool) -> std::io::Result<()> {
 fn projection_inputs(
     plan: &ProjectionWritePlan<'_>,
     census: &crate::census::Census,
-) -> (Vec<CoveredAsset>, Vec<Finding>) {
+) -> (Vec<CoveredAsset>, Vec<Finding>, BTreeMap<PathBuf, usize>) {
     let (assets, mut cover_findings) = {
         let _stage = crate::observation_span!("project.cover").entered();
         cover(plan.workspace().packages(), census)
     };
 
+    let omissions = crate::matrix::omissions(&cover_findings);
     let tests = plan.activations().subscription("profile.tests-conform");
     cover_findings.retain(|finding| {
         finding
@@ -187,7 +188,7 @@ fn projection_inputs(
     });
     super::attribute_profile_owners(&mut cover_findings, plan.guard().topology().partition());
 
-    (assets, cover_findings)
+    (assets, cover_findings, omissions)
 }
 
 pub(super) fn project_from_plan(
@@ -213,7 +214,7 @@ pub(super) fn project_from_plan(
                 .collect(),
         );
     }
-    let (assets, cover_findings) = projection_inputs(plan, &census);
+    let (assets, cover_findings, omissions) = projection_inputs(plan, &census);
     let mut incomplete = super::incomplete_folders(&census_findings);
     incomplete.extend(super::incomplete_folders(&plan.profiles().failures));
     let mut findings: Vec<Finding> = workspace_findings
@@ -245,7 +246,7 @@ pub(super) fn project_from_plan(
         let _stage = crate::observation_span!("project.matrix").entered();
         sweep_matrices(
             plan,
-            &assets,
+            (&assets, &omissions),
             names,
             &matrices,
             &incomplete,
@@ -542,7 +543,7 @@ pub(super) fn sweep_indexes(
 
 pub(super) fn sweep_matrices(
     plan: &ProjectionWritePlan<'_>,
-    assets: &[CoveredAsset],
+    inputs: (&[CoveredAsset], &BTreeMap<PathBuf, usize>),
     names: Option<&OwnerNames>,
     subscription: &Subscription<'_>,
     incomplete: &std::collections::BTreeSet<PathBuf>,
@@ -554,6 +555,10 @@ pub(super) fn sweep_matrices(
     let (mut found, walk_findings) =
         planned_folders(plan.profiles().sources(), names, subscription);
     findings.extend(walk_findings);
+    let (assets, omissions) = inputs;
+    for folder in &mut found {
+        folder.set_omissions(omissions);
+    }
 
     super::sort_findings(findings);
     found.retain(|folder| {

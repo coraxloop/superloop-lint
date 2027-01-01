@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.48.0
+
+### What may change for you
+
+- If one owner uses the same to-do or legacy label in several packages, `check` now shows both locations. Change one of the first six words of the summary at the second location and update its label. Locations sort by path bytes, then by position in the file. Different owners can use the same label in one package. `fix --profile todo` no longer gives two to-dos of one owner the same label. It names both locations and exits 3, even within one file.
+- If a test name gives no label, its folder matrix now says how many tests it leaves out. Run `superloop-lint project --write` once and review the changed matrices.
+- If you read the JSON from `check`, `legacy.files_scanned`, `constant.files_scanned`, `constant.declarations`, `constant.covered` and `constant.by_program` now count only files and items whose file owner enabled the corresponding profile. `matrix.empty` no longer counts folders whose tests are all omitted. The `coverage` block now counts every covered test and its claims, even where test or claim checks are off. Those tests can witness an intent of their own owner.
+- If you call `scan_todos` from Rust, pass the file owner after the package name. The package determines the label area and the owner determines where the label must be unique. `verify_matrices` and `write_matrix` treat a matrix with an omitted-test count as stale. For those folders, use `superloop-lint check` and `superloop-lint project --write`.
+
 ## 0.47.0
 
 ### What may change for you

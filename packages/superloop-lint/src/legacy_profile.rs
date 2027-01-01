@@ -33,12 +33,19 @@ use crate::todo::transform_summary;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LegacySite {
     package: String,
+    owner: String,
     summary: String,
     carried: Option<Label>,
     location: Location,
 }
 
 impl LegacySite {
+    /// The file owner whose register receives the derived label.
+    #[must_use]
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
     /// The crate name of the package that owns this site.
     #[must_use]
     pub fn package(&self) -> &str {
@@ -101,9 +108,12 @@ pub fn derive_legacy(summary: &str) -> Option<Label> {
 }
 
 /// Read one Rust source for marked legacy sites and orphan labels of this kind.
+///
+/// The package determines classification. The file owner determines label uniqueness.
 #[must_use]
 pub fn scan_legacy_sites(
     package: &str,
+    owner: &str,
     path: &Path,
     source: &str,
 ) -> (Vec<LegacySite>, Vec<Finding>) {
@@ -124,6 +134,7 @@ pub fn scan_legacy_sites(
 
                     sites.push(LegacySite {
                         package: package.to_owned(),
+                        owner: owner.to_owned(),
                         summary,
                         carried,
                         location: Location::new(path, source, marker_offset),
@@ -199,7 +210,7 @@ fn orphan_labels(path: &Path, source: &str, base: usize, line: &str) -> Vec<Find
 #[derive(Debug, Clone, Default)]
 pub struct LegacyCensus {
     sites: Vec<LegacySite>,
-    files_scanned: usize,
+    read_paths: Vec<std::path::PathBuf>,
 }
 
 impl LegacyCensus {
@@ -207,12 +218,6 @@ impl LegacyCensus {
     #[must_use]
     pub fn sites(&self) -> &[LegacySite] {
         &self.sites
-    }
-
-    /// How many production Rust sources the census read.
-    #[must_use]
-    pub const fn files_scanned(&self) -> usize {
-        self.files_scanned
     }
 }
 
@@ -238,8 +243,8 @@ pub fn take_planned_legacy_census(
             }
         };
 
-        census.files_scanned += 1;
-        let (sites, orphans) = scan_legacy_sites(source.package(), path, &text);
+        census.read_paths.push(path.to_path_buf());
+        let (sites, orphans) = scan_legacy_sites(source.package(), source.owner(), path, &text);
         census.sites.extend(sites);
         findings.extend(orphans);
     }
@@ -295,7 +300,7 @@ pub fn cover_legacy(census: &LegacyCensus) -> (Vec<CoveredLegacySite>, Vec<Findi
 /// What the legacy-implementation profile found.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct LegacyAnalysis {
-    /// How many production Rust sources the census read.
+    /// How many production Rust sources the profile read.
     pub files_scanned: usize,
     /// How many marked implementation sites the census covers.
     pub covered: usize,
@@ -320,7 +325,11 @@ pub fn analyze_legacy(
     profile: &crate::subscribe::Subscription<'_>,
 ) -> (LegacyAnalysis, Vec<Finding>) {
     let mut analysis = LegacyAnalysis {
-        files_scanned: census.files_scanned(),
+        files_scanned: census
+            .read_paths
+            .iter()
+            .filter(|path| profile.governs(path))
+            .count(),
         ..LegacyAnalysis::default()
     };
     let mut findings = Vec::new();
@@ -377,13 +386,11 @@ fn collisions(
     let mut groups: BTreeMap<(&str, &Label), Vec<&LegacySite>> = BTreeMap::new();
 
     for (site, label) in labelled {
-        groups
-            .entry((site.package(), label))
-            .or_default()
-            .push(site);
+        groups.entry((site.owner(), label)).or_default().push(site);
     }
 
-    for ((owner, label), group) in groups {
+    for ((owner, label), mut group) in groups {
+        group.sort_by_key(|site| (site.location().path().as_os_str(), site.location().offset()));
         let Some((first, rest)) = group.split_first() else {
             continue;
         };
@@ -448,12 +455,13 @@ mod tests {
         );
         let (sites, mut findings) = scan_legacy_sites(
             "example-demo",
+            "example-demo",
             Path::new("packages/demo/src/lib.rs"),
             &source,
         );
         let census = LegacyCensus {
             sites,
-            files_scanned: 1,
+            read_paths: vec![Path::new("packages/demo/src/lib.rs").to_path_buf()],
         };
         let (analysis, profile_findings) =
             analyze_legacy(&census, &crate::subscribe::Subscription::fictional_all());

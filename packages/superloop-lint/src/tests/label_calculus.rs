@@ -245,7 +245,7 @@ fn source(path: &str, text: &str) -> Source {
 /// The covered notices of one Rust source, taken the way the check takes them.
 fn notices(path: &str, text: &str) -> Vec<CoveredNotice> {
     let packages = [Package::new("example-demo", "packages/demo")];
-    let (found, orphans) = scan_todos("example-demo", Path::new(path), text);
+    let (found, orphans) = scan_todos("example-demo", "example-demo", Path::new(path), text);
 
     assert!(
         orphans.is_empty(),

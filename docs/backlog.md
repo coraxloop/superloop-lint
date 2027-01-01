@@ -6,21 +6,17 @@ Requests guide work on interoperability, publishing and authoring conventions. W
 
 ## Planned work
 
+### Reserve the label of a to-do without a usable summary (S, 1 January 2027)
+
+If a to-do has a label but its summary gives none, `fix` can still write that label to another to-do. Treat the label as taken and name both places.
+
+### Include omitted tests in the Rust matrix API (S, 1 January 2027)
+
+Let callers of `verify_matrices` and `write_matrix` supply the omitted test count so they can reproduce the folder matrix that `project --write` writes.
+
 ### Narrow the effect of open comment fences (S, 1 January 2027)
 
 An open fence can hide citations in its own file. Review which allowance comparisons need those citations, including unpublished labels, and make `check` and `burn` agree when the root checks reach with label syntax off.
-
-### Name the tests a matrix leaves out (S, 1 January 2027)
-
-A test name such as `parses_URL` gives no label and no row. State the omission in the matrix, so its owner sees it without editing another owner’s file.
-
-### Group to-do and legacy collisions by file owner (S, 1 January 2027)
-
-Compare labels across packages owned by the same owner. This will catch a to-do label used in two packages and let different owners use the same label in one package.
-
-### Count tests consistently across partitions (S, 1 January 2027)
-
-Give `check` one counting rule for packages split between owners. Count a test as evidence for an intent even when the file owner has the test or claim check off.
 
 ### Identify the dependencies of a build (M, 31 December)
 

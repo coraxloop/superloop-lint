@@ -162,9 +162,27 @@ pub struct MatrixFolder {
     package: String,
     level: Area,
     label: Label,
+    omitted: usize,
+}
+
+/// Count omissions before a source owner's subscription filters the findings.
+pub fn omissions(findings: &[Finding]) -> BTreeMap<PathBuf, usize> {
+    let mut counts = BTreeMap::new();
+    for finding in findings {
+        if let Finding::UnderivableAssetName { location, .. } = finding
+            && let Some(directory) = location.path().parent()
+        {
+            *counts.entry(directory.to_path_buf()).or_default() += 1;
+        }
+    }
+    counts
 }
 
 impl MatrixFolder {
+    pub(crate) fn set_omissions(&mut self, counts: &BTreeMap<PathBuf, usize>) {
+        self.omitted = counts.get(self.directory()).copied().unwrap_or_default();
+    }
+
     /// The folder, relative to the workspace root.
     #[must_use]
     pub fn directory(&self) -> &Path {
@@ -223,6 +241,7 @@ impl MatrixFolder {
             package,
             level,
             label,
+            omitted: 0,
         }
     }
 }
@@ -327,6 +346,7 @@ pub fn planned_folders(
             package: source.package().to_owned(),
             level,
             label,
+            omitted: 0,
         };
 
         found.push(folder);
@@ -352,7 +372,16 @@ pub fn region(folder: &MatrixFolder, assets: &[&CoveredAsset]) -> Vec<String> {
         String::new(),
     ];
 
-    if assets.is_empty() {
+    if folder.omitted > 0 {
+        lines.push(match folder.omitted {
+            1 => "1 test omitted because its name gives no label.".to_owned(),
+            count => format!("{count} tests omitted because their names give no label."),
+        });
+        if assets.is_empty() {
+            return lines;
+        }
+        lines.push(String::new());
+    } else if assets.is_empty() {
         lines.push(format!(
             "No {} tests in this folder.",
             folder.level.as_str()
@@ -496,7 +525,7 @@ pub struct MatrixAnalysis {
     pub misderived: usize,
     /// How many folders classify at each level.
     pub by_level: BTreeMap<String, usize>,
-    /// How many of the folders hold no covered test, and say so.
+    /// How many of the folders hold no tests.
     pub empty: usize,
 }
 
@@ -535,7 +564,7 @@ fn verify_folder_rows(
             .map_or(&Vec::new(), |assets| assets)
             .is_empty();
 
-        if empty {
+        if empty && folder.omitted == 0 {
             analysis.empty += 1;
         }
 

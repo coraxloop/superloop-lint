@@ -1447,7 +1447,7 @@ fn scan_comments(path: &Path, source: &str, rules: &[LegacyRule]) -> Vec<Finding
 /// label is a fact of its own line, and the classification that does need a
 /// package decides only which area the label names.
 fn unlabelled_todos(path: &Path, source: &str) -> Vec<BurnOccurrence> {
-    let (notices, _orphans) = scan_todos("", path, source);
+    let (notices, _orphans) = scan_todos("", "", path, source);
 
     notices
         .into_iter()
@@ -1465,7 +1465,7 @@ fn unlabelled_legacy(path: &Path, source: &str) -> Vec<BurnOccurrence> {
         return Vec::new();
     }
 
-    let (sites, _orphans) = scan_legacy_sites("", path, source);
+    let (sites, _orphans) = scan_legacy_sites("", "", path, source);
 
     sites
         .into_iter()

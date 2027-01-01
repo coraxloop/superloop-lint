@@ -63,7 +63,7 @@
 //! | [`reports_a_todo_label_no_marker_heads`] | todo | A label of the notice kind minted where no marker heads anything is reported as orphaned: a derived kind may only be minted by the derivation that warrants it, never written into ordinary commentary. |
 //! | [`leaves_a_citation_of_the_kind_alone`] | todo | Citing a notice is not minting one, so a comment referring to a deficiency by its label raises nothing. Code may point at the backlog without joining it. |
 //! | [`reports_a_notice_collision_with_both_locations`] | todo | The derivation must be injective within an owner: two notices deriving one label are a collision reported with both locations, so two distinct deficiencies can never hide behind a single name. |
-//! | [`leaves_one_summary_in_two_owners_alone`] | todo | That injectivity is required within an owner and not across owners: two packages may each carry a notice with the same summary without colliding, so packages need not coordinate their backlogs. |
+//! | [`leaves_one_summary_in_two_owners_alone`] | todo | Two owners may each carry a notice with the same summary, but two packages of one owner may not. |
 //! | [`reads_a_block_comments_continuation_leaders`] | todo | A block comment's decorative continuation leaders are resolved away before a line is read, so a notice written in the middle of a formatted block is found and its summary does not begin with the decoration. |
 
 use std::collections::BTreeMap;
@@ -113,6 +113,10 @@ pub const TODO_MARKERS: &[&str] = &["TODO", "FIXME", "XXX"];
 /// ´const:indexlinter:notice-name-summary-span-count-6´
 pub const NAME_WORDS: usize = 6;
 
+pub fn summary_advice(location: &Location) -> String {
+    format!("Change one of the first {NAME_WORDS} words of the summary at {location}")
+}
+
 /// The area a covered notice's structural home assigns it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,6 +148,7 @@ impl TodoArea {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TodoNotice {
     package: String,
+    owner: String,
     path: PathBuf,
     marker: String,
     summary: String,
@@ -152,6 +157,12 @@ pub struct TodoNotice {
 }
 
 impl TodoNotice {
+    /// The file owner whose register receives the derived label.
+    #[must_use]
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
     /// The crate name of the package that owns this notice.
     #[must_use]
     pub fn package(&self) -> &str {
@@ -341,8 +352,15 @@ fn leading_label(tail: &str) -> Option<(Label, usize)> {
 
 /// Read one Rust source for the notices its comments carry, and the labels of
 /// this kind standing where no notice heads a line.
+///
+/// The package determines classification. The file owner determines label uniqueness.
 #[must_use]
-pub fn scan_todos(package: &str, path: &Path, source: &str) -> (Vec<TodoNotice>, Vec<Finding>) {
+pub fn scan_todos(
+    package: &str,
+    owner: &str,
+    path: &Path,
+    source: &str,
+) -> (Vec<TodoNotice>, Vec<Finding>) {
     let mut notices = Vec::new();
     let mut orphans = Vec::new();
 
@@ -362,6 +380,7 @@ pub fn scan_todos(package: &str, path: &Path, source: &str) -> (Vec<TodoNotice>,
 
                     notices.push(TodoNotice {
                         package: package.to_owned(),
+                        owner: owner.to_owned(),
                         path: path.to_path_buf(),
                         marker: marker.to_owned(),
                         summary,
@@ -633,7 +652,7 @@ pub fn take_planned_todo_census(
         };
 
         census.files_scanned += 1;
-        let (notices, orphans) = scan_todos(source.package(), path, &text);
+        let (notices, orphans) = scan_todos(source.package(), source.owner(), path, &text);
         census.notices.extend(notices);
         findings.extend(orphans);
     }
@@ -755,12 +774,18 @@ fn collisions(
 
     for (notice, label) in labelled {
         groups
-            .entry((notice.package(), label))
+            .entry((notice.owner(), label))
             .or_default()
             .push(notice);
     }
 
-    for ((owner, label), group) in groups {
+    for ((owner, label), mut group) in groups {
+        group.sort_by_key(|notice| {
+            (
+                notice.location().path().as_os_str(),
+                notice.location().offset(),
+            )
+        });
         let Some((first, rest)) = group.split_first() else {
             continue;
         };
@@ -804,7 +829,8 @@ mod tests {
         let mut findings = Vec::new();
 
         for (path, text) in sources {
-            let (found, orphans) = scan_todos("example-demo", Path::new(path), text);
+            let (found, orphans) =
+                scan_todos("example-demo", "example-demo", Path::new(path), text);
 
             notices.extend(found);
             findings.extend(orphans);
@@ -865,6 +891,7 @@ mod tests {
     fn reads_a_marker_only_as_a_whole_word() {
         let (notices, _orphans) = scan_todos(
             "example-demo",
+            "example-demo",
             Path::new("a.rs"),
             "// TODOS are not notices\n",
         );
@@ -875,8 +902,12 @@ mod tests {
             "a longer word carrying the spelling heads nothing"
         );
 
-        let (found, _orphans) =
-            scan_todos("example-demo", Path::new("a.rs"), "// TODO: a notice\n");
+        let (found, _orphans) = scan_todos(
+            "example-demo",
+            "example-demo",
+            Path::new("a.rs"),
+            "// TODO: a notice\n",
+        );
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].summary(), "a notice");
@@ -891,6 +922,7 @@ mod tests {
     #[test]
     fn reads_a_marker_only_at_the_start_of_a_comment_line() {
         let (notices, _orphans) = scan_todos(
+            "example-demo",
             "example-demo",
             Path::new("a.rs"),
             "// a sentence mentioning TODO in passing\n",
@@ -908,6 +940,7 @@ mod tests {
     #[test]
     fn reads_no_marker_a_string_literal_carries() {
         let (notices, _orphans) = scan_todos(
+            "example-demo",
             "example-demo",
             Path::new("a.rs"),
             "let reject = \"// TODO: not a notice\";\nlet raw = r#\"// TODO: nor this\"#;\n",
@@ -950,6 +983,7 @@ mod tests {
     fn keeps_the_qualifier_out_of_the_derivation() {
         let (notices, _orphans) = scan_todos(
             "example-demo",
+            "example-demo",
             Path::new("packages/demo/src/a.rs"),
             "// TODO(RECORD-1 2026-05-17): Accept the policy\n",
         );
@@ -983,7 +1017,8 @@ mod tests {
                         format!("{ownership} {carried}"),
                     ] {
                         let source = format!("// {marker}(review) {header}: repair the reader\n");
-                        let (notices, findings) = scan_todos("example-demo", path, &source);
+                        let (notices, findings) =
+                            scan_todos("example-demo", "example-demo", path, &source);
                         assert!(findings.is_empty(), "{findings:?}");
                         assert_eq!(notices.len(), 1);
                         assert_eq!(notices[0].summary(), "repair the reader");
@@ -1026,8 +1061,12 @@ mod tests {
             "(´prob:fixture:repair´) repair the reader",
         ] {
             let source = format!("// TODO ´todo:code:old´: {summary}\n");
-            let (notices, _) =
-                scan_todos("example-demo", Path::new("packages/demo/src/a.rs"), &source);
+            let (notices, _) = scan_todos(
+                "example-demo",
+                "example-demo",
+                Path::new("packages/demo/src/a.rs"),
+                &source,
+            );
             assert_eq!(notices[0].summary(), summary);
         }
         for summary in [
@@ -1035,11 +1074,16 @@ mod tests {
             "(´not-a-label´) repair the reader",
         ] {
             let source = format!("// TODO ´todo:code:old´ {summary}\n");
-            let (notices, _) =
-                scan_todos("example-demo", Path::new("packages/demo/src/a.rs"), &source);
+            let (notices, _) = scan_todos(
+                "example-demo",
+                "example-demo",
+                Path::new("packages/demo/src/a.rs"),
+                &source,
+            );
             assert_eq!(notices[0].summary(), summary);
         }
         let (notices, _) = scan_todos(
+            "example-demo",
             "example-demo",
             Path::new("packages/demo/src/a.rs"),
             "// TODO ´todo:code:old´ (´prob:fixture:repair´):\n",
@@ -1198,9 +1242,8 @@ mod tests {
         assert_eq!(second.path(), Path::new("packages/demo/src/two.rs"));
     }
 
-    /// That injectivity is required within an owner and not across owners: two
-    /// packages may each carry a notice with the same summary without
-    /// colliding, so packages need not coordinate their backlogs.
+    /// Two owners may each carry a notice with the same summary, but two
+    /// packages of one owner may not.
     ///
     /// ´claim:todo:notice-derivations-collide-only-within-one-owner´
     /// ´test:unit:leaves-one-summary-in-two-owners-alone´
@@ -1212,9 +1255,18 @@ mod tests {
         ];
         let source = format!("// TODO {ACUTE}todo:code:read-the-flag{ACUTE}: read the flag\n");
 
-        let (mut notices, _orphans) =
-            scan_todos("example-one", Path::new("packages/one/src/a.rs"), &source);
-        let (other, _more) = scan_todos("example-two", Path::new("packages/two/src/a.rs"), &source);
+        let (mut notices, _orphans) = scan_todos(
+            "example-one",
+            "example-one",
+            Path::new("packages/one/src/a.rs"),
+            &source,
+        );
+        let (other, _more) = scan_todos(
+            "example-two",
+            "example-two",
+            Path::new("packages/two/src/a.rs"),
+            &source,
+        );
 
         notices.extend(other);
 
@@ -1223,6 +1275,21 @@ mod tests {
 
         assert_eq!(analysis.collision_groups, 0, "ownership disambiguates");
         assert_eq!(findings.len(), 0, "and nothing is reported: {findings:?}");
+
+        let (mut shared_notices, _) = scan_todos(
+            "example-two",
+            "example-one",
+            Path::new("packages/two/src/a.rs"),
+            &source,
+        );
+        shared_notices.push(census.notices[0].clone());
+        let shared = TodoCensus::from_notices(shared_notices, 2);
+        let (analysis, findings) = analyze_todos(&packages, &shared);
+        assert_eq!(analysis.collision_groups, 1);
+        assert_eq!(
+            findings[0].primary_location().expect("later notice").path(),
+            Path::new("packages/two/src/a.rs")
+        );
     }
 
     /// A block comment's decorative continuation leaders are resolved away
@@ -1234,6 +1301,7 @@ mod tests {
     #[test]
     fn reads_a_block_comments_continuation_leaders() {
         let (notices, _orphans) = scan_todos(
+            "example-demo",
             "example-demo",
             Path::new("packages/demo/src/a.rs"),
             "/*\n * TODO: read the flag\n */\n",
