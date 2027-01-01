@@ -1172,14 +1172,12 @@ fn implementation_pins(
 
 /// Run the constant pass over a census.
 ///
-/// The subscription routes the pin projection alone. Identity coverage is the
-/// conformance profile's and stays a census over the whole workspace, so
-/// `covered` and `by_program` count every owner's share; the pin figures and
-/// the pin findings are the projection's, so a covered constant standing in an
-/// unsubscribed owner's share derives no pin census and no pin verdict here.
+/// Keep all identities for citations and implementation lookup. The file's
+/// profile judges warrants and the pin subscription judges the projection.
 #[must_use]
 pub fn analyze_constants(
     census: &ConstantCensus,
+    profile: &Subscription<'_>,
     subscription: &Subscription<'_>,
 ) -> (ConstantAnalysis, Vec<CoveredConstant>, Vec<Finding>) {
     let (covered, mut findings) = cover_constants(census);
@@ -1194,7 +1192,9 @@ pub fn analyze_constants(
         Finding::MissingConstantPin { location, .. }
         | Finding::WrongConstantPin { location, .. }
         | Finding::UnwarrantedConstantPin { location, .. } => subscription.governs(location.path()),
-        _ => true,
+        _ => finding
+            .primary_location()
+            .is_none_or(|location| profile.governs(location.path())),
     });
 
     for program in Program::all() {
@@ -1780,6 +1780,7 @@ mod tests {
 
         analyze_constants(
             &ConstantCensus::from_declarations(declarations, sources.len()),
+            &crate::subscribe::Subscription::fictional_all(),
             &crate::subscribe::Subscription::fictional_all(),
         )
     }

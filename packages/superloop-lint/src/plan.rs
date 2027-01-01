@@ -1809,23 +1809,17 @@ impl ProfilePlan {
         &self.sources
     }
 
-    /// Census sources whose package owner activates this profile.
+    /// Census sources whose file owner activates this profile.
     #[must_use]
-    pub fn sources_for(
-        &self,
-        policy: &str,
-        activations: &ActivationPlan,
-        adoption: &Adoption,
-    ) -> Vec<ProfileSource> {
+    pub fn sources_for(&self, policy: &str, activations: &ActivationPlan) -> Vec<ProfileSource> {
+        let subscription = activations.subscription(policy);
         self.sources
             .iter()
             .filter(|source| {
                 if crate::python::is_python(source.path()) && policy == "profile.todos-conform" {
                     return false;
                 }
-                activations.owners(policy).is_some_and(|owners| {
-                    owners.contains(adoption.owner_of(source.package_directory()).as_str())
-                })
+                subscription.governs(source.path())
             })
             .cloned()
             .collect()
@@ -2510,14 +2504,14 @@ fn collect_as_written(
 }
 
 #[cfg(unix)]
-fn byte_path(path: &Path) -> Result<BytePath, String> {
+pub fn byte_path(path: &Path) -> Result<BytePath, String> {
     use std::os::unix::ffi::OsStrExt as _;
 
     BytePath::from_bytes(path.as_os_str().as_bytes().to_vec()).map_err(|error| error.to_string())
 }
 
 #[cfg(not(unix))]
-fn byte_path(path: &Path) -> Result<BytePath, String> {
+pub fn byte_path(path: &Path) -> Result<BytePath, String> {
     let bytes = crate::pattern::path_bytes(path)
         .ok_or_else(|| String::from("the native path is not text."))?;
     BytePath::from_bytes(bytes).map_err(|error| error.to_string())

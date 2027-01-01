@@ -42,7 +42,10 @@
 |(`test:unit:prepared-test-facts-track-current-bytes`)|application|Serial and parallel reads agree on test order, failures and macro counts across 34 Rust files with 600 nested parentheses each. Unchanged bytes reuse one Rust parse and changed bytes replace it.|
 |(`test:unit:foreign-selection-failure-blocks-label-comparison`)||The definition owner depends on the completeness of foreign consumers.|
 |(`test:unit:notice-read-survives-a-later-success`)||The graph retains the failure when the notice pass alone loses its source.|
-|(`test:unit:declared-package-owners-select-profiles-and-cited-pairs`)|report|Declared package owners satisfy imported dependencies and select profile censuses, even when their names differ from the workspace crate names. A file-list partition attributes the member through its manifest; both fix profiles leave its bytes untouched while inactive and report its declared owner when an active sweep refuses a block documentation comment.|
+|(`test:unit:a-matrix-keeps-tests-outside-the-profile`)|report|The matrix owner can publish a test whose source owner leaves test checks off.|
+|(`test:unit:the-table-owner-answers-for-missing-rows`)|report|Only the table owner can supply a missing row, even when the heading belongs to a different owner.|
+|(`test:unit:a-source-can-subscribe-without-its-package`)|report|Moving a test source across the partition changes who checks and repairs it while the manifest stays put.|
+|(`test:unit:declared-package-owners-select-profiles-and-cited-pairs`)|report|Manifest owners supply citation prerequisites. File owners select the profiles and appear in repair findings.|
 |(`test:unit:missing-cited-pairs-name-the-declared-root`)|report|Missing prerequisites retain the declared root and citing owner names.|
 |(`test:unit:a-finding-in-a-file-named-with-a-percent-is-attributed-to-its-pair`)|report|A near miss in a file whose name contains a literal percent is counted against its pair and prints the percent in the reversible display.|
 |(`test:unit:a-surface-reach-counts-the-paths-under-a-partial-opening`)|report|A declared surface opening inside a component counts every participating path under its containing directory, including a different file name, because reach locates the census rather than filtering it by admission.|
@@ -104,7 +107,7 @@
 |(`test:unit:joins-a-wrapped-gloss-into-one-line`)|claim|A gloss wrapped across several documentation lines joins into one line for projection, because a documentation comment wraps where its author wrapped it and a table cell cannot. The author writes prose; the generator gets a sentence.|
 |(`test:unit:rustdoc-sections-end-the-projected-gloss`)|claim|A rustdoc section ends the claim's introductory gloss without moving its claim or test labels, and both projection syntaxes use that gloss.|
 |(`test:unit:rustdoc-nonboundary-hashes-remain-in-the-gloss`)|claim|Only a trimmed level-one heading starts the rustdoc section boundary; inline hashes and other hash prefixes remain authored gloss text.|
-|(`test:unit:counts-a-test-with-no-claim-rather-than-reporting-it`)|claim|A covered test without a claim is counted for its package; when no package is selected for statement conformance, it produces no statement finding.|
+|(`test:unit:counts-a-test-with-no-claim-rather-than-reporting-it`)|claim|A test without a claim contributes to its package count even when the caller requests coverage alone.|
 |(`test:unit:reports-a-claim-written-last`)|claim|A claim written below the derived test label is a placement defect: the derived label is the final line, and a claim after it is reported rather than read.|
 |(`test:unit:reports-a-claim-above-the-gloss`)|claim|Any other placement is a defect too: a claim standing above its own gloss is misplaced, because the standard place is the line directly above the derived label and nowhere else.|
 |(`test:unit:reports-a-claim-sharing-its-line`)|claim|A claim sharing its line with other words is a defect: the standard place holds the occurrence and nothing else, so a label mentioned in passing inside a sentence is never mistaken for the test's own claim.|
@@ -404,7 +407,7 @@
 |(`test:unit:rejects-ill-formed-labels`)|label|Everything outside the grammar is rejected rather than repaired: the wrong number of components, any empty one, capitals anywhere, spaces leading, trailing or interior, hyphens doubled or at an edge or in the kind or area, characters beyond ASCII lowercase and digits, and text already wrapped in brackets or parentheses. A value of the label type therefore never needs re-validating downstream.|
 |(`test:unit:exposes-the-three-components`)|label|A parsed label gives its three components back separately, so a consumer asking which kind or area a label belongs to reads it off the value rather than splitting the text again.|
 |(`test:unit:renders-back-to-its-source-text`)|label|A label renders as exactly the text it was parsed from, so a label read out of a source and written back into a report or a projection is the same string the author wrote.|
-|(`test:unit:orders-labels-bytewise`)|label|Labels order lexicographically by kind, then area, then name, which is also the order of their rendered text because the separator sorts below every character a component admits. A sorted registry and a sorted list of label strings therefore agree.|
+|(`test:unit:orders-labels-bytewise`)|label|Labels compare by kind, then area, then name. A digit extending an area sorts before the colon in printed text.|
 |(`test:unit:accepts-well-formed-prefixes`)|label|An owner token has uppercase-letter-led segments joined by single hyphens.|
 |(`test:unit:rejects-ill-formed-prefixes`)|label|Malformed segments, hyphens and other punctuation do not form owner tokens.|
 |(`test:unit:two-crateless-owners-cite-through-a-declared-edge`)||Two crateless owners cannot cite across ownership until a declared reach edge admits the citation.|

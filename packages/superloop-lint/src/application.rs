@@ -12,7 +12,10 @@
 //! | [`prepared_test_facts_track_current_bytes`] | application | Serial and parallel reads agree on test order, failures and macro counts across 34 Rust files with 600 nested parentheses each. Unchanged bytes reuse one Rust parse and changed bytes replace it. |
 //! | [`foreign_selection_failure_blocks_label_comparison`] |  | The definition owner depends on the completeness of foreign consumers. |
 //! | [`notice_read_survives_a_later_success`] |  | The graph retains the failure when the notice pass alone loses its source. |
-//! | [`declared_package_owners_select_profiles_and_cited_pairs`] | report | Declared package owners satisfy imported dependencies and select profile censuses, even when their names differ from the workspace crate names. A file-list partition attributes the member through its manifest; both fix profiles leave its bytes untouched while inactive and report its declared owner when an active sweep refuses a block documentation comment. |
+//! | [`a_matrix_keeps_tests_outside_the_profile`] | report | The matrix owner can publish a test whose source owner leaves test checks off. |
+//! | [`the_table_owner_answers_for_missing_rows`] | report | Only the table owner can supply a missing row, even when the heading belongs to a different owner. |
+//! | [`a_source_can_subscribe_without_its_package`] | report | Moving a test source across the partition changes who checks and repairs it while the manifest stays put. |
+//! | [`declared_package_owners_select_profiles_and_cited_pairs`] | report | Manifest owners supply citation prerequisites. File owners select the profiles and appear in repair findings. |
 //! | [`missing_cited_pairs_name_the_declared_root`] | report | Missing prerequisites retain the declared root and citing owner names. |
 //! | [`a_finding_in_a_file_named_with_a_percent_is_attributed_to_its_pair`] | report | A near miss in a file whose name contains a literal percent is counted against its pair and prints the percent in the reversible display. |
 //! | [`a_surface_reach_counts_the_paths_under_a_partial_opening`] | report | A declared surface opening inside a component counts every participating path under its containing directory, including a different file name, because reach locates the census rather than filtering it by admission. |
@@ -81,9 +84,7 @@ use crate::burn::{BurnCensus, BurnList, RegisterRow, census, census_domain_of_po
 use crate::census::take_planned_census;
 use crate::claim::analyze_claims;
 use crate::code::{CodeSurface, take_planned_code_citations};
-use crate::constant::{
-    CoveredConstant, analyze_constants, take_planned_constant_census, write_pins,
-};
+use crate::constant::{CoveredConstant, take_planned_constant_census, write_pins};
 use crate::coverage::{DEFAULT_UNCITED, summarise_coverage};
 use crate::depend::{CitedEdge, cited_edges};
 use crate::engine::Analysis;
@@ -114,7 +115,6 @@ use crate::snapshot::{Configuration, Pair, Rows, Snapshot, configuration};
 use crate::spdx::{carriers, conform};
 use crate::subscribe::Subscription;
 use crate::todo::{TODO_KIND, analyze_todos, cover_todos, take_planned_todo_census};
-use crate::workspace::Package;
 
 const fn policy_attribution(policy: &str) -> Attribution<'_> {
     Attribution {
@@ -213,28 +213,25 @@ fn label_code_surface_unobserved(
 }
 
 fn selected_claim_assets(plan: &ExecutionPlan, assets: &[CoveredAsset]) -> Vec<CoveredAsset> {
-    let sources = plan.profiles().sources_for(
-        "profile.claims-conform",
-        plan.activations(),
-        plan.labels().adoption(),
-    );
+    let claims = plan.activations().subscription("profile.claims-conform");
     assets
         .iter()
-        .filter(|asset| {
-            sources
-                .iter()
-                .any(|source| source.path() == asset.test().path())
-        })
+        .filter(|asset| claims.governs(asset.test().path()))
         .cloned()
         .collect()
 }
 
-fn attribute_profile_owners(
-    findings: &mut [Finding],
-    packages: &[Package],
-    adoption: &crate::adoption::Adoption,
-) {
+// The primary location is the edit site. For collisions the later occurrence
+// needs a new name. The first occurrence explains why.
+fn attribute_profile_owners(findings: &mut [Finding], partition: &PartitionPlan) {
     for finding in findings {
+        let Some(file_owner) = finding
+            .primary_location()
+            .and_then(crate::finding::Location::byte_path)
+            .and_then(|path| partition.owner(&path))
+        else {
+            continue;
+        };
         let (Finding::MissingInventoryLabel { owner, .. }
         | Finding::WrongInventoryLabel { owner, .. }
         | Finding::CollidingDerivation { owner, .. }
@@ -248,9 +245,7 @@ fn attribute_profile_owners(
         else {
             continue;
         };
-        if let Some(package) = packages.iter().find(|package| package.name() == owner) {
-            *owner = adoption.owner_of(package.directory()).as_str().to_owned();
-        }
+        file_owner.clone_into(owner);
     }
 }
 
@@ -1363,18 +1358,14 @@ pub fn code_surface_prepared(
     let (notices, _cover_findings) = cover_todos(packages, &todo_census);
     let (legacy_census, legacy_reads) = take_planned_legacy_census(root, plan.profiles().sources());
     let (legacy_sites, _legacy_findings) = cover_legacy(&legacy_census);
-    // The report reads authored claims whether or not the package is selected
-    // for statement conformance by the check.
+    // Coverage includes authored claims even where the file owner skips the check.
     let (_claim, claims, _claim_findings) = analyze_claims(assets, &[]);
     let (constant_census, constant_reads) = crate::constant::take_planned_constant_census_prepared(
         root,
         plan.profiles().constant_sources(),
         facts,
     );
-    let pins = plan
-        .activations()
-        .subscription(crate::subscribe::CONSTANT_PINS_POLICY);
-    let (_constant, constants, _constant_defects) = analyze_constants(&constant_census, &pins);
+    let (constants, _) = crate::constant::cover_constants(&constant_census);
     let (citations, code_reads) =
         take_planned_code_citations(root, plan.profiles().sources(), assets);
 
@@ -1767,11 +1758,158 @@ mod tests {
         );
     }
 
-    /// Declared package owners satisfy imported dependencies and select profile
-    /// censuses, even when their names differ from the workspace crate names.
-    /// A file-list partition attributes the member through its manifest; both
-    /// fix profiles leave its bytes untouched while inactive and report its
-    /// declared owner when an active sweep refuses a block documentation comment.
+    /// The matrix owner can publish a test whose source owner leaves test checks off.
+    ///
+    /// # Panics
+    /// Panics if the fixture fails or the generated matrix fails its own check.
+    ///
+    /// ´claim:report:a-matrix-keeps-tests-outside-the-profile´
+    /// ´test:unit:a-matrix-keeps-tests-outside-the-profile´
+    #[test]
+    fn a_matrix_keeps_tests_outside_the_profile() {
+        let root = declared_package_fixture(
+            &[
+                Pair::singleton("ROOT", "profile.tests-conform"),
+                Pair::singleton("ROOT", "projection.test-matrices-current"),
+            ],
+            true,
+        );
+        let path = root.path().join(".linter/owners.toml");
+        let owners = fs::read_to_string(&path).expect("owners");
+        let directory = "vendor/member/src";
+        let owners = owners.replace(
+            "README.md",
+            &format!(r#"README.md\" / %s\"{directory}/README.md"#),
+        );
+        fs::write(path, owners).expect("split the package");
+        fs::write(
+            root.path().join(directory).join("lib.rs"),
+            "/// It works.\n/// ´test:unit:works´\n#[test]\nfn works() {}\n\n#[test]\nfn parses_URL() {}\n",
+        )
+        .expect("tests");
+        let plan = super::execution_plan(root.path(), crate::snapshot::configuration(root.path()));
+        let written = super::project_with_plan(&plan, true);
+        assert_eq!(written.failures, 0, "{:?}", written.findings);
+        let matrix = fs::read_to_string(root.path().join(directory).join("README.md"))
+            .expect("written matrix");
+        assert!(matrix.contains("test:unit:works"));
+        let report = check(root.path());
+        assert!(report.findings.is_empty(), "{:?}", report.findings);
+    }
+
+    /// Only the table owner can supply a missing row, even when the heading
+    /// belongs to a different owner.
+    ///
+    /// # Panics
+    /// Panics if the fixture fails or the document decides the outline check.
+    ///
+    /// ´claim:report:the-table-owner-answers-for-missing-rows´
+    /// ´test:unit:the-table-owner-answers-for-missing-rows´
+    #[test]
+    fn the_table_owner_answers_for_missing_rows() {
+        for active in ["VENDOR", "ROOT"] {
+            let root = declared_package_fixture(
+                &[
+                    Pair::singleton(active, "labels.mints-kind-conform"),
+                    Pair::singleton(active, "labels.heads-conform"),
+                    Pair::singleton(active, "labels.outlines-conform"),
+                ],
+                true,
+            );
+            let path = root.path().join(".linter/owners.toml");
+            let owners = fs::read_to_string(&path).expect("owners");
+            let owners = owners.replace(
+                "vendor/member/src/lib.rs",
+                r#"vendor/member/src/lib.rs\" / %s\"doc.md"#,
+            );
+            fs::write(path, owners).expect("document partition");
+            fs::write(
+                root.path().join("doc.md"),
+                "# First · `sec:a:first`\n\n## Next · `sec:a:next`\n",
+            )
+            .expect("document");
+            fs::write(
+                root.path().join("README.md"),
+                "| Head | Document | Head title |\n|---|---|---|\n\
+                 | ``sec:a:first`` | ``doc.md`` | Wrong |\n| bad | bad | bad |\n",
+            )
+            .expect("outline");
+            initialise_and_track(root.path());
+            let report = check(root.path());
+            for code in [
+                "unclaimed_head",
+                "stale_head_title",
+                "malformed_tracking_row",
+            ] {
+                let found = report
+                    .findings
+                    .iter()
+                    .find(|item| item.finding.code() == code);
+                assert_eq!(found.is_some(), active == "ROOT", "{code} for {active}");
+                if let Some(item) = found {
+                    let location = item.finding.primary_location().expect("table row");
+                    assert_eq!(location.path(), std::path::Path::new("README.md"));
+                }
+            }
+        }
+    }
+
+    /// Moving a test source across the partition changes who checks and
+    /// repairs it while the manifest stays put.
+    ///
+    /// # Panics
+    /// Panics if the fixture cannot be prepared or the wrong owner checks the file.
+    ///
+    /// ´claim:report:a-file-selects-its-own-profiles´
+    /// ´test:unit:a-source-can-subscribe-without-its-package´
+    #[test]
+    fn a_source_can_subscribe_without_its_package() {
+        for active in ["VENDOR", "ROOT"] {
+            let root = declared_package_fixture(
+                &[
+                    Pair::singleton(active, "profile.tests-conform"),
+                    Pair::singleton(active, "profile.todos-conform"),
+                    Pair::singleton(active, "profile.claims-conform"),
+                ],
+                true,
+            );
+            let path = root.path().join(".linter/owners.toml");
+            let owners = fs::read_to_string(&path).expect("owners");
+            let file = "vendor/member/src/lib.rs";
+            let owners = owners.replace(file, "vendor/member/unused.rs");
+            let owners = owners.replace("README.md", &format!(r#"README.md\" / %s\"{file}"#));
+            fs::write(path, owners).expect("split the package");
+            let plan =
+                super::execution_plan(root.path(), crate::snapshot::configuration(root.path()));
+            let report = super::check_with_plan(&plan);
+            let selected = active == "ROOT";
+            assert_eq!(report.profile.covered, if selected { 2 } else { 0 });
+            assert_eq!(report.claim.covered, report.profile.covered);
+            for code in [
+                "missing_inventory_label",
+                "missing_claim_statement",
+                "orphan_todo_label",
+            ] {
+                assert_eq!(
+                    report
+                        .findings
+                        .iter()
+                        .any(|item| item.finding.code() == code),
+                    selected,
+                    "{code} for {active}"
+                );
+            }
+            let preview = super::fix_with_plan(&plan, true);
+            assert_eq!(preview.outcome.covered, report.profile.covered);
+            assert!(preview.findings.iter().all(|item| matches!(
+                &item.finding,
+                Finding::UnfixableStandardPlace { owner, .. } if owner == "ROOT"
+            )));
+        }
+    }
+
+    /// Manifest owners supply citation prerequisites. File owners select the
+    /// profiles and appear in repair findings.
     ///
     /// # Panics
     ///

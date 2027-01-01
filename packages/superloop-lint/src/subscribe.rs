@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Torrust project contributors
 
-//! Subscription routing for the projection family: which owners' shares a
-//! projection policy reaches.
-//!
-//! Activation is a repository ruling and lives in the declared surface. A
-//! projection policy an owner has activated governs that owner's share; an
-//! owner that has not activated it is neither walked, written, nor censused by
-//! it — non-applicability rather than a silent exemption. The walk over
-//! workspace members is how a projection finds candidate artifacts, and
-//! membership alone was never the ruling: the declaration is.
+//! Use `Subscription::governs` for every policy that judges a file. Pass
+//! the source path for a profile, the table page for an outline and the
+//! destination for a projection. Other files can still supply evidence.
 //!
 //! Attribution flows from the declared partition and never from compiled path
 //! knowledge. The row that accounts a path names the owner whose subscription
@@ -53,12 +47,8 @@ pub const CONSTANT_PINS_POLICY: &str = "projection.constant-pins-current";
 /// The activation governing selected TOML citation values.
 pub const DATA_CITATIONS_POLICY: &str = "labels.data-citations";
 
-/// Which owners' shares one projection policy reaches.
-///
-/// Built once per policy per run, and consulted per candidate artifact path.
-/// The three projection policies are consulted one by one, because the
-/// catalogue permits an owner to activate them separately even where a corpus
-/// grants all three together.
+/// The owners who activated one policy and the paths they own.
+/// Build once per policy and consult it at each proposed edit site.
 #[derive(Debug)]
 pub struct Subscription<'a> {
     /// The declared routing.
@@ -112,8 +102,7 @@ impl<'a> Subscription<'a> {
         Subscription::planned(partitions, Some(owners))
     }
 
-    /// Whether the policy governs an artifact standing at a repository-relative
-    /// path.
+    /// Decide whether this policy applies to the repository-relative file.
     ///
     /// The path is attributed by the declared partition: exactly one row must
     /// account it, and the subscription consulted is that row's owner's. A

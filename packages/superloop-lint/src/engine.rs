@@ -748,12 +748,16 @@ impl<'a> Engine<'a> {
 
             self.findings.extend(findings);
 
-            let (outline, outline_findings) = read_outline(source.path(), source.text());
-
-            self.findings.extend(outline_findings);
-
-            if !outline.is_empty() {
-                self.outlines.push(outline);
+            if self
+                .outline_subscription
+                .as_ref()
+                .is_none_or(|policy| policy.governs(source.path()))
+            {
+                let (outline, findings) = read_outline(source.path(), source.text());
+                self.findings.extend(findings);
+                if !outline.is_empty() {
+                    self.outlines.push(outline);
+                }
             }
 
             let generated = generated_regions(source.path(), source.text());
@@ -1217,14 +1221,7 @@ impl<'a> Engine<'a> {
             &self.minted_by_source,
         );
 
-        let subscription = self.outline_subscription.as_ref();
-        self.findings
-            .extend(findings.into_iter().filter(|finding| match finding {
-                Finding::StaleHeadTitle { location, .. } => {
-                    subscription.is_none_or(|policy| policy.governs(location.path()))
-                }
-                _ => true,
-            }));
+        self.findings.extend(findings);
     }
 
     fn lookup(&self, owner: &Owner, label: &Label) -> Option<NodeIndex> {
@@ -1273,11 +1270,6 @@ impl<'a> Engine<'a> {
             .outlines
             .into_iter()
             .filter(|page| page.path().ends_with(crate::assembly::MANIFEST_FILE))
-            .filter(|page| {
-                self.outline_subscription
-                    .as_ref()
-                    .is_none_or(|subscription| subscription.governs(page.path()))
-            })
             .map(|page| (page.path().to_owned(), page))
             .collect();
         let mut headed = BTreeSet::new();

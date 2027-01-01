@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.46.0
+
+### What may change for you
+
+- If a package and a source file have different owners, you may now see missing test labels, missing claims or wrong to-do labels where the source owner enabled the check. If only the package owner enabled it, those findings go away. Preview and repair follow the same rule.
+- Outline findings now appear only on pages whose owner enabled `labels.outlines-conform`. Only rows on pages with the policy on count as coverage. Even in a repository with one owner, enable it for the page with the table to keep checking the rows. `unclaimed_head` now points to the first row tracking the document and names the missing heading’s location. An allowance for the table owner can cover it.
+- You may see fewer findings about legacy labels and constant warrants. To check them, enable `profile.legacy-conform` and `profile.constants-conform` for the source owner.
+- Only `unclaimed_head` changes allowance owner. If `check` reports `unused_allowance_capacity`, the old row permits more than it uses. Review `burn --audit` for both owners. Run `burn --write --owner OLD --policy labels.outlines-conform` with the old owner’s name to remove the unused row. The command can still exit 3 if a heading needs a row. In `as-written`, remove the old allowance by hand. Review the finding before accepting an allowance for the table owner. The upgrade moves no allowances.
+- Seven label policies still report wherever the linter reads labels, even if nobody activated them. The linter reads comments in Rust sources and Python tests for every owner. The guide lists the seven policies.
+
+### Generated tests
+
+`check` now reads the same tests as `project --write` for indexes and folder matrices. A matrix can include tests from files whose owners have the test check off. A test whose name gives no label, such as `parses_URL`, gets no row. `project` no longer reports it where the file’s owner has the test check off.
+
 ## 0.45.1
 
 Nothing changes in the linter. Some of its tests assumed details of Linux: a digest of the running executable, directory names that are not UTF-8, `/dev/full` and 512-byte units for `ulimit -f`. They no longer do. With `RUST_LOG` set to `warn` or `off`, some tests also failed on Linux. Now they pass.

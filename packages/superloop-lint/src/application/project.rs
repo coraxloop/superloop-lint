@@ -4,9 +4,9 @@
 use super::{
     BTreeMap, CoveredAsset, CoveredConstant, ExecutionPlan, Finding, MatrixFolder, OwnerNames,
     Path, PathBuf, ProjectReport, ProjectionOutcome, ProjectionWritePlan, ReportedFinding,
-    Severity, Subscription, analyze_constants, assets_by_folder, by_source, committed_index, cover,
-    planned_folders, take_planned_census, take_planned_constant_census, verify_indexes,
-    verify_planned_matrices, write_index, write_matrix, write_pins,
+    Severity, Subscription, assets_by_folder, by_source, committed_index, cover, planned_folders,
+    take_planned_census, take_planned_constant_census, verify_indexes, verify_planned_matrices,
+    write_index, write_matrix, write_pins,
 };
 #[cfg(test)]
 use super::{Configuration, execution_plan};
@@ -168,13 +168,34 @@ fn admit_projection(write: bool) -> std::io::Result<()> {
     }
 }
 
+// Keep every input to the destination. A source defect belongs to the
+// test profile of the file that contains the function.
+fn projection_inputs(
+    plan: &ProjectionWritePlan<'_>,
+    census: &crate::census::Census,
+) -> (Vec<CoveredAsset>, Vec<Finding>) {
+    let (assets, mut cover_findings) = {
+        let _stage = crate::observation_span!("project.cover").entered();
+        cover(plan.workspace().packages(), census)
+    };
+
+    let tests = plan.activations().subscription("profile.tests-conform");
+    cover_findings.retain(|finding| {
+        finding
+            .primary_location()
+            .is_none_or(|location| tests.governs(location.path()))
+    });
+    super::attribute_profile_owners(&mut cover_findings, plan.guard().topology().partition());
+
+    (assets, cover_findings)
+}
+
 pub(super) fn project_from_plan(
     plan: &ProjectionWritePlan<'_>,
     names: Option<&crate::roster::OwnerNames>,
     write: bool,
 ) -> ProjectReport {
     let root = plan.root();
-    let packages = plan.workspace().packages().to_vec();
     let mut workspace_findings = plan.guard().topology().corpus().listing_failures();
     workspace_findings.extend_from_slice(plan.workspace().findings());
     workspace_findings.extend_from_slice(&plan.profiles().failures);
@@ -192,11 +213,7 @@ pub(super) fn project_from_plan(
                 .collect(),
         );
     }
-    let (assets, cover_findings) = {
-        let _stage = crate::observation_span!("project.cover").entered();
-        cover(&packages, &census)
-    };
-
+    let (assets, cover_findings) = projection_inputs(plan, &census);
     let mut incomplete = super::incomplete_folders(&census_findings);
     incomplete.extend(super::incomplete_folders(&plan.profiles().failures));
     let mut findings: Vec<Finding> = workspace_findings
@@ -341,7 +358,9 @@ pub(super) fn sweep_constants(
     let mut outcome = ProjectionOutcome::default();
     let (census, census_findings) =
         take_planned_constant_census(root, plan.profiles().constant_sources());
-    let (analysis, covered, constant_findings) = analyze_constants(&census, subscription);
+    let profile = plan.activations().subscription("profile.constants-conform");
+    let (analysis, covered, constant_findings) =
+        crate::constant::analyze_constants(&census, &profile, subscription);
 
     for failure in census_findings {
         if !findings.contains(&failure) {
@@ -424,7 +443,7 @@ pub(super) fn sweep_constants(
             findings.push(failure);
         }
     }
-    let (_, _, remaining) = analyze_constants(&published, subscription);
+    let (_, _, remaining) = crate::constant::analyze_constants(&published, &profile, subscription);
     let outstanding = pin_counts(&remaining);
     findings.extend(remaining);
     for (path, (missing, stale)) in edits {

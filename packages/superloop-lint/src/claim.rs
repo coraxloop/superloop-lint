@@ -30,10 +30,10 @@
 //!
 //! # Activation and coverage
 //!
-//! Every covered test is counted. An activated owner requires each test to have
-//! introductory text or a valid citation; a claim label is optional. The
-//! `unclaimed` count still measures labels, while `undocumented` measures silent
-//! tests. The selected package count retains its existing wire name.
+//! The caller selects tests by source file. Each selected test needs
+//! introductory text or a valid citation. A claim label is optional.
+//! The `unclaimed` count still measures labels, while `undocumented` measures silent
+//! tests. The package count records distinct packages in the selection.
 //!
 //! Written labels are checked for activated owners. An unresolved citation,
 //! collision, malformed line, or misplaced label is a separate defect.
@@ -65,7 +65,7 @@
 //! | [`joins_a_wrapped_gloss_into_one_line`] | claim | A gloss wrapped across several documentation lines joins into one line for projection, because a documentation comment wraps where its author wrapped it and a table cell cannot. The author writes prose; the generator gets a sentence. |
 //! | [`rustdoc_sections_end_the_projected_gloss`] | claim | A rustdoc section ends the claim's introductory gloss without moving its claim or test labels, and both projection syntaxes use that gloss. |
 //! | [`rustdoc_nonboundary_hashes_remain_in_the_gloss`] | claim | Only a trimmed level-one heading starts the rustdoc section boundary; inline hashes and other hash prefixes remain authored gloss text. |
-//! | [`counts_a_test_with_no_claim_rather_than_reporting_it`] | claim | A covered test without a claim is counted for its package; when no package is selected for statement conformance, it produces no statement finding. |
+//! | [`counts_a_test_with_no_claim_rather_than_reporting_it`] | claim | A test without a claim contributes to its package count even when the caller requests coverage alone. |
 //! | [`reports_a_claim_written_last`] | claim | A claim written below the derived test label is a placement defect: the derived label is the final line, and a claim after it is reported rather than read. |
 //! | [`reports_a_claim_above_the_gloss`] | claim | Any other placement is a defect too: a claim standing above its own gloss is misplaced, because the standard place is the line directly above the derived label and nowhere else. |
 //! | [`reports_a_claim_sharing_its_line`] | claim | A claim sharing its line with other words is a defect: the standard place holds the occurrence and nothing else, so a label mentioned in passing inside a sentence is never mistaken for the test's own claim. |
@@ -465,7 +465,7 @@ pub struct ClaimAnalysis {
     pub by_area: BTreeMap<String, usize>,
     /// How many covered tests of each package carry no authored claim label.
     pub unclaimed_by_package: BTreeMap<String, usize>,
-    /// How many packages the caller selected for claim conformance.
+    /// How many distinct package names the caller supplied for the selected tests.
     pub packages_closed: usize,
     /// How many claim lines are defective in placement or shape.
     pub defective: usize,
@@ -484,7 +484,7 @@ pub struct ClaimAnalysis {
 /// resolve, so the order the corpus is read in decides nothing and a test may
 /// cite a sibling that stands below it in the same file.
 ///
-/// Selected packages are passed in by the caller so this pass can be used for any workspace.
+/// The caller selects files first and supplies the package names of their covered tests.
 #[must_use]
 pub fn analyze_claims(
     assets: &[CoveredAsset],
@@ -1022,8 +1022,8 @@ mod tests {
         }
     }
 
-    /// A covered test without a claim is counted for its package; when no
-    /// package is selected for statement conformance, it produces no statement finding.
+    /// A test without a claim contributes to its package count even when the
+    /// caller requests coverage alone.
     ///
     /// ´claim:claim:an-unclaimed-test-is-counted-against-its-package-and-not-reported´
     /// ´test:unit:counts-a-test-with-no-claim-rather-than-reporting-it´

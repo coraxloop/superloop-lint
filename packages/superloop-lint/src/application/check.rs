@@ -3,9 +3,9 @@
 
 use super::{
     Attribution, CheckReport, Configuration, DEFAULT_UNCITED, ExecutionPlan, Passes, Path,
-    Verdicts, analyze_claims, analyze_constants, analyze_legacy, analyze_profile, analyze_todos,
-    attribute_findings, attribute_profile_owners, burn_counts, cited_edges, configuration,
-    cover_legacy, execution_plan, extend_findings, label_code_surface_prepared, planned_folders,
+    Verdicts, analyze_claims, analyze_legacy, analyze_profile, analyze_todos, attribute_findings,
+    attribute_profile_owners, burn_counts, cited_edges, configuration, cover_legacy,
+    execution_plan, extend_findings, label_code_surface_prepared, planned_folders,
     policy_attribution, selected_claim_assets, summarise_coverage, take_planned_legacy_census,
     take_planned_todo_census, ungoverned_findings, verify_assemblies, verify_indexes,
     verify_layers, verify_migrations, verify_planned_matrices,
@@ -83,19 +83,19 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
         let _observation_guard = observation_span.entered();
         {
-            let test_sources =
-                plan.profiles()
-                    .sources_for("profile.tests-conform", plan.activations(), adoption);
-            let todo_sources =
-                plan.profiles()
-                    .sources_for("profile.todos-conform", plan.activations(), adoption);
+            let test_sources = plan
+                .profiles()
+                .sources_for("profile.tests-conform", plan.activations());
+            let todo_sources = plan
+                .profiles()
+                .sources_for("profile.todos-conform", plan.activations());
             (test_sources, todo_sources)
         }
     };
-    let mut test_demand = plan.profiles().sources().to_vec();
-    test_demand.extend(test_sources.iter().cloned());
-    let mut facts =
-        crate::source_facts::SourceFacts::new(&test_demand, plan.profiles().constant_sources());
+    let mut facts = crate::source_facts::SourceFacts::new(
+        plan.profiles().sources(),
+        plan.profiles().constant_sources(),
+    );
     facts.workers = workers;
     let (profile, assets, profile_findings, test_reads) = {
         let observation_span = crate::observation_span!("check.inventory.tests");
@@ -136,9 +136,16 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
         let _observation_guard = observation_span.entered();
         {
             crate::observation::add(Counter::ChecksRun, 1);
-            let (legacy_census, legacy_census_findings) =
+            let (legacy_census, mut legacy_census_findings) =
                 take_planned_legacy_census(root, plan.profiles().sources());
-            let (legacy, legacy_findings) = analyze_legacy(&legacy_census);
+            let profile = plan.activations().subscription("profile.legacy-conform");
+            legacy_census_findings.retain(|finding| match finding {
+                crate::Finding::OrphanLegacyLabel { location, .. } => {
+                    profile.governs(location.path())
+                }
+                _ => true,
+            });
+            let (legacy, legacy_findings) = analyze_legacy(&legacy_census, &profile);
             let (legacy_sites, _legacy_cover_findings) = cover_legacy(&legacy_census);
             (
                 legacy,
@@ -183,8 +190,9 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
                     plan.profiles().constant_sources(),
                     &mut facts,
                 );
+            let profile = plan.activations().subscription("profile.constants-conform");
             let (constant, constants, constant_findings) =
-                analyze_constants(&constant_census, &pins);
+                crate::constant::analyze_constants(&constant_census, &profile, &pins);
             (
                 constant,
                 constants,
@@ -194,6 +202,8 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
         }
     };
     let (code, code_findings) = label_code_surface_prepared(plan, &mut facts);
+    // As in project, a destination can draw on every source in its folder.
+    let projection_assets = code.tests.clone();
     drop(facts);
     let mut code = code.with_legacy(&legacy_sites).with_constants(&constants);
 
@@ -246,11 +256,10 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
         let _observation_guard = observation_span.entered();
         {
             crate::observation::add(Counter::ChecksRun, 1);
-            verify_indexes(root, &assets, &indexes)
+            verify_indexes(root, &projection_assets, &indexes)
         }
     };
-    let mut incomplete = super::incomplete_folders(&test_reads);
-    incomplete.extend(super::incomplete_folders(&code_findings));
+    let mut incomplete = super::incomplete_folders(&code_findings);
     incomplete.extend(super::incomplete_folders(&plan.profiles().failures));
     let (mut matrix_folders, matrix_walk_findings) = {
         let observation_span = crate::observation_span!("check.matrices.plan");
@@ -268,7 +277,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
         let _observation_guard = observation_span.entered();
         {
             crate::observation::add(Counter::ChecksRun, 1);
-            verify_planned_matrices(root, &matrix_folders, &assets)
+            verify_planned_matrices(root, &matrix_folders, &projection_assets)
         }
     };
     let (assembly, assembly_findings) = {
@@ -427,7 +436,7 @@ pub(super) fn check_with_plan_unobserved(plan: &ExecutionPlan, workers: usize) -
         {
             extend_findings(&mut before, &mut producers, public_set_findings, None);
             deduplicate_reads(&mut before, &mut producers);
-            attribute_profile_owners(&mut before, &packages, adoption);
+            attribute_profile_owners(&mut before, plan.topology().partition());
 
             // The pairs are counted here rather than where the configuration is
             // verified, because the verification runs before the passes it shares a
@@ -594,9 +603,12 @@ fn unread_tests(
     let mut planned = BTreeSet::new();
     for source in selected {
         planned.insert(source.path());
-        seen.insert((source.owner(), crate::python::is_python(source.path())));
+        if let Ok(key) = crate::plan::byte_path(source.path())
+            && let Some(owner) = plan.topology().partition().owner(&key)
+        {
+            seen.insert((owner, crate::python::is_python(source.path())));
+        }
     }
-    let packages = test_packages(plan);
     let mut groups = BTreeMap::<_, Vec<String>>::new();
     let mut unknown = BTreeSet::new();
     let manifest = plan.workspace().manifest(Path::new("")).is_some();
@@ -642,26 +654,19 @@ fn unread_tests(
                 Ok(true) => {}
             }
         }
-        let package = input
-            .ok()
-            .and_then(|path| packages.get(path))
-            .map(|directory| plan.labels().adoption().owner_of(directory).as_str());
-        groups
-            .entry((group, package))
-            .or_default()
-            .push(key.display());
+        groups.entry(group).or_default().push(key.display());
     }
     let mut findings = Vec::new();
     for (owner, (path, error, count)) in failures {
         findings.push(read_failure(owner, path, &error, count));
     }
-    for (((owner, python), package), paths) in groups {
+    for ((owner, python), paths) in groups {
         if python && unknown.contains(owner) {
             continue;
         }
         let some = seen.contains(&(owner, python));
         let count = if some { 1 } else { paths.len() };
-        let reason = omission_reason(owner, python, count, manifest, package);
+        let reason = omission_reason(owner, python, count, manifest);
         let examples = if some { paths.len() } else { 1 };
         for path in paths.into_iter().take(examples) {
             findings.push(Finding::UnreadTests {
@@ -674,14 +679,6 @@ fn unread_tests(
         }
     }
     findings
-}
-
-fn test_packages(plan: &ExecutionPlan) -> std::collections::BTreeMap<&Path, &Path> {
-    plan.profiles()
-        .sources()
-        .iter()
-        .map(|source| (source.path(), source.package_directory()))
-        .collect()
 }
 
 fn python_test_name(path: &[u8]) -> bool {
@@ -702,25 +699,13 @@ fn read_failure(owner: &str, path: String, error: &str, count: usize) -> crate::
     }
 }
 
-fn omission_reason(
-    owner: &str,
-    python: bool,
-    count: usize,
-    manifest: bool,
-    package: Option<&str>,
-) -> String {
+fn omission_reason(owner: &str, python: bool, count: usize, manifest: bool) -> String {
     let subject = match count {
         1 => "this file".to_owned(),
         2 => "this file and one other".to_owned(),
         n => format!("this file and {} others", n - 1),
     };
     let holds = if count == 1 { "holds" } else { "hold" };
-    if let Some(package) = package {
-        return format!(
-            "{subject} {} not checked because the package belongs to {package}, which does not use profile.tests-conform. Activate the policy for {package} too.",
-            if count == 1 { "was" } else { "were" }
-        );
-    }
     if python {
         format!(
             "{subject} {} a Python test name, but no Python test file was selected for {owner}. Use test_*.py under ci/ or tests/ at the package or repository root, or rename a helper.",

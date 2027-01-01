@@ -807,9 +807,9 @@ pub enum Finding {
         head: Label,
         /// The outline that tracks the document but omits this head.
         outline: String,
-        /// Where the head stands in the tracked document.
+        /// The first row tracking the document in the outline.
         location: Location,
-        /// Where the outline declares its tracking of that document.
+        /// The omitted heading in the tracked document.
         declaration: Location,
     },
     /// Two outline entries claim one head, so the tracking is not a function.
@@ -2578,7 +2578,7 @@ impl fmt::Display for Finding {
                 declaration,
             } => write!(
                 formatter,
-                "{location}: {head} is claimed by no entry of {outline}, which tracks this document at {declaration}"
+                "{location}: Add a row for {head} in {outline}. The heading is at {declaration}."
             ),
             Self::DoublyClaimedHead {
                 head,

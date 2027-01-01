@@ -26,7 +26,7 @@
 //! | [`rejects_ill_formed_labels`] | label | Everything outside the grammar is rejected rather than repaired: the wrong number of components, any empty one, capitals anywhere, spaces leading, trailing or interior, hyphens doubled or at an edge or in the kind or area, characters beyond ASCII lowercase and digits, and text already wrapped in brackets or parentheses. A value of the label type therefore never needs re-validating downstream. |
 //! | [`exposes_the_three_components`] | label | A parsed label gives its three components back separately, so a consumer asking which kind or area a label belongs to reads it off the value rather than splitting the text again. |
 //! | [`renders_back_to_its_source_text`] | label | A label renders as exactly the text it was parsed from, so a label read out of a source and written back into a report or a projection is the same string the author wrote. |
-//! | [`orders_labels_bytewise`] | label | Labels order lexicographically by kind, then area, then name, which is also the order of their rendered text because the separator sorts below every character a component admits. A sorted registry and a sorted list of label strings therefore agree. |
+//! | [`orders_labels_bytewise`] | label | Labels compare by kind, then area, then name. A digit extending an area sorts before the colon in printed text. |
 //! | [`accepts_well_formed_prefixes`] | label | An owner token has uppercase-letter-led segments joined by single hyphens. |
 //! | [`rejects_ill_formed_prefixes`] | label | Malformed segments, hyphens and other punctuation do not form owner tokens. |
 
@@ -37,9 +37,8 @@ use serde::{Serialize, Serializer};
 /// A label: the colon-joined triple of kind, area, and name.
 ///
 /// Construction goes through [`Label::parse`], so every value is well-formed.
-/// Ordering is the bytewise-lexicographic ordering of the triple, which is also
-/// the ordering of the rendered text because the separator sorts below every
-/// character the components admit.
+/// Compare the three fields bytewise. When a digit extends an area,
+/// it sorts before the separator in the printed label.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Label {
     kind: String,
@@ -269,10 +268,7 @@ mod tests {
         assert_eq!(label.to_string(), text);
     }
 
-    /// Labels order lexicographically by kind, then area, then name, which is
-    /// also the order of their rendered text because the separator sorts below
-    /// every character a component admits. A sorted registry and a sorted list
-    /// of label strings therefore agree.
+    /// Labels compare by kind, then area, then name. A digit extending an area sorts before the colon in printed text.
     ///
     /// ´claim:label:labels-order-bytewise-by-their-triple´
     /// ´test:unit:orders-labels-bytewise´
@@ -284,6 +280,9 @@ mod tests {
 
         assert!(first < second);
         assert!(second < third);
+        let longer = Label::parse("a:b0:c").expect("well-formed");
+        assert!(first < longer);
+        assert!(longer.to_string() < first.to_string());
     }
 
     /// An owner token has uppercase-letter-led segments joined by single hyphens.

@@ -63,7 +63,7 @@
 //! authorship warrant: the author of a test chooses what the test establishes and
 //! what to call that statement, and no rule computes it. A sweep that wrote claims
 //! would be inventing the one thing the policy asks a person for. The check runs
-//! the claim pass automatically for selected packages.
+//! the claim pass automatically for tests in files whose owner enabled it.
 //!
 //! The report, coverage, and shape commands are informational and therefore never
 //! produce code 3. The report describes the reference graph and decides nothing about
@@ -922,11 +922,8 @@ fn reader_preflight(plan: &ExecutionPlan, command: &Command) -> Result<(), ExitC
             ..
         }
     ) {
-        plan.profiles().sources_for(
-            "profile.tests-conform",
-            plan.activations(),
-            plan.labels().adoption(),
-        )
+        plan.profiles()
+            .sources_for("profile.tests-conform", plan.activations())
     } else {
         plan.profiles().sources().to_vec()
     };

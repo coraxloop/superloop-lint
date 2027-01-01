@@ -117,6 +117,8 @@ ignore = [{ name = "vendored", pattern = '%s"vendor/" *PATHCHAR' }]
 
 In owners, give that owner the whole tree with `*PATHCHAR`. Keep the environment file as written for ordinary Markdown.
 
+Even with only `labels.mints-well-formed`, a citation that fails to resolve can fail `check`. An allowance requires an active owner and policy pair.
+
 Begin with just `labels.mints-well-formed` in policies and its one table in lists. Stage the declarations and any new files you want checked. Run `check` as above. Each owner and policy together form a maintenance pair. To keep today’s eligible findings temporarily, inspect the audit, append only for that pair and review the diff before committing it.
 
 ```sh
@@ -188,7 +190,9 @@ for row in json.load(sys.stdin)["findings"]:
 
 If you meant a different test, check its documented label before editing the citation. Pass `--allow-dirty` to `fix` only if you intend to review a mixed diff. To reduce a limit after fixing the listed sites, use `burn --audit` for the same owner and policy and review the proposed reduction before running `burn --write`.
 
-With `profile.tests-conform`, `check` looks for tests outside the selected files. Rust functions count when an attribute path ends in the segment `test`, as in `#[tokio::test]`. A Rust file that does not parse is passed over without a finding. While a workspace manifest has a fault, `check` does not look for unread tests. If an owner has no selected Rust file, `unread_tests` names one example and counts the others. Otherwise each omitted Rust test file gets its own finding. Move tests under `src/` or `tests/` in a package the root manifest includes. For a nested workspace, running beside its manifest requires its own configuration and covers only that tree.
+A policy applies to a file when the owner of the file you would edit to fix the finding has activated that policy. Seven label policies still report wherever the linter reads labels, even if nobody activated them: `labels.mints-unique`, `labels.mints-kind-conform`, `labels.citations-local-resolve`, `labels.citations-imported-resolve`, `labels.citations-import-form`, `labels.citations-layer-conform` and `labels.generated-regions-conform`. The linter reads comments in Rust sources and Python tests for every owner and warns there about malformed labels. A package can contain files with different owners. Enable test, claim and to-do checks for the owner of the source file. Enable the folder matrix for the owner of its README. Tests in other owners’ files still supply rows. A name such as `parses_URL` gives no label and no row, and only an owner with `profile.tests-conform` hears of it.
+
+With `profile.tests-conform`, `check` looks for tests outside the selected files. Rust functions count when an attribute path ends in the segment `test`, as in `#[tokio::test]`. Each qualifying function counts once. For example, `#[rstest] fn doubles(#[case] n: u8) { assert_eq!(n + n, 2 * n); }` contributes no test. A Rust file that does not parse is passed over without a finding. While a workspace manifest has a fault, `check` does not look for unread tests. If an owner has no selected Rust file, `unread_tests` names one example and counts the others. Otherwise each omitted Rust test file gets its own finding. Move tests under `src/` or `tests/` in a package the root manifest includes. For a nested workspace, running beside its manifest requires its own configuration and covers only that tree.
 
 In `as-written`, `check` does not look for unread tests while a folder cannot be read. For Python, `check` reports one example and a count only when an owner has files named `test_*.py` or `*_test.py` and no Python test file was selected. It checks these names without starting Python. Rename helpers or move tests under `ci/` or `tests/` with the prefix `test_`.
 
@@ -247,7 +251,7 @@ Formatter compatibility: a Markdown writer refusal is `serialization_failure`, r
 
 Every judging command result carries its wall time as top-level `elapsed_micros`, and its completion log line carries the same wall.
 
-Package attribution follows the declared partition's attribution of the package manifest, uses the declared root owner for the root package and carrier, and falls back to package-derived ownership only for uncovered packages; test, claim and todo profiles census only packages whose attributed owners activate their respective policies, and test and todo fixes use those same selections.
+Package attribution follows the declared partition's attribution of the package manifest, uses the declared root owner for the root package and carrier, and falls back to package-derived ownership only for uncovered packages. Test, claim and to-do checks, and the test and to-do fixes, select each file by its own owner.
 
 ```sh
 superloop-lint check --root . >"$(mktemp)"
@@ -550,7 +554,7 @@ If this fails: an environment stops having an identity. Minting and heading are 
 
 **Section (label)** · `sec:indexlinter:area-label`
 
-If this fails: nothing downstream can trust the shape of what it holds. A value of the label type exists only for text matching the grammar exactly, which is what lets every later stage read a kind, an area or a name off the value instead of splitting the text again and disagreeing about the result. Rendering back to the source text is what keeps a label written into a report or a projection the same string its author wrote. The ordering matters as quietly: a sorted registry and a sorted list of rendered labels must agree, or two views of one corpus disagree about what comes first.
+If this fails: nothing downstream can trust the shape of what it holds. A value of the label type exists only for text matching the grammar exactly, which is what lets every later stage read a kind, an area or a name off the value instead of splitting the text again and disagreeing about the result. Rendering back to the source text is what keeps a label written into a report or a projection the same string its author wrote. Labels compare by kind, then area, then name. `export` sorts the printed labels, so `sec:a0:x` comes before `sec:a:x`.
 
 **Section (layers)** · `sec:indexlinter:area-layers`
 
@@ -574,7 +578,9 @@ If this fails: the difference between establishing a statement and referring to 
 
 If this fails: an outline and its document drift apart while readers still trust the outline.
 
-With `labels.outlines-conform`, name each head once in `Head` and give its repository path in `Document`. Track all labelled heads in each document you name. Use double backticks for both cells and for the optional `Entry` label minted on this page.
+Enable `labels.outlines-conform` for the page that holds the table. Only rows on pages with the policy on count as coverage. `unclaimed_head` points to the first row tracking the document and tells you where to find the omitted heading.
+
+Name each head once in `Head` and give its repository path in `Document`. Track all labelled heads in each document you name. Use double backticks for both cells and for the optional `Entry` label minted on this page.
 
 For example, suppose `docs/guide.md` has just one labelled heading.
 
@@ -623,6 +629,8 @@ Export refuses before writing if any selected label row would be malformed for t
 The generic repository's bare checkout requires the public-pack snapshot configuration for export: run `superloop-lint --public-pack --burn-input "$BURN" export --root . --owner ORCHESTRATION --out "$LABELS"` from that checkout. `$BURN` is a nonempty burn-values file outside the exporting tree, prepared from the generic repository's `docs/examples/linter/public-pack-burn.toml`; the public-pack burn contract governs its validation (`sec:indexlinter:public-pack-burn-contract`). Export without the snapshot configuration can refuse before writing labels, and a consumer's previously committed import does not establish that it matches the current generic label set.
 
 **Section (report)** · `sec:indexlinter:area-report`
+
+`check` joins findings from several checks. A finding on line 7 can precede one on line 1.
 
 If this fails: a reader cannot act on what the run found. Locations count lines and columns from one and count columns in characters, so a reported position can be typed straight into an editor rather than landing past the text an accented letter displaced, and an offset beyond the end clamps rather than costing the whole run. The finding variants are kept apart on purpose because the repairs differ — one the sweep writes, one it rewrites, one only renaming fixes, one nothing may paper over — and the stable codes beside them are what let a consumer select the findings it cares about without parsing sentences. The configuration object's `activations` list carries one entry per activated pair — its owner, its policy, the `paths` the declared partition attributes to that owner, the `surface_paths` the policy's own declared surface reaches over the participating corpus where its census domain declares one, the `findings` this binary ties back to the pair, and `tolerated`, the findings among them a typed subject allowance admits — beside `unattributed_findings`, the findings no pair produced, so that an activation governing nothing reads differently from one that measured a share and found nothing in it. The report's top-level `tolerated` totals admitted findings; an admitted finding keeps its `severity` and carries `tolerated: true`.
 

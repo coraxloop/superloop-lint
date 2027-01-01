@@ -183,7 +183,7 @@ pub struct CheckReport {
     /// configuration; every compiled command plan carries it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub configuration: Option<ConfigurationCounts>,
-    /// Every finding, ordered by source and position.
+    /// Findings in groups from successive checks.
     pub findings: Vec<ReportedFinding>,
 }
 

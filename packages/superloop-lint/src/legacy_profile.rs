@@ -315,16 +315,22 @@ pub struct LegacyAnalysis {
 
 /// Validate every marked legacy implementation against the profile.
 #[must_use]
-pub fn analyze_legacy(census: &LegacyCensus) -> (LegacyAnalysis, Vec<Finding>) {
+pub fn analyze_legacy(
+    census: &LegacyCensus,
+    profile: &crate::subscribe::Subscription<'_>,
+) -> (LegacyAnalysis, Vec<Finding>) {
     let mut analysis = LegacyAnalysis {
         files_scanned: census.files_scanned(),
-        covered: census.sites().len(),
         ..LegacyAnalysis::default()
     };
     let mut findings = Vec::new();
     let mut labelled = Vec::new();
 
     for site in census.sites() {
+        if !profile.governs(site.location().path()) {
+            continue;
+        }
+        analysis.covered += 1;
         let Some(carried) = site.carried() else {
             analysis.unlabelled += 1;
             continue;
@@ -449,7 +455,8 @@ mod tests {
             sites,
             files_scanned: 1,
         };
-        let (analysis, profile_findings) = analyze_legacy(&census);
+        let (analysis, profile_findings) =
+            analyze_legacy(&census, &crate::subscribe::Subscription::fictional_all());
 
         findings.extend(profile_findings);
 

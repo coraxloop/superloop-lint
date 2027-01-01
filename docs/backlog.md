@@ -2,21 +2,53 @@
 
 A clean check should mean the linter read the right files. When it finds a problem, the author should know how to fix it. Once those answers are reliable, we can make them cheaper to obtain.
 
-Requests guide work on interoperability, publishing and authoring conventions. We decline checks that would turn examples or writing preferences into obligations. Dates record requests or observations in 2026. S means a local change, M spans several components and L needs staged work.
+Requests guide work on interoperability, publishing and authoring conventions. We decline checks that would turn examples or writing preferences into obligations. Dates give the day of the request or observation. A date without a year falls in 2026. S means a local change, M spans several components and L needs staged work.
 
 ## Planned work
+
+### Respect activation for the seven label policies (M, 1 January 2027)
+
+The guide lists the seven. Report their findings only where the file’s owner activated the policy, and let an allowance accept them there. Keep reading code comments for every owner. Give `unclosed_commentary_fence`, `malformed_commentary_citation` and `unwarranted_commentary_mint` a policy, and let `non_participating` cover comments too. First list the policies authors must enable to keep their current checks.
+
+### Name the tests a matrix leaves out (S, 1 January 2027)
+
+A test name such as `parses_URL` gives no label and no row. State the omission in the matrix, so its owner sees it without editing another owner’s file.
+
+### Group to-do and legacy collisions by file owner (S, 1 January 2027)
+
+Compare labels across packages owned by the same owner. This will catch a to-do label used in two packages and let different owners use the same label in one package.
+
+### Count constant pin findings under their projection (S, 1 January 2027)
+
+Credit missing, wrong and unwarranted pins to the destination owner’s pin policy so its report shows how many pins need attention.
+
+### Count tests consistently across partitions (S, 1 January 2027)
+
+Give `check` one counting rule for packages split between owners. Count a test as evidence for an intent even when the file owner has the test or claim check off.
 
 ### Identify the dependencies of a build (M, 31 December)
 
 Two builds of one commit can select different dependencies. Consider including the digest of `Cargo.lock` in `--version`. Agree on the change with the owners of the shared build identity and its readers first.
 
-### Recognise more Rust test attributes (S, 29 December)
+### Build from a reviewed `Cargo.lock` (S, 1 January 2027)
 
-Decide which attributes such as `#[rstest]` identify tests and how to count their cases.
+Let the release check accept a reviewed `Cargo.lock`. Use that file for every locked build so reviewers know which dependencies went into the executable.
 
-### Reconcile remaining reader documentation and classification (S, 28 December)
+### Classify Rust files relative to the package (S, 28 December)
 
-Apply the index exception for the library root to the library target, not to the name `src/lib.rs`. Distinguish Git stores from reserved names and preserve digest absence when the executable cannot be identified. Judge tests by each file’s owner so a package owner’s activation does not extend to an inactive partition. Review package-relative legacy classification, nested Git explanations, finding order and the documented label tuple against the implementation. Keep these separate from deciding whether a selected input was read.
+Give the legacy and implementation debt readers the same package-relative path. A parent named `src` can make an integration test look like production code. A parent named `src/tests` can hide production code.
+
+### Find the library root from the manifest (S, 28 December)
+
+Resolve the library target once, using `src/lib.rs` by default. Use that path when checking, previewing and writing test indexes. Review existing indexes before changing which file gets one.
+
+### Match Cargo workspace membership (M, 28 December)
+
+Compare bracket patterns and excluded members with Cargo before deriving owners, dependencies and projection inputs. Keep checking for tests outside the selected packages.
+
+### Explain Git exclusions (S, 28 December)
+
+Distinguish a reserved name from a Git store. For a nested checkout, name the outer index and identify a gitlink before suggesting that the author restore a missing file.
 
 ### Make the file census predictable (S, 28 September)
 
@@ -83,8 +115,6 @@ Apply the index exception for the library root to the library target, not to the
 **Done when.** The same release passes cut, replay, archive and extracted acceptance.
 
 ## On request
-
-- **Outline activation.** Outline findings other than `untracked_part` and `stale_head_title` appear even where `labels.outlines-conform` is off, and no allowance can accept them there. Decide first whether the outline owner or the document owner activates `unclaimed_head`.
 
 - **Wrapped heads.** Read a line break in a head as a space. This changes which heads are found and the text in `mintless_head` allowances.
 

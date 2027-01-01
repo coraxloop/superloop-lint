@@ -136,10 +136,9 @@ pub fn fix_with_write_plan(plan: FixWritePlan<'_>, dry_run: bool) -> FixReport {
     let mut workspace_findings = plan.guard().topology().corpus().listing_failures();
     workspace_findings.extend_from_slice(plan.workspace().findings());
     workspace_findings.extend_from_slice(&plan.profiles().failures);
-    let adoption = plan.guard().labels().adoption();
-    let sources =
-        plan.profiles()
-            .sources_for("profile.tests-conform", plan.activations(), adoption);
+    let sources = plan
+        .profiles()
+        .sources_for("profile.tests-conform", plan.activations());
     let (census, census_findings) = {
         let _stage = crate::observation_span!("fix.test.census").entered();
         take_planned_census(root, &sources)
@@ -170,7 +169,7 @@ pub fn fix_with_write_plan(plan: FixWritePlan<'_>, dry_run: bool) -> FixReport {
         .collect();
 
     findings.append(&mut fix_findings);
-    attribute_profile_owners(&mut findings, &packages, adoption);
+    attribute_profile_owners(&mut findings, plan.guard().topology().partition());
     super::sort_findings(&mut findings);
 
     let reported: Vec<ReportedFinding> = findings
@@ -215,10 +214,9 @@ pub fn fix_todo_with_write_plan(plan: FixWritePlan<'_>, dry_run: bool) -> FixRep
     let mut workspace_findings = plan.guard().topology().corpus().listing_failures();
     workspace_findings.extend_from_slice(plan.workspace().findings());
     workspace_findings.extend_from_slice(&plan.profiles().failures);
-    let adoption = plan.guard().labels().adoption();
-    let sources =
-        plan.profiles()
-            .sources_for("profile.todos-conform", plan.activations(), adoption);
+    let sources = plan
+        .profiles()
+        .sources_for("profile.todos-conform", plan.activations());
     let (census, census_findings) = {
         let _stage = crate::observation_span!("fix.todo.census").entered();
         take_planned_todo_census(root, &sources)
@@ -241,7 +239,7 @@ pub fn fix_todo_with_write_plan(plan: FixWritePlan<'_>, dry_run: bool) -> FixRep
         .collect();
 
     findings.append(&mut fix_findings);
-    attribute_profile_owners(&mut findings, &packages, adoption);
+    attribute_profile_owners(&mut findings, plan.guard().topology().partition());
     super::sort_findings(&mut findings);
 
     let reported: Vec<ReportedFinding> = findings

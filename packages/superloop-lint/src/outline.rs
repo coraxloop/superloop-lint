@@ -479,8 +479,8 @@ fn report_unclaimed_heads(
         findings.push(Finding::UnclaimedHead {
             head: head.label().clone(),
             outline: crate::pattern::display_path(declaration.path()),
-            location: head.location().clone(),
-            declaration: declaration.clone(),
+            location: declaration.clone(),
+            declaration: head.location().clone(),
         });
     }
 }
@@ -858,12 +858,8 @@ mod tests {
         };
 
         assert_eq!(head.to_string(), "sec:fixture:second");
-        assert_eq!(location.path(), Path::new(TRACKED), "the head's own place");
-        assert_eq!(
-            declaration.path(),
-            Path::new(OUTLINE),
-            "and the outline that omits it"
-        );
+        assert_eq!(location.path(), Path::new(OUTLINE));
+        assert_eq!(declaration.path(), Path::new(TRACKED));
     }
 
     /// A row no head fulfils is reported the other way round, naming the head
@@ -1130,12 +1126,8 @@ mod tests {
         };
 
         assert_eq!(head.to_string(), "sec:fixture:second");
-        assert_eq!(location.path(), Path::new(TRACKED), "the head's own place");
-        assert_eq!(
-            declaration.path(),
-            Path::new(OUTLINE),
-            "and the outline that omits it"
-        );
+        assert_eq!(location.path(), Path::new(OUTLINE));
+        assert_eq!(declaration.path(), Path::new(TRACKED));
     }
 
     /// Drift on the outline side is caught likewise, and a row having no entry
