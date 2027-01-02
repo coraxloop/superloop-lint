@@ -140,8 +140,15 @@ pub struct FixOutcome {
     pub refused: usize,
     /// How many files the sweep rewrote.
     pub files_changed: usize,
-    #[serde(skip)]
+    #[serde(rename = "files", serialize_with = "display_destinations")]
     destinations: Vec<PathBuf>,
+}
+
+fn display_destinations<S: serde::Serializer>(
+    paths: &[PathBuf],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(paths.iter().map(|path| crate::pattern::display_path(path)))
 }
 
 /// Whether tracked work differs from the index.

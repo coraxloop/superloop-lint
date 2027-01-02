@@ -84,7 +84,7 @@ use crate::catalogue::{CATALOG, Observer, PUBLIC_PACK_BURN_FAMILY, catalogued};
 use crate::declaration::AbnfPattern;
 use crate::finding::{Finding, Location};
 use crate::legacy::{LegacyRule, scan_legacy, scan_regions};
-use crate::legacy_profile::{LegacySite, is_production_source, scan_legacy_sites};
+use crate::legacy_profile::{LegacySite, scan_legacy_sites};
 use crate::pattern::BytePath;
 use crate::plan::CorpusPlan;
 use crate::program::{LiteralSet, MarkNumbered, PrefixNumbers};
@@ -667,6 +667,25 @@ pub struct BurnList {
 }
 
 impl BurnList {
+    fn matches_source(
+        &self,
+        key: &BytePath,
+        path: &Path,
+        trees: &[Place],
+        extension: &str,
+        workspace: &crate::plan::WorkspacePlan,
+        attribution: &BTreeMap<BytePath, String>,
+    ) -> bool {
+        trees.iter().any(|tree| tree.under(key))
+            && (if extension == "rs" {
+                workspace.is_rust(path)
+            } else {
+                path.extension()
+                    .is_some_and(|found| found.eq_ignore_ascii_case(extension))
+            })
+            && !self.is_excluded(key, attribution)
+    }
+
     /// Declare a burn list over a family and the surfaces it is counted over.
     ///
     /// A list starts excluding nothing. What a census never reads is a statement
@@ -1134,6 +1153,22 @@ pub fn census(
     corpus: &CorpusPlan,
     attribution: &BTreeMap<BytePath, String>,
 ) -> (BurnCensus, Vec<Finding>) {
+    census_in(
+        root,
+        &crate::plan::WorkspacePlan::default(),
+        list,
+        corpus,
+        attribution,
+    )
+}
+
+pub fn census_in(
+    root: &Path,
+    workspace: &crate::plan::WorkspacePlan,
+    list: &BurnList,
+    corpus: &CorpusPlan,
+    attribution: &BTreeMap<BytePath, String>,
+) -> (BurnCensus, Vec<Finding>) {
     if let Some(census) = census_external(root, list, corpus, attribution) {
         return census;
     }
@@ -1141,18 +1176,11 @@ pub fn census(
     let mut census = BurnCensus::default();
     let mut findings = Vec::new();
 
-    let matches_source = |key: &BytePath, path: &Path, trees: &[Place], extension: &str| {
-        trees.iter().any(|tree| tree.under(key))
-            && path
-                .extension()
-                .is_some_and(|found| found.eq_ignore_ascii_case(extension))
-            && !list.is_excluded(key, attribution)
-    };
     for (key, path, text) in inputs(
         root,
         corpus,
         &mut findings,
-        |key, path| matches_source(key, path, list.prose(), "md"),
+        |key, path| list.matches_source(key, path, list.prose(), "md", workspace, attribution),
         std::fs::read_to_string,
     ) {
         census.selected.insert(key.clone());
@@ -1190,7 +1218,9 @@ pub fn census(
             root,
             corpus,
             &mut findings,
-            |key, path| matches_source(key, path, list.code(), extension),
+            |key, path| {
+                list.matches_source(key, path, list.code(), extension, workspace, attribution)
+            },
             std::fs::read_to_string,
         ) {
             census.selected.insert(key.clone());
@@ -1210,7 +1240,9 @@ pub fn census(
                     census.occurrences.extend(unlabelled_todos(path, &text));
                 }
                 Shape::UnlabelledLegacy => {
-                    census.occurrences.extend(unlabelled_legacy(path, &text));
+                    if workspace.is_code(path) {
+                        census.occurrences.extend(unlabelled_legacy(path, &text));
+                    }
                 }
                 Shape::Retired(family) => census.occurrences.extend(retired_comments(
                     path,
@@ -1461,10 +1493,6 @@ fn unlabelled_todos(path: &Path, source: &str) -> Vec<BurnOccurrence> {
 
 /// Read one production Rust source for marked legacy sites carrying no label.
 fn unlabelled_legacy(path: &Path, source: &str) -> Vec<BurnOccurrence> {
-    if !is_production_source(path) {
-        return Vec::new();
-    }
-
     let (sites, _orphans) = scan_legacy_sites("", "", path, source);
 
     sites

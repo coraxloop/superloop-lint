@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.49.0
+
+Run `check` first. If it reports nothing new, you have nothing to do unless you use `fix --profile todo`, workspace exclusions, local path dependencies or a legacy debt list.
+
+- Review new findings in build scripts, examples, benches and copied packages. A target named by path in a workspace package’s manifest can have any suffix. The comment, test, constant and debt readers now recognise `.RS` too.
+- `fix --profile todo` now labels plain to-dos in those files even when `check` passes. Review the paths in `files` before adding `--write`. Both fix profiles list them in preview and after writing.
+- If a package under `exclude` used to be checked, read `unread_tests` first. Keep its labels while you decide where the package belongs. If it has its own `.linter` folder, add an `ignore` row here.
+- Stage the `Cargo.toml` of every package found by a member pattern or a path dependency. Until then the linter skips that package.
+- Files under a member’s `tests/` are test code even if the path continues with `src/`. Their legacy rows become stale and `burn --write` removes them. Review the preview for growth elsewhere too.
+- A Rust file that is not UTF-8 stops the check. Convert it or exclude it with `ignore`.
+- If local dependencies or exclusions change your packages, review owners, direct citation permissions and the matrix preview before running `project --write`. Replace recursive patterns with explicit directories or one pattern per depth.
+- Rust callers of `census` supply no workspace. It counts every selected Rust file in the declared code area as production code, including test files. If you match `Finding::UnwarrantedCommentaryMint`, allow for its new field.
+
+If you release the linter or install it for others, you can now build the dependencies you reviewed. [Review them](docs/concepts/install-form.md#review-dependencies) and run `ci/gate.sh --locked`. Without `--locked`, the script selects versions afresh and replaces `Cargo.lock`.
+
 ## 0.48.1
 
 You can keep your current settings and commands. Checks give the same results and reports keep the same format.

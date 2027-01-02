@@ -35,7 +35,7 @@ use std::path::Path;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::burn::{census, index_burn_lists};
+use crate::burn::{census_in, index_burn_lists};
 use crate::catalogue::{Codec, Observer, catalogued, spans_corpus};
 use crate::finding::Finding;
 use crate::pattern::BytePath;
@@ -411,12 +411,13 @@ fn blocked_test_input(route: &ControlObservationPlan<'_>, finding: &Finding) -> 
     if route.corpus().universe() == crate::universe::UniverseKind::AsWritten {
         return true;
     }
+    let empty = crate::plan::WorkspacePlan::default();
+    let workspace = route
+        .execution()
+        .map_or(&empty, crate::plan::ExecutionPlan::workspace);
     route
         .corpus()
-        .selected(|_, path| {
-            path.extension()
-                .is_some_and(|ext| ext == "rs" || ext == "py")
-        })
+        .selected(|_, path| workspace.is_rust(path) || crate::python::is_python(path))
         .any(|(key, input)| {
             route.partition().owner(key) == Some(route.owner())
                 && input.is_err_and(|cause| cause.as_ref() == finding)
@@ -801,7 +802,18 @@ fn observe_burn(
     };
     let fallback = std::cell::OnceCell::new();
     let (censused, findings) = cache.get(family).unwrap_or_else(|| {
-        fallback.get_or_init(|| census(root, list, route.corpus(), route.partition().attribution()))
+        fallback.get_or_init(|| {
+            let empty = crate::plan::WorkspacePlan::default();
+            census_in(
+                root,
+                route
+                    .execution()
+                    .map_or(&empty, crate::plan::ExecutionPlan::workspace),
+                list,
+                route.corpus(),
+                route.partition().attribution(),
+            )
+        })
     });
 
     // A census declared over the corpus root is observed entire, because the

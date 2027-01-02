@@ -161,6 +161,9 @@
 |(`test:integration:invalid-rendered-lists-are-refused-unchanged`)|control|An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables.|
 |(`test:integration:nondeferred-inline-owner-rewrite-is-valid`)|control|The shared envelope boundary rewrites inline owners without duplicating keys even without deferred policies, and malformed source is refused unchanged.|
 |(`test:integration:programme-outside-checkout-names-tracked-directory-requirement`)|cli|A programme outside Git names its row and its tracked-directory requirement.|
+|(`test:integration:comments-reach-builds-examples-and-unlisted-packages`)||A clean check outside a source tree would hide five independent defects.|
+|(`test:integration:a-declared-test-needs-no-rust-suffix`)||A target path can omit the suffix. Losing the probe would silently certify both its tests and their claims.|
+|(`test:integration:excluded-definitions-keep-their-labels`)||A valid definition in an excluded package needs a membership repair. Advice to erase it would break the package's own check.|
 |(`test:integration:citation-sites-and-formatter-repairs-reach-the-terminal`)|checkeroutput|Citation sites and formatter edits reach a terminal as JSON followed by the outcome. A control byte in a name stays escaped.|
 |(`test:integration:export-reports-success-at-the-terminal`)|checkeroutput|Export publishes the register and reports the outcome at a terminal.|
 |(`test:integration:construct-fixtures-have-stable-bytes`)|fmt|Public Markdown constructs retain their expected bytes and are idempotent.|

@@ -80,7 +80,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::assembly::{Assembly, part_duplicate_mints, write_assembly};
-use crate::burn::{BurnCensus, BurnList, RegisterRow, census, census_domain_of_policy, verify};
+use crate::burn::{BurnCensus, BurnList, RegisterRow, census_domain_of_policy, census_in, verify};
 use crate::census::take_planned_census;
 use crate::claim::analyze_claims;
 use crate::code::{CodeSurface, take_planned_code_citations};
@@ -185,7 +185,7 @@ fn label_code_surface_prepared(
         crate::observation::apply_attribution(&observation_span, Attribution::clear());
         let _observation_guard = observation_span.entered();
         label_code_surface_unobserved(plan, facts, || {
-            take_planned_todo_census(plan.root(), plan.profiles().sources())
+            take_planned_todo_census(plan.root(), plan.profiles().comments())
         })
     }
 }
@@ -208,7 +208,7 @@ fn label_code_surface_unobserved(
     let (notices, _) = cover_todos(packages, &todos);
     let (_, claims, _) = analyze_claims(&assets, &[]);
     let (citations, code_findings) =
-        take_planned_code_citations(plan.root(), plan.profiles().sources(), &assets);
+        take_planned_code_citations(plan.root(), plan.profiles().comments(), &assets);
     findings.extend(code_findings);
     let mut code = CodeSurface::default()
         .with_tests(&assets)
@@ -1377,8 +1377,9 @@ fn verify_migrations(
     let listing = plan.topology().corpus().listing_failures();
 
     for run in plan.migrations().runs() {
-        let (census, mut census_findings) = census(
+        let (census, mut census_findings) = census_in(
             root,
+            plan.workspace(),
             run.list(),
             plan.topology().corpus(),
             plan.topology().partition().attribution(),
@@ -1474,9 +1475,10 @@ pub fn code_surface_prepared(
 ) -> (CodeSurface, Vec<Finding>) {
     let root = plan.root();
     let packages = plan.workspace().packages();
-    let (todo_census, mut reads) = take_planned_todo_census(root, plan.profiles().sources());
+    let (todo_census, mut reads) = take_planned_todo_census(root, plan.profiles().comments());
     let (notices, _cover_findings) = cover_todos(packages, &todo_census);
-    let (legacy_census, legacy_reads) = take_planned_legacy_census(root, plan.profiles().sources());
+    let (legacy_census, legacy_reads) =
+        take_planned_legacy_census(root, plan.profiles().comments());
     let (legacy_sites, _legacy_findings) = cover_legacy(&legacy_census);
     // Coverage includes authored claims even where the file owner skips the check.
     let (_claim, claims, _claim_findings) = analyze_claims(assets, &[]);
@@ -1487,7 +1489,7 @@ pub fn code_surface_prepared(
     );
     let (constants, _) = crate::constant::cover_constants(&constant_census);
     let (citations, code_reads) =
-        take_planned_code_citations(root, plan.profiles().sources(), assets);
+        take_planned_code_citations(root, plan.profiles().comments(), assets);
 
     reads.extend(legacy_reads);
     reads.extend(constant_reads);
@@ -1870,7 +1872,7 @@ mod tests {
             findings: failures, ..
         } = super::label_code_surface_unobserved(&plan, &mut facts, || {
             fs::remove_file(&path).expect("interrupt read");
-            let result = super::take_planned_todo_census(root.path(), plan.profiles().sources());
+            let result = super::take_planned_todo_census(root.path(), plan.profiles().comments());
             fs::write(&path, bytes).expect("restore before citation read");
             result
         });

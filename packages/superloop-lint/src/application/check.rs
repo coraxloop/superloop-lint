@@ -141,7 +141,7 @@ pub(super) fn check_with_plan_unobserved(
         {
             crate::observation::add(Counter::ChecksRun, 1);
             let (legacy_census, mut legacy_census_findings) =
-                take_planned_legacy_census(root, plan.profiles().sources());
+                take_planned_legacy_census(root, plan.profiles().comments());
             let profile = plan.activations().subscription("profile.legacy-conform");
             legacy_census_findings.retain(|finding| match finding {
                 crate::Finding::OrphanLegacyLabel { location, .. } => {
@@ -660,8 +660,7 @@ fn unread_tests(
     let manifest = plan.workspace().manifest(Path::new("")).is_some();
     let mut failures = BTreeMap::new();
     for (key, input) in corpus.selected(|_, path| {
-        path.extension()
-            .is_some_and(|ext| ext == "rs" || ext == "py")
+        (plan.workspace().is_rust(path) || crate::python::is_python(path))
             && !planned.contains(path)
     }) {
         let Some(owner) = plan

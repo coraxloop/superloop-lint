@@ -71,6 +71,14 @@ Activations are per owner, with one pair for each owner and policy.
 
 The owner file lists both local and imported prefixes in ``owners``. Local owners take named ``partitions`` of this tree; imported owners instead use ``imports = [{ registry = ".linter/imports/example.toml", renames = { EXAMPLE = "EXAMPLE" } }]`` and cannot take a partition. An imported alias cannot claim a local package name, even when the optional owner naming file is absent or has an empty prefix. A registry path is repository-relative and may stand anywhere under the root; ``.linter/imports/`` is the snapshot convention. The loader reads each registry before a command runs and refuses unreadable or malformed files and unknown namespaces or major versions. For each kind used by an imported label, the import and this corpus must share an environment name when both declare names for that kind; ordinary and extension rows both count. A refusal names the registry, kind and both name sets. Change this corpus's kind declaration to share a name, or choose a compatible registry. Imported mints resolve citations but do not enter this tree's mint counts.
 
+## Which Rust packages are checked
+
+Discovery starts at the root `Cargo.toml`. It reads the root package and the members of `[workspace]`, including those outside `default-members`. It follows local dependencies of members in a workspace until it finds no new packages. It reads build, development and target tables too. Inherited paths start beside the workspace manifest. The root and literal members may have ignored or unstaged manifests. A glob match or a path dependency needs a selected manifest. Each file belongs to the deepest member directory containing it. The file’s partition still decides who receives a finding.
+
+Use `*` and `?` within a directory name. A match needs a manifest. Brackets are literal. A recursive `**` causes `traversal_failure`. List those directories or use a pattern for each depth. An exclusion covers the directory and its descendants unless a literal member path also covers them. A leading `./` or a trailing slash makes no difference. The comparison leaves `..` unresolved. For example, `members = ["crates/*"]` lets `exclude = ["crates/demo"]` remove the package. Naming `crates/demo` as a member keeps it.
+
+The [guide](../README.md#correct-a-test--secindexlintercorrect-a-test) explains which checks read comments, tests and constants.
+
 ## Which owners can cite each other
 
 Self reach and reach to a crate-bearing root are supplied during reconciliation, so neither needs a ``may_cite`` row. Explicit rows restating either are refused; owners with no other manifest edges need no source row. A root is crate-bearing when it owns a workspace package, including a member of a virtual workspace. A crateless root still needs explicit reach rows, and sideways manifest edges must still be declared.

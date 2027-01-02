@@ -444,7 +444,7 @@
 |(`test:unit:reads-a-code-span-wrapped-across-a-line-as-one-span`)|legacy|An inline code span broken across a line is one span, not two, so a tag standing whole inside a wrapped paragraph is read where it stands. A tag broken mid-token does not survive the break: the span's line becomes a space and the superseded syntax wrote a tag as one token, so what is left is no tag rather than a tag reported twice.|
 |(`test:unit:reads-the-two-degraded-spellings-of-the-mark`)|legacy|The mark's two remaining spellings are the section family's. A heading quoted after the mark is the same named-division reference the spaced spelling makes, and a doubled mark opens one reference rather than two — the pair's first mark is that reference's own opening, so the second is no second count. Both hold across a comment line boundary.|
 |(`test:unit:parses-every-mark-to-exactly-one-reading`)|legacy|Every occurrence of the mark parses to exactly one of four readings — a companion of the reference before it, a section reference, a word-shaped mark, or nothing — so the mark is exhausted by construction. The table is the spellings the corpus and the retired convention between them actually write.|
-|(`test:unit:covers-only-production-source-trees`)|legacy|The profile covers a package's production source tree and excludes its test subtrees, whether tests stand below `src/` or beside it.|
+|(`test:unit:covers-only-production-source-trees`)|legacy|The profile reads every selected Rust file except those under a workspace package's `tests/` or `src/tests/`.|
 |(`test:unit:validates-labels-with-the-shared-marker-reader`)|legacy|The shared reader distinguishes a correctly labelled marker from a wrong one and an orphan, while leaving marker text inside a string literal outside the inventory.|
 |(`test:unit:derives-the-records-two-worked-labels`)|projection|A folder's matrix label is derived from the package that owns it, the folder's path within that package, and the level of test the folder holds, so a folder's table is named by where it sits rather than by anyone's choice.|
 |(`test:unit:derives-a-nested-unit-folders-label`)|projection|A folder nested several directories deep contributes each of those directories to its label's name, so folders at different depths of one package cannot derive the same table label.|
@@ -530,6 +530,11 @@
 |(`test:unit:projects-the-declared-publication`)|plan|A publication keeps the manifest directory, owner and emitted target together.|
 |(`test:unit:orders-prerequisites-before-dependants`)|plan|A citation requires the target policy and prerequisites run before their dependants.|
 |(`test:unit:reads-activated-prose-in-path-order`)|plan|DEMO owns the ordered prose sources and the citation in its guide resolves.|
+|(`test:unit:literal-members-can-have-untracked-manifests`)||A literal member can have an unstaged manifest while its sources are tracked. Dropping it would cast its correct labels into doubt.|
+|(`test:unit:recursive-members-name-the-unsupported-pattern`)||Recursive patterns need a remedy before a partial match hides tests.|
+|(`test:unit:standalone-dependencies-stay-outside-the-package-list`)||A standalone path dependency supplies no workspace test tree.|
+|(`test:unit:literal-members-protect-path-dependencies`)||A glob alone cannot protect an excluded path dependency. A literal member protects its descendants even when reached indirectly.|
+|(`test:unit:implicit-members-keep-their-own-direct-edges`)||Inherited paths start at the root and a cycle must close without inventing a direct edge from the first package to the last.|
 |(`test:unit:projects-the-owner-and-package-of-the-rust-source`)|plan|One package source supplies the test, notice, constant and matrix folder.|
 |(`test:unit:selects-content-for-each-policy`)|plan|The three selections retain their own governed rows, omissions and named exclusions.|
 |(`test:unit:counts-the-declared-family-and-assembles-the-parts`)|plan|The declared ceiling covers one occurrence and the manifest determines the published bytes.|
@@ -710,7 +715,7 @@
 |(`test:unit:typed-allowance-requires-exact-subject-fields`)||A typed allowance accepts its exact subject fields and rejects an extra path field.|
 |(`test:unit:empty-singleton-and-reserved-family-names-keep-their-shapes`)||Empty singleton and family allowance lists retain their shapes, while nonempty unsupported family allowances refuse.|
 |(`test:unit:broken-families-keep-separate-defects`)|surface|Two independent family defects survive decoding as two results.|
-|(`test:unit:classifies-the-two-areas`)|todo|A notice's area is decided by where it stands: sources under a package's test trees are test notices and the rest of its sources are code notices, while a file belonging to neither — a build script beside the manifest — carries no notice area at all.|
+|(`test:unit:classifies-the-two-areas`)|todo|A notice under a package's test trees is a test notice. Every other notice is a code notice.|
 |(`test:unit:reads-a-marker-only-as-a-whole-word`)|todo|The marker heads a notice only as a whole word: a longer word that merely contains the spelling heads nothing, while the marker itself opens a notice and the words after it are its summary.|
 |(`test:unit:reads-a-marker-only-at-the-start-of-a-comment-line`)|todo|A notice is headed only where the marker opens its comment line, so prose that mentions notices in passing is prose rather than a backlog item — including the prose that documents this very rule.|
 |(`test:unit:reads-no-marker-a-string-literal-carries`)|comment|cites (`claim:comment:a-string-literal-is-never-read-as-commentary`)|

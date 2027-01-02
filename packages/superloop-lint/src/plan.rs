@@ -40,6 +40,11 @@
 //! | [`projects_the_declared_publication`] | plan | A publication keeps the manifest directory, owner and emitted target together. |
 //! | [`orders_prerequisites_before_dependants`] | plan | A citation requires the target policy and prerequisites run before their dependants. |
 //! | [`reads_activated_prose_in_path_order`] | plan | DEMO owns the ordered prose sources and the citation in its guide resolves. |
+//! | [`literal_members_can_have_untracked_manifests`] |  | A literal member can have an unstaged manifest while its sources are tracked. Dropping it would cast its correct labels into doubt. |
+//! | [`recursive_members_name_the_unsupported_pattern`] |  | Recursive patterns need a remedy before a partial match hides tests. |
+//! | [`standalone_dependencies_stay_outside_the_package_list`] |  | A standalone path dependency supplies no workspace test tree. |
+//! | [`literal_members_protect_path_dependencies`] |  | A glob alone cannot protect an excluded path dependency. A literal member protects its descendants even when reached indirectly. |
+//! | [`implicit_members_keep_their_own_direct_edges`] |  | Inherited paths start at the root and a cycle must close without inventing a direct edge from the first package to the last. |
 //! | [`projects_the_owner_and_package_of_the_rust_source`] | plan | One package source supplies the test, notice, constant and matrix folder. |
 //! | [`selects_content_for_each_policy`] | plan | The three selections retain their own governed rows, omissions and named exclusions. |
 //! | [`counts_the_declared_family_and_assembles_the_parts`] | plan | The declared ceiling covers one occurrence and the manifest determines the published bytes. |
@@ -136,7 +141,8 @@ impl ExecutionPlan {
         let corpus = CorpusPlan::compile(root, universe, ignore);
         let partition = PartitionPlan::compile(snapshot.partitions(), &corpus);
         let topology = TopologyPlan { corpus, partition };
-        let workspace = WorkspacePlan::discover(root, topology.corpus().base());
+        let workspace =
+            WorkspacePlan::discover(root, topology.corpus().base(), Some(topology.corpus()));
         let activations = ActivationPlan::compile(&snapshot);
         let publications = PublicationPlan::compile(&snapshot);
         let labels = LabelPlan::compile(
@@ -1071,63 +1077,106 @@ impl PartitionPlan {
     }
 }
 
+/// The dependency tables a manifest may declare a reach edge in.
+///
+/// All three, and the enumeration is the convention's own: reach is declared
+/// "in any dependency table — ordinary, development, or build"
+/// (´rule:lintcontracts:ownership´). A dependency declared for tests
+/// warrants a citation exactly as one declared for the build does, because what
+/// the edge records is that the citing corpus has taken on the cited one, not
+/// when it does so.
+///
+/// ´const:indexlinter:reach-dependency-tables´ (´[ORCHESTRATION-alg:const:form]´)
+/// ´const:indexlinter:reach-dependency-tables-form-x84d920a9´
+const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+
 /// Workspace packages and the findings made while discovering them.
 #[derive(Debug, Default)]
 pub struct WorkspacePlan {
+    targets: BTreeSet<PathBuf>,
     packages: Vec<Package>,
     findings: Vec<Finding>,
     graph_failures: Vec<Finding>,
     manifests: BTreeMap<PathBuf, toml::Table>,
+    dependencies: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
 }
 
 impl WorkspacePlan {
+    pub(crate) fn dependencies(&self, directory: &Path) -> impl Iterator<Item = &PathBuf> {
+        self.dependencies.get(directory).into_iter().flatten()
+    }
+
+    fn local_paths(
+        manifests: &BTreeMap<PathBuf, toml::Table>,
+        directory: &Path,
+    ) -> BTreeSet<PathBuf> {
+        let manifest = &manifests[directory];
+        let mut paths = BTreeSet::new();
+        let workspace_dependencies = manifests
+            .get(Path::new(""))
+            .and_then(|manifest| manifest.get("workspace"))
+            .and_then(|workspace| workspace.get("dependencies"))
+            .and_then(toml::Value::as_table);
+
+        let targets = manifest
+            .get("target")
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flat_map(|table| table.values());
+        // Take the union so every host sees the same edges.
+        for group in std::iter::once(manifest).chain(targets.filter_map(toml::Value::as_table)) {
+            for (dependency_name, dependency) in DEPENDENCY_TABLES
+                .into_iter()
+                .filter_map(|name| group.get(name).and_then(toml::Value::as_table))
+                .flatten()
+            {
+                let (base, dependency) =
+                    if dependency.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+                        let Some(dependency) =
+                            workspace_dependencies.and_then(|table| table.get(dependency_name))
+                        else {
+                            continue;
+                        };
+                        (Path::new(""), dependency)
+                    } else {
+                        (directory, dependency)
+                    };
+
+                let Some(path) = dependency.get("path").and_then(toml::Value::as_str) else {
+                    continue;
+                };
+
+                let Some(directory) = crate::layers::join_relative(base, Path::new(path)) else {
+                    continue;
+                };
+                paths.insert(directory);
+            }
+        }
+        paths
+    }
+
     #[cfg(test)]
     pub(crate) fn compile(root: &Path) -> Self {
-        Self::discover(root, &[])
+        Self::discover(root, &[], None)
     }
 
     fn members(manifest: &toml::Table) -> Vec<toml::Value> {
-        let mut members = manifest
+        manifest
             .get("workspace")
             .and_then(|workspace| workspace.get("members"))
             .and_then(toml::Value::as_array)
             .cloned()
-            .unwrap_or_default();
-        if manifest.contains_key("package") {
-            members.push(toml::Value::String(".".to_owned()));
-        }
-
-        members
+            .unwrap_or_default()
     }
 
-    fn discover(root: &Path, tracked: &[BytePath]) -> Self {
-        if matches!(root.join("Cargo.toml").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-            && !tracked
-                .iter()
-                .any(|entry| entry.as_bytes() == b"Cargo.toml")
-        {
-            return Self::default();
-        }
-
-        let mut packages = Vec::new();
-        let mut findings = Vec::new();
-        let mut manifests = BTreeMap::new();
-        let mut graph_failures = Vec::new();
-        let mut seen_directories = BTreeSet::new();
-
-        let Some(manifest) =
-            Self::read_manifest(root, Path::new(""), &mut findings, &mut graph_failures)
-        else {
-            return Self {
-                packages,
-                findings,
-                graph_failures,
-                manifests,
-            };
-        };
-
-        manifests.insert(PathBuf::new(), manifest);
-        let members = Self::members(&manifests[Path::new("")]);
+    fn directories(
+        root: &Path,
+        tracked: &[BytePath],
+        members: &[toml::Value],
+        findings: &mut Vec<Finding>,
+        graph_failures: &mut Vec<Finding>,
+    ) -> Vec<PathBuf> {
+        let mut pending = Vec::new();
         for member in members {
             let Some(member) = member.as_str() else {
                 findings.push(Finding::TraversalFailure {
@@ -1137,6 +1186,17 @@ impl WorkspacePlan {
                 continue;
             };
 
+            if member.split('/').any(|part| part == "**") {
+                let failure = Finding::TraversalFailure {
+                    path: "Cargo.toml".into(),
+                    message: format!(
+                        "Recursive workspace pattern {member} is unsupported. List the directories or use one * per level."
+                    ),
+                };
+                findings.push(failure.clone());
+                graph_failures.push(failure);
+                continue;
+            }
             let Some(normalized) = Self::normalize(Path::new(member)) else {
                 let failure = Finding::TraversalFailure {
                     path: "Cargo.toml".into(),
@@ -1154,9 +1214,9 @@ impl WorkspacePlan {
                 let directories = Self::expand_member_glob(
                     root,
                     &member.replace(std::path::MAIN_SEPARATOR, "/"),
-                    &mut graph_failures,
+                    graph_failures,
                 );
-                Self::missing_members(member, tracked, &directories, &mut graph_failures);
+                Self::missing_members(member, tracked, &directories, graph_failures);
                 findings.extend_from_slice(&graph_failures[previous..]);
                 if directories.is_empty() {
                     findings.push(Finding::TraversalFailure {
@@ -1171,43 +1231,138 @@ impl WorkspacePlan {
                 vec![PathBuf::from(member)]
             };
 
-            for directory in directories {
-                if !seen_directories.insert(directory.clone()) {
+            pending.extend(directories);
+        }
+
+        pending
+    }
+
+    fn collect_targets(manifest: &toml::Table, directory: &Path, targets: &mut BTreeSet<PathBuf>) {
+        let build = manifest
+            .get("package")
+            .and_then(|package| package.get("build"));
+        let library = manifest.get("lib").and_then(|lib| lib.get("path"));
+        let declared = ["bin", "test", "example", "bench"]
+            .into_iter()
+            .filter_map(|kind| manifest.get(kind).and_then(toml::Value::as_array))
+            .flatten()
+            .filter_map(|target| target.get("path"));
+        for path in declared
+            .chain(library)
+            .chain(build)
+            .filter_map(toml::Value::as_str)
+        {
+            if let Some(target) = crate::layers::join_relative(directory, Path::new(path)) {
+                targets.insert(target);
+            }
+        }
+    }
+
+    fn discover(root: &Path, tracked: &[BytePath], corpus: Option<&CorpusPlan>) -> Self {
+        if matches!(root.join("Cargo.toml").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+            && !tracked
+                .iter()
+                .any(|entry| entry.as_bytes() == b"Cargo.toml")
+        {
+            return Self::default();
+        }
+
+        let mut plan = Self::default();
+        let Self {
+            targets,
+            packages,
+            findings,
+            manifests,
+            graph_failures,
+            dependencies,
+        } = &mut plan;
+        let mut seen_directories = BTreeSet::new();
+
+        let Some(manifest) = Self::read_manifest(root, Path::new(""), findings, graph_failures)
+        else {
+            return plan;
+        };
+
+        manifests.insert(PathBuf::new(), manifest);
+        let members = Self::members(&manifests[Path::new("")]);
+        let root_manifest = &manifests[Path::new("")];
+        let workspace = root_manifest.get("workspace");
+        let expand = workspace.is_some();
+        let excluded = workspace
+            .and_then(|table| table.get("exclude"))
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .map(|prefix| root.join(prefix))
+            .collect::<Vec<_>>();
+        let literal = members
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .filter(|path| !Self::is_member_glob(path))
+            .map(|path| root.join(path))
+            .collect::<Vec<_>>();
+        let mut pending = Self::directories(root, tracked, &members, findings, graph_failures);
+
+        if root_manifest.contains_key("package") {
+            pending.push(PathBuf::new());
+        }
+
+        // Test the literal prefixes before opening a directory. A glob hit
+        // does not give the directory the protection of a literal member.
+        pending.reverse();
+        while let Some(directory) = pending.pop() {
+            if !seen_directories.insert(directory.clone()) {
+                continue;
+            }
+            if !directory.as_os_str().is_empty() {
+                let manifest = Self::manifest_path(&directory);
+                let absolute = root.join(&directory);
+                let named = literal.contains(&absolute);
+                if excluded.iter().any(|prefix| absolute.starts_with(prefix))
+                    && !literal.iter().any(|prefix| absolute.starts_with(prefix))
+                {
                     continue;
                 }
-                if let std::collections::btree_map::Entry::Vacant(slot) =
-                    manifests.entry(directory.clone())
+                if !named
+                    && let Some(corpus) = corpus
+                    && let Ok(key) = byte_path(&manifest)
+                    && !corpus.participating().contains(&key)
                 {
-                    let Some(member) =
-                        Self::read_manifest(root, &directory, &mut findings, &mut graph_failures)
-                    else {
-                        continue;
-                    };
-                    slot.insert(member);
+                    continue;
                 }
-                let name = manifests[&directory]
-                    .get("package")
-                    .and_then(|package| package.get("name"))
-                    .and_then(toml::Value::as_str);
+            }
+            if let std::collections::btree_map::Entry::Vacant(slot) =
+                manifests.entry(directory.clone())
+            {
+                let Some(member) = Self::read_manifest(root, &directory, findings, graph_failures)
+                else {
+                    continue;
+                };
+                slot.insert(member);
+            }
+            Self::collect_targets(&manifests[&directory], &directory, targets);
+            let paths = Self::local_paths(manifests, &directory);
+            if expand {
+                pending.extend(paths.iter().rev().cloned());
+            }
+            dependencies.insert(directory.clone(), paths);
+            let name = manifests[&directory]
+                .get("package")
+                .and_then(|package| package.get("name"))
+                .and_then(toml::Value::as_str);
 
-                match name {
-                    Some(name) => packages.push(Package::new(name, directory)),
-                    None => findings.push(Finding::TraversalFailure {
-                        path: crate::pattern::display_path(&Self::manifest_path(&directory)),
-                        message: "the manifest declares no package name".to_owned(),
-                    }),
-                }
+            match name {
+                Some(name) => packages.push(Package::new(name, directory)),
+                None => findings.push(Finding::TraversalFailure {
+                    path: crate::pattern::display_path(&Self::manifest_path(&directory)),
+                    message: "the manifest declares no package name".to_owned(),
+                }),
             }
         }
 
         packages.sort();
-
-        Self {
-            packages,
-            findings,
-            graph_failures,
-            manifests,
-        }
+        plan
     }
 
     // Directory iteration cannot see tracked packages omitted by a sparse checkout.
@@ -1431,7 +1586,19 @@ impl WorkspacePlan {
         &self.packages
     }
 
-    fn source_package(&self, path: &Path) -> Option<&Package> {
+    pub(crate) fn is_rust(&self, path: &Path) -> bool {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
+            || self.targets.contains(path)
+    }
+
+    pub(crate) fn is_code(&self, path: &Path) -> bool {
+        self.source_package(path).is_none_or(|package| {
+            crate::legacy_profile::is_production_source(package.directory(), path)
+        })
+    }
+
+    pub(crate) fn source_package(&self, path: &Path) -> Option<&Package> {
         self.packages()
             .iter()
             .filter(|package| path.starts_with(package.directory()))
@@ -1701,6 +1868,10 @@ impl ProfileSource {
         &self.package_directory
     }
 
+    pub(crate) fn area(&self) -> Option<crate::profile::Area> {
+        crate::profile::classify(self.package_directory(), self.path())
+    }
+
     /// The repository-relative source path.
     #[must_use]
     pub fn path(&self) -> &Path {
@@ -1712,7 +1883,9 @@ impl ProfileSource {
 #[derive(Debug)]
 pub struct ProfilePlan {
     pub(crate) failures: Vec<Finding>,
+    // The readers take ordered slices. One list would need a filtered copy for each.
     sources: Vec<ProfileSource>,
+    comments: Vec<ProfileSource>,
     constant_sources: Vec<ProfileSource>,
 }
 
@@ -1720,26 +1893,44 @@ impl ProfilePlan {
     fn compile(topology: &TopologyPlan, workspace: &WorkspacePlan) -> Self {
         let mut failures = Vec::new();
         let mut sources = Vec::new();
-        let mut seen = BTreeSet::new();
-
-        for package in workspace.packages() {
-            let mut paths = topology.corpus().planned_paths(
-                |_, path| {
-                    is_profile_source(package, path)
-                        && workspace.source_package(path) == Some(package)
-                },
-                &mut failures,
-            );
-            paths.sort();
-
-            for path in paths {
-                if seen.insert(path.clone()) {
-                    sources.push(ProfileSource::new(package, path));
-                }
-            }
-        }
-
+        let mut comments = Vec::new();
         let mut constant_sources = Vec::new();
+        for path in topology
+            .corpus()
+            .planned_paths(|_, path| workspace.is_rust(path), &mut failures)
+        {
+            let package = workspace.source_package(&path);
+            let mut source = package.map_or_else(
+                || ProfileSource {
+                    package: String::new(),
+                    owner: String::new(),
+                    package_directory: path.clone(),
+                    path: path.clone(),
+                },
+                |package| ProfileSource::new(package, path.clone()),
+            );
+            let area = source.area();
+            if area == Some(crate::profile::Area::Unit) {
+                // Constants use the package identity even in a split partition.
+                constant_sources.push(source.clone());
+            }
+            if let Ok(key) = byte_path(&path)
+                && let Some(owner) = topology.partition().owner(&key)
+            {
+                owner.clone_into(&mut source.owner);
+            }
+            if area.is_some() {
+                sources.push(source.clone());
+            }
+            comments.push(source);
+        }
+        // Keep the package and path order used by the writers.
+        let order = |a: &ProfileSource, b: &ProfileSource| {
+            (a.package(), a.path()).cmp(&(b.package(), b.path()))
+        };
+        sources.sort_by(order);
+        constant_sources.sort_by(order);
+
         for native in topology.corpus().planned_paths(
             |key, path| {
                 let relative = workspace
@@ -1758,52 +1949,35 @@ impl ProfilePlan {
                 continue;
             };
             let owner = owner.to_owned();
-            if seen.insert(native.clone()) {
-                sources.push(ProfileSource {
-                    package: package
-                        .map_or_else(|| owner.clone(), |package| package.name().to_owned()),
-                    owner,
-                    package_directory: native.clone(),
-                    path: native.clone(),
-                });
-            }
+            sources.push(ProfileSource {
+                package: package.map_or_else(|| owner.clone(), |package| package.name().to_owned()),
+                owner,
+                package_directory: native.clone(),
+                path: native,
+            });
         }
 
-        for package in workspace.packages() {
-            let production = package.directory().join("src");
-            let tests = package.directory().join("src/tests");
-            let mut paths = topology.corpus().planned_paths(
-                |_, path| {
-                    path.starts_with(&production)
-                        && !path.starts_with(&tests)
-                        && is_rust(path)
-                        && workspace.source_package(path) == Some(package)
-                },
-                &mut failures,
-            );
-            paths.sort();
-            constant_sources.extend(
-                paths
-                    .into_iter()
-                    .map(|path| ProfileSource::new(package, path)),
-            );
-        }
-
-        for source in &mut sources {
-            if let Ok(path) = byte_path(source.path())
-                && let Some(owner) = topology.partition().owner(&path)
-            {
-                owner.clone_into(&mut source.owner);
-            }
-        }
+        comments.extend(
+            sources
+                .iter()
+                .filter(|source| crate::python::is_python(source.path()))
+                .cloned(),
+        );
         Self {
             failures,
             sources,
+            comments,
             constant_sources,
         }
     }
 
-    /// Sources shared by the test, to-do, commentary, and matrix passes.
+    /// Rust files selected for commentary, including those outside packages.
+    #[must_use]
+    pub fn comments(&self) -> &[ProfileSource] {
+        &self.comments
+    }
+
+    /// Sources shared by the test and matrix passes.
     #[must_use]
     pub fn sources(&self) -> &[ProfileSource] {
         &self.sources
@@ -1813,13 +1987,17 @@ impl ProfilePlan {
     #[must_use]
     pub fn sources_for(&self, policy: &str, activations: &ActivationPlan) -> Vec<ProfileSource> {
         let subscription = activations.subscription(policy);
-        self.sources
+        let inputs = if policy == "profile.todos-conform" {
+            &self.comments
+        } else {
+            &self.sources
+        };
+        inputs
             .iter()
             .filter(|source| {
-                if crate::python::is_python(source.path()) && policy == "profile.todos-conform" {
-                    return false;
-                }
                 subscription.governs(source.path())
+                    && (policy != "profile.todos-conform"
+                        || !crate::python::is_python(source.path()))
             })
             .cloned()
             .collect()
@@ -1830,17 +2008,6 @@ impl ProfilePlan {
     pub fn constant_sources(&self) -> &[ProfileSource] {
         &self.constant_sources
     }
-}
-
-pub fn is_profile_source(package: &Package, path: &Path) -> bool {
-    is_rust(path)
-        && ["src", "tests"]
-            .iter()
-            .any(|directory| path.starts_with(package.directory().join(directory)))
-}
-
-fn is_rust(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension == "rs")
 }
 
 /// Typed selections for the three content policies.
@@ -3673,6 +3840,116 @@ mod tests {
         assert_eq!(failures.len(), paths.len());
     }
 
+    /// A literal member can have an unstaged manifest while its sources
+    /// are tracked. Dropping it would cast its correct labels into doubt.
+    /// ´test:unit:literal-members-can-have-untracked-manifests´
+    #[test]
+    fn literal_members_can_have_untracked_manifests() {
+        let root = TempDir::new().expect("root");
+        let root = root.path();
+        write_package(root, "demo", "demo");
+        let mut selected = CorpusPlan::compile(root, UniverseKind::AsWritten, &[]);
+        selected.participating.clear();
+        for (member, expected) in [("demo", 1), ("demo*", 0)] {
+            write_workspace(root, &format!("\"{member}\""));
+            let plan = WorkspacePlan::discover(root, &[], Some(&selected));
+            assert_eq!(plan.packages().len(), expected, "{member}");
+        }
+    }
+
+    /// Recursive patterns need a remedy before a partial match hides tests.
+    /// ´test:unit:recursive-members-name-the-unsupported-pattern´
+    #[test]
+    fn recursive_members_name_the_unsupported_pattern() {
+        let root = TempDir::new().expect("root");
+        write_workspace(root.path(), "\"crates/**/core\"");
+        let plan = WorkspacePlan::compile(root.path());
+        let [failure] = plan.findings() else {
+            panic!("expected one recursive pattern failure")
+        };
+        assert!(failure.to_string().contains("crates/**/core"));
+        assert!(failure.to_string().contains("per level"));
+    }
+
+    /// A standalone path dependency supplies no workspace test tree.
+    /// ´test:unit:standalone-dependencies-stay-outside-the-package-list´
+    #[test]
+    fn standalone_dependencies_stay_outside_the_package_list() {
+        let root = TempDir::new().expect("root");
+        write_package(root.path(), "other", "other");
+        write_fixture(
+            root.path(),
+            "Cargo.toml",
+            "[package]\nname='demo'\n[dependencies]\nother={path='other'}",
+        );
+        let plan = WorkspacePlan::compile(root.path());
+        assert_eq!(plan.packages().len(), 1);
+        assert!(
+            plan.source_package(Path::new("other/src/lib.rs"))
+                .is_some_and(|package| package.name() == "demo")
+        );
+    }
+
+    /// A glob alone cannot protect an excluded path dependency.
+    /// A literal member protects its descendants even when reached indirectly.
+    /// ´test:unit:literal-members-protect-path-dependencies´
+    #[test]
+    fn literal_members_protect_path_dependencies() {
+        let root = TempDir::new().expect("root");
+        let root = root.path();
+        write_package(root, "a", "a");
+        write_package(root, "a/b", "b");
+        write_fixture(
+            root,
+            "a/Cargo.toml",
+            "[package]\nname='a'\n[dependencies]\nb={path='b'}",
+        );
+        for (member, count) in [("a*", 1), ("a", 2), ("./a", 2)] {
+            write_fixture(
+                root,
+                "Cargo.toml",
+                &format!("[workspace]\nmembers=['{member}']\nexclude=['a/b']"),
+            );
+            assert_eq!(WorkspacePlan::compile(root).packages().len(), count);
+        }
+    }
+
+    /// Inherited paths start at the root and a cycle must close without
+    /// inventing a direct edge from the first package to the last.
+    /// ´test:unit:implicit-members-keep-their-own-direct-edges´
+    #[test]
+    fn implicit_members_keep_their_own_direct_edges() {
+        let root = TempDir::new().expect("root");
+        let root = root.path();
+        write_fixture(
+            root,
+            "Cargo.toml",
+            "[workspace]\nmembers=['a']\n[workspace.dependencies]\nb={path='b'}",
+        );
+        write_fixture(
+            root,
+            "a/Cargo.toml",
+            "[package]\nname='a'\n[dependencies]\nb.workspace=true",
+        );
+        write_fixture(
+            root,
+            "b/Cargo.toml",
+            "[package]\nname='b'\n[build-dependencies]\nc={path='../c'}",
+        );
+        write_fixture(
+            root,
+            "c/Cargo.toml",
+            "[package]\nname='c'\n[dev-dependencies]\na={path='../a'}",
+        );
+        let plan = WorkspacePlan::compile(root);
+        assert_eq!(plan.packages().len(), 3);
+        assert_eq!(
+            plan.dependencies(Path::new("a")).collect::<Vec<_>>(),
+            [&PathBuf::from("b")]
+        );
+        assert_eq!(plan.dependencies(Path::new("b")).count(), 1);
+    }
+
     fn verify_nested_test_package() {
         let fixture = execution_fixture();
         let root = fixture.path();
@@ -3687,6 +3964,9 @@ mod tests {
         write_fixture(root, "tests/helper/src/lib.rs", "");
         write_fixture(root, "src/tests/profile.rs", "");
         write_fixture(root, "examples/demo.rs", "");
+        write_fixture(root, "build.rs", "");
+        write_fixture(root, "inner/Cargo.toml", "[workspace]\n");
+        write_fixture(root, "inner/src/lib.rs", "// LEGACY: old result");
         write_fixture(root, "src/ignored.rs", "");
         write_fixture(
             root,
@@ -3715,6 +3995,16 @@ mod tests {
                 helper.clone()
             ]
         );
+        // A narrower comment inventory would also hide the nested debt row.
+        for file in ["examples/demo.rs", "build.rs", "inner/src/lib.rs"] {
+            assert!(
+                plan.profiles()
+                    .comments()
+                    .iter()
+                    .any(|source| source.path() == Path::new(file))
+            );
+            assert!(plan.workspace().is_code(Path::new(file)));
+        }
         assert_eq!(paths(plan.profiles().constant_sources()), [tools, helper]);
         assert_eq!(
             plan.profiles().sources()[2].package_directory(),
@@ -3944,8 +4234,9 @@ mod tests {
         };
         assert_eq!(row.path(), "packages/demo/docs/guide.md");
         assert_eq!(row.count(), 1);
-        let (census, findings) = crate::burn::census(
+        let (census, findings) = crate::burn::census_in(
             root,
+            plan.workspace(),
             run.list(),
             plan.topology().corpus(),
             plan.topology().partition().attribution(),

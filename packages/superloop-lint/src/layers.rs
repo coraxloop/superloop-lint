@@ -80,19 +80,6 @@ use crate::occurrence::Syntax;
 use crate::plan::WorkspacePlan;
 use crate::snapshot::{DIRECTORY, OWNERS_FILE, ReachRow};
 
-/// The dependency tables a manifest may declare a reach edge in.
-///
-/// All three, and the enumeration is the convention's own: reach is declared
-/// "in any dependency table — ordinary, development, or build"
-/// (´rule:lintcontracts:ownership´). A dependency declared for tests
-/// warrants a citation exactly as one declared for the build does, because what
-/// the edge records is that the citing corpus has taken on the cited one, not
-/// when it does so.
-///
-/// ´const:indexlinter:reach-dependency-tables´ (´[ORCHESTRATION-alg:const:form]´)
-/// ´const:indexlinter:reach-dependency-tables-form-x84d920a9´
-const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
-
 /// The reach relation over the corpora of a workspace.
 ///
 /// The map holds the declared edges only. Reflexivity and the always-open
@@ -247,63 +234,21 @@ pub fn derive_reach(workspace: &WorkspacePlan, adoption: &Adoption) -> Reach {
         by_directory.insert(package.directory().to_path_buf(), owner);
     }
 
-    let workspace_dependencies = workspace
-        .manifest(Path::new(""))
-        .and_then(|manifest| manifest.get("workspace"))
-        .and_then(|workspace| workspace.get("dependencies"))
-        .and_then(toml::Value::as_table);
-
     let mut edges: BTreeMap<Owner, BTreeSet<Owner>> = BTreeMap::new();
 
     // Every package contributes; an owner's edge set is their union.
     for (directory, owner) in &by_directory {
-        let Some(manifest) = workspace.manifest(directory) else {
-            continue;
-        };
-
         let reached = edges.entry(owner.clone()).or_default();
+        for directory in workspace.dependencies(directory) {
+            let Some(target) = by_directory.get(directory) else {
+                continue;
+            };
 
-        let targets = manifest
-            .get("target")
-            .and_then(toml::Value::as_table)
-            .into_iter()
-            .flat_map(|table| table.values());
-        // Take the union so every host sees the same edges.
-        for group in std::iter::once(manifest).chain(targets.filter_map(toml::Value::as_table)) {
-            for (dependency_name, dependency) in DEPENDENCY_TABLES
-                .into_iter()
-                .filter_map(|name| group.get(name).and_then(toml::Value::as_table))
-                .flatten()
-            {
-                let (base, dependency) =
-                    if dependency.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
-                        let Some(dependency) =
-                            workspace_dependencies.and_then(|table| table.get(dependency_name))
-                        else {
-                            continue;
-                        };
-                        (Path::new(""), dependency)
-                    } else {
-                        (directory.as_path(), dependency)
-                    };
-
-                let Some(path) = dependency.get("path").and_then(toml::Value::as_str) else {
-                    continue;
-                };
-
-                let Some(directory) = join_relative(base, Path::new(path)) else {
-                    continue;
-                };
-                let Some(target) = by_directory.get(&directory) else {
-                    continue;
-                };
-
-                // The member itself is omitted: a manifest may depend on its own
-                // directory to turn a feature on for its tests, and a corpus
-                // reaching itself is reflexivity rather than a declared edge.
-                if target != owner {
-                    reached.insert(target.clone());
-                }
+            // The member itself is omitted: a manifest may depend on its own
+            // directory to turn a feature on for its tests, and a corpus
+            // reaching itself is reflexivity rather than a declared edge.
+            if target != owner {
+                reached.insert(target.clone());
             }
         }
     }

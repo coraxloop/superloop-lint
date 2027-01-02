@@ -31,12 +31,13 @@ use std::path::Path;
 
 use crate::areas::Place;
 use crate::burn::{
-    BurnSourceKind, BurnValue, Exclusion, ExternalBurn, MatchMode, Recognizer, family_spans_corpus,
+    BurnSourceKind, BurnValue, Exclusion, ExternalBurn, MatchMode, Recognizer, census_in,
+    family_spans_corpus,
 };
 use crate::declaration::AbnfPattern;
 use crate::legacy::LegacyRule;
 use crate::pattern::BytePath;
-use crate::plan::{CorpusPlan, ExecutionPlan};
+use crate::plan::{CorpusPlan, ExecutionPlan, WorkspacePlan};
 use crate::program::LiteralSet;
 use crate::retired::RetiredFamily;
 use crate::snapshot::{Configuration, DIRECTORY, configuration};
@@ -611,10 +612,11 @@ fn counts_only_the_notices_that_carry_no_label() {
 #[test]
 fn counts_only_the_legacy_sites_that_carry_no_label() {
     let root = tempfile::tempdir().expect("temporary directory");
+    let root = root.path();
     let acute = '\u{b4}';
 
     write(
-        root.path(),
+        root,
         "packages/demo/src/lib.rs",
         &format!(
             "// LEGACY: read the old result\n\
@@ -623,13 +625,24 @@ fn counts_only_the_legacy_sites_that_carry_no_label() {
         ),
     );
     write(
-        root.path(),
+        root,
         "packages/demo/src/tests/fixtures.rs",
         "// LEGACY: test vocabulary is not shipped\n",
     );
 
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"packages/demo\"]",
+    );
+    write(
+        root,
+        "packages/demo/Cargo.toml",
+        "[package]\nname = \"demo\"",
+    );
+    let workspace = WorkspacePlan::compile(root);
     let list = legacy_implementation_list(&["packages/demo/src"]);
-    let (taken, findings) = census(root.path(), &list, &topology(root.path()), &BTreeMap::new());
+    let (taken, findings) = census_in(root, &workspace, &list, &topology(root), &BTreeMap::new());
 
     assert_eq!(findings, Vec::new());
     assert_eq!(taken.total(), 1, "a labelled marker has left the family");

@@ -22,21 +22,13 @@ An open fence can hide citations in its own file. Review which allowance compari
 
 Two builds of one commit can select different dependencies. Consider including the digest of `Cargo.lock` in `--version`. Agree on the change with the owners of the shared build identity and its readers first.
 
-### Build from a reviewed `Cargo.lock` (S, 1 January 2027)
+### Identify fixture packages by their nearest manifest (S, 2 January 2027)
 
-Let the release check accept a reviewed `Cargo.lock`. Use that file for every locked build so reviewers know which dependencies went into the executable.
-
-### Classify Rust files relative to the package (S, 28 December)
-
-Give the legacy and implementation debt readers the same package-relative path. A parent named `src` can make an integration test look like production code. A parent named `src/tests` can hide production code.
+A fixture under a member’s test tree can carry production debt of its own. Consider using the nearest `Cargo.toml` to decide which test trees count for debt. Compare the rows that would return before changing the rule.
 
 ### Find the library root from the manifest (S, 28 December)
 
 Resolve the library target once, using `src/lib.rs` by default. Use that path when checking, previewing and writing test indexes. Review existing indexes before changing which file gets one.
-
-### Match Cargo workspace membership (M, 28 December)
-
-Compare bracket patterns and excluded members with Cargo before deriving owners, dependencies and projection inputs. Keep checking for tests outside the selected packages.
 
 ### Explain Git exclusions (S, 28 December)
 
@@ -124,7 +116,7 @@ On 2 January 2027, version 0.48.0 at `a7da100` wrote 12,548 bytes to standard er
 
 - **Export statement text by kind (28 December).** Optionally include each selected statement's text from its label definition up to the next label definition or heading, or EOF, for statement-by-statement release comparison.
 
-- **Workspace discovery.** Decide whether to honour `workspace.exclude` (27 December). Exclusions change which packages supply owners, dependency edges and writer inputs. Review a glob with both included and excluded packages before changing the selection. Compare a member pattern containing `[ab]` with Cargo, since discovery treats the brackets as literal characters.
+- **Workspace discovery.** Compare bracket patterns and recursive globs with Cargo before supporting them. A partial match can hide a package and its tests.
 
 - **Interoperability.** Compare producer and benchmark cases (1 November) and check declaration compatibility with a small shared suite (11 December).
 

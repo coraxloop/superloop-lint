@@ -47,7 +47,7 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`classifies_the_two_areas`] | todo | A notice's area is decided by where it stands: sources under a package's test trees are test notices and the rest of its sources are code notices, while a file belonging to neither — a build script beside the manifest — carries no notice area at all. |
+//! | [`classifies_the_two_areas`] | todo | A notice under a package's test trees is a test notice. Every other notice is a code notice. |
 //! | [`reads_a_marker_only_as_a_whole_word`] | todo | The marker heads a notice only as a whole word: a longer word that merely contains the spelling heads nothing, while the marker itself opens a notice and the words after it are its summary. |
 //! | [`reads_a_marker_only_at_the_start_of_a_comment_line`] | todo | A notice is headed only where the marker opens its comment line, so prose that mentions notices in passing is prose rather than a backlog item — including the prose that documents this very rule. |
 //! | [`reads_no_marker_a_string_literal_carries`] | comment | cites (´claim:comment:a-string-literal-is-never-read-as-commentary´) |
@@ -121,7 +121,7 @@ pub fn summary_advice(location: &Location) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TodoArea {
-    /// A notice under the package's `src/`, outside `src/tests/`.
+    /// A notice outside a package's two test trees.
     Code,
     /// A notice under `src/tests/`, or under the package's own `tests/`.
     Test,
@@ -225,20 +225,17 @@ pub fn transform_summary(summary: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join("-"))
 }
 
-/// Classify a source file by its structural home within its package.
-///
-/// The package directory is relative to the workspace root, and empty for a root
-/// package. Returns `None` for a file under neither censused root, which the
-/// census does not produce.
+/// Only the package's two test trees hold test notices.
 #[must_use]
 pub fn classify_todo(package_directory: &Path, path: &Path) -> Option<TodoArea> {
-    let relative = path.strip_prefix(package_directory).ok()?;
+    Some(notice_area(package_directory, path))
+}
 
-    if relative.starts_with("tests") || relative.starts_with("src/tests") {
-        return Some(TodoArea::Test);
+pub fn notice_area(package_directory: &Path, path: &Path) -> TodoArea {
+    match crate::profile::classify(package_directory, path) {
+        Some(crate::profile::Area::Integration | crate::profile::Area::Crate) => TodoArea::Test,
+        _ => TodoArea::Code,
     }
-
-    relative.starts_with("src").then_some(TodoArea::Code)
 }
 
 /// Derive the label of a covered notice from its area and its summary.
@@ -569,13 +566,12 @@ pub fn cover_todos(
     let mut findings = Vec::new();
 
     for notice in census.notices() {
-        let Some(directory) = directories.get(notice.package()) else {
-            continue;
-        };
+        let directory = directories
+            .get(notice.package())
+            .copied()
+            .unwrap_or_else(|| notice.path());
 
-        let Some(area) = classify_todo(directory, notice.path()) else {
-            continue;
-        };
+        let area = notice_area(directory, notice.path());
 
         match derive_todo(area, notice.summary()) {
             Some(label) => covered.push(CoveredNotice {
@@ -707,13 +703,12 @@ pub fn analyze_todos(packages: &[Package], census: &TodoCensus) -> (TodoAnalysis
     }
 
     for notice in census.notices() {
-        let Some(directory) = directories.get(notice.package()) else {
-            continue;
-        };
+        let directory = directories
+            .get(notice.package())
+            .copied()
+            .unwrap_or_else(|| notice.path());
 
-        let Some(area) = classify_todo(directory, notice.path()) else {
-            continue;
-        };
+        let area = notice_area(directory, notice.path());
 
         analysis.covered += 1;
         *analysis
@@ -852,10 +847,8 @@ mod tests {
         (analysis, findings)
     }
 
-    /// A notice's area is decided by where it stands: sources under a package's
-    /// test trees are test notices and the rest of its sources are code
-    /// notices, while a file belonging to neither — a build script beside the
-    /// manifest — carries no notice area at all.
+    /// A notice under a package's test trees is a test notice. Every other
+    /// notice is a code notice.
     ///
     /// ´claim:todo:a-notices-area-is-decided-by-where-the-source-stands´
     /// ´test:unit:classifies-the-two-areas´
@@ -877,7 +870,7 @@ mod tests {
         );
         assert_eq!(
             classify_todo(&directory, Path::new("packages/demo/build.rs")),
-            None
+            Some(TodoArea::Code)
         );
     }
 

@@ -14,11 +14,11 @@
 //!
 //! | Test | Area | Claim |
 //! |------|------|-------|
-//! | [`covers_only_production_source_trees`] | legacy | The profile covers a package's production source tree and excludes its test subtrees, whether tests stand below `src/` or beside it. |
+//! | [`covers_only_production_source_trees`] | legacy | The profile reads every selected Rust file except those under a workspace package's `tests/` or `src/tests/`. |
 //! | [`validates_labels_with_the_shared_marker_reader`] | legacy | The shared reader distinguishes a correctly labelled marker from a wrong one and an orphan, while leaving marker text inside a string literal outside the inventory. |
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path};
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -83,20 +83,10 @@ pub fn is_legacy_kind(kind: &str) -> bool {
     kind == "legacy"
 }
 
-/// Whether a workspace-relative Rust path belongs to a production source tree.
+/// A Rust file outside a package's test trees counts as code.
 #[must_use]
-pub fn is_production_source(path: &Path) -> bool {
-    let mut components = path.components();
-
-    while let Some(component) = components.next() {
-        if component == Component::Normal("src".as_ref()) {
-            return components
-                .next()
-                .is_none_or(|next| next != Component::Normal("tests".as_ref()));
-        }
-    }
-
-    false
+pub fn is_production_source(directory: &Path, path: &Path) -> bool {
+    crate::todo::notice_area(directory, path) == crate::todo::TodoArea::Code
 }
 
 /// Derive the label of a marked legacy implementation from its summary.
@@ -230,10 +220,10 @@ pub fn take_planned_legacy_census(
     let mut census = LegacyCensus::default();
     let mut findings = Vec::new();
 
-    for source in sources
-        .iter()
-        .filter(|source| is_production_source(source.path()))
-    {
+    for source in sources.iter().filter(|source| {
+        !crate::python::is_python(source.path())
+            && is_production_source(source.package_directory(), source.path())
+    }) {
         let path = source.path();
         let text = match crate::observation::destination::read_text(root, &root.join(path)) {
             Ok(text) => text,
@@ -422,20 +412,24 @@ mod tests {
     use super::{LegacyCensus, analyze_legacy, is_production_source, scan_legacy_sites};
     use crate::finding::Finding;
 
-    /// The profile covers a package's production source tree and excludes its
-    /// test subtrees, whether tests stand below `src/` or beside it.
+    /// The profile reads every selected Rust file except those under a
+    /// workspace package's `tests/` or `src/tests/`.
     ///
     /// ´claim:legacy:the-profile-covers-only-production-source-trees´
     /// ´test:unit:covers-only-production-source-trees´
     #[test]
     fn covers_only_production_source_trees() {
-        assert!(is_production_source(Path::new("packages/demo/src/lib.rs")));
-        assert!(!is_production_source(Path::new(
-            "packages/demo/src/tests/case.rs"
-        )));
-        assert!(!is_production_source(Path::new(
-            "packages/demo/tests/case.rs"
-        )));
+        let package = Path::new("src/tests/demo");
+        assert!(is_production_source(package, &package.join("src/lib.rs")));
+        assert!(!is_production_source(
+            package,
+            &package.join("src/tests/case.rs")
+        ));
+        assert!(!is_production_source(
+            Path::new("src/demo"),
+            Path::new("src/demo/tests/case.rs")
+        ));
+        assert!(is_production_source(package, &package.join("build.rs")));
     }
 
     /// The shared reader distinguishes a correctly labelled marker from a

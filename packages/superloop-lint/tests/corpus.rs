@@ -175,6 +175,9 @@
 //! | [`invalid_rendered_lists_are_refused_unchanged`] | control | An active dotted singleton beside a deferred table is refused before the writer can replace the source with duplicate TOML tables. |
 //! | [`nondeferred_inline_owner_rewrite_is_valid`] | control | The shared envelope boundary rewrites inline owners without duplicating keys even without deferred policies, and malformed source is refused unchanged. |
 //! | [`programme_outside_checkout_names_tracked_directory_requirement`] | cli | A programme outside Git names its row and its tracked-directory requirement. |
+//! | [`comments_reach_builds_examples_and_unlisted_packages`] |  | A clean check outside a source tree would hide five independent defects. |
+//! | [`a_declared_test_needs_no_rust_suffix`] |  | A target path can omit the suffix. Losing the probe would silently certify both its tests and their claims. |
+//! | [`excluded_definitions_keep_their_labels`] |  | A valid definition in an excluded package needs a membership repair. Advice to erase it would break the package's own check. |
 
 #[path = "support/cli.rs"]
 mod cli;
@@ -229,6 +232,10 @@ fn exported_fixture() -> RegistryDocument {
 }
 
 fn carrier_fixture() -> tempfile::TempDir {
+    carrier_with(&[])
+}
+
+fn carrier_with(extra: &[&str]) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("temporary corpus");
     let policies = [
         "labels.mints-well-formed",
@@ -239,7 +246,7 @@ fn carrier_fixture() -> tempfile::TempDir {
     ];
     let mut activations = String::from("policies = [\n");
     let mut lists = String::new();
-    for policy in policies {
+    for policy in policies.iter().chain(extra) {
         writeln!(
             activations,
             "{{ owner = \"PROJECTA\", policy = \"{policy}\" }},"
@@ -6885,6 +6892,11 @@ fn the_todo_sweep_writes_nothing_on_a_dry_run() {
 
     assert_eq!(code, Some(0));
     assert_eq!(report["dry_run"], true);
+    let preview = report["files"].clone();
+    assert_eq!(
+        preview,
+        serde_json::json!(["src/lib.rs", "src/tests/mod.rs"])
+    );
     assert_eq!(report["inserted"], 2, "it still counts what it would do");
     assert_eq!(before, after, "and leaves every file alone");
 
@@ -6896,6 +6908,7 @@ fn the_todo_sweep_writes_nothing_on_a_dry_run() {
 
     assert_eq!(code, Some(0));
     assert_eq!(report["dry_run"], false);
+    assert_eq!(report["files"], preview);
     assert_ne!(before, written, "and the write mode applies its changes");
 }
 
@@ -10811,4 +10824,132 @@ fn programme_command(root: &Path, arguments: &[&str]) -> std::process::Output {
         .arg(root)
         .output()
         .expect("run programme fixture")
+}
+
+/// A clean check outside a source tree would hide five independent defects.
+///
+/// # Panics
+/// Panics if a reader loses a defect or parses the broken sample as a module.
+/// ´test:integration:comments-reach-builds-examples-and-unlisted-packages´
+#[test]
+fn comments_reach_builds_examples_and_unlisted_packages() {
+    let root = carrier_with(&[
+        "profile.todos-conform",
+        "profile.legacy-conform",
+        "profile.constants-conform",
+    ]);
+    let root = root.path();
+    write(root, "Cargo.toml", "[package]\nname='demo'\n");
+    write(
+        root,
+        "inner/Cargo.toml",
+        "[package]\nname='inner'\n[workspace]\n",
+    );
+    let sample = "// TODO ´todo:code:wrong´: old result\n// LEGACY ´legacy:code:wrong´: old result\n// See (´rule:demo:absent´).\n// ´rule:demo:stray´\n/// ´const:demo:limit´ (´alg:const:count´)\nconst LIMIT: usize = 1;\nfn unfinished(";
+    let paths = ["build.rs", "examples/demo.rs", "inner/src/lib.rs"];
+    for path in paths {
+        write(root, path, sample);
+    }
+    track(root);
+    let (status, report) = run(&["check"], root);
+    assert_eq!(status, Some(3), "{report}");
+    let findings = report["findings"].as_array().expect("findings");
+    for path in paths {
+        for label in [
+            "todo:code:wrong",
+            "legacy:code:wrong",
+            "rule:demo:absent",
+            "rule:demo:stray",
+            "const:demo:limit",
+        ] {
+            assert!(
+                findings.iter().any(|row| {
+                    let message = row["message"].as_str().expect("message");
+                    message.contains(path) && message.contains(label)
+                }),
+                "{path} {label}: {report}"
+            );
+        }
+    }
+}
+
+/// A target path can omit the suffix. Losing the probe would silently
+/// certify both its tests and their claims.
+///
+/// # Panics
+/// Panics if either spelling escapes the omitted-test search.
+/// ´test:integration:a-declared-test-needs-no-rust-suffix´
+#[test]
+fn a_declared_test_needs_no_rust_suffix() {
+    for path in ["probe", "probe.rs"] {
+        let root = carrier_fixture();
+        let root = root.path();
+        write(
+            root,
+            "Cargo.toml",
+            &format!("[package]\nname='demo'\n[[test]]\nname='probe'\npath='{path}'\n"),
+        );
+        write(root, "src/lib.rs", "");
+        write(root, path, "#[test]\nfn probe() {}");
+        track(root);
+        let (_, report) = run(&["check"], root);
+        assert!(
+            report["findings"]
+                .as_array()
+                .expect("findings")
+                .iter()
+                .any(|row| row["code"] == "unread_tests" && row.to_string().contains(path)),
+            "{report}"
+        );
+    }
+}
+
+/// A valid definition in an excluded package needs a membership repair.
+/// Advice to erase it would break the package's own check.
+///
+/// # Panics
+/// Panics if the finding loses the label or recommends its removal.
+/// ´test:integration:excluded-definitions-keep-their-labels´
+#[test]
+fn excluded_definitions_keep_their_labels() {
+    let root = carrier_with(&["profile.constants-conform"]);
+    let root = root.path();
+    for name in ["x", "y"] {
+        write(
+            root,
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname='{name}'"),
+        );
+        write(root, &format!("crates/{name}/src/lib.rs"), "");
+    }
+    write(
+        root,
+        "crates/x/src/lib.rs",
+        "/// ´claim:demo:adds´\n/// ´test:unit:adds´\n#[test]\nfn adds() {}\n/// ´const:demo:limit´\nconst LIMIT: usize = 1;",
+    );
+    for package in ["", "[package]\nname='demo'\n"] {
+        write(
+            root,
+            "Cargo.toml",
+            &format!("{package}[workspace]\nmembers=['crates/*']\nexclude=['crates/x']"),
+        );
+        write(root, "src/lib.rs", "");
+        track(root);
+        let (_, report) = run(&["check"], root);
+        for label in ["claim:demo:adds", "test:unit:adds", "const:demo:limit"] {
+            assert!(
+                report["findings"]
+                    .as_array()
+                    .expect("findings")
+                    .iter()
+                    .any(|row| {
+                        let message = row["message"].as_str().expect("message");
+                        message.contains(label)
+                            && message.contains("outside src/ and tests/")
+                            && message.contains("keep")
+                    }),
+                "{report}"
+            );
+        }
+    }
 }

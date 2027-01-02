@@ -49,7 +49,26 @@ cargo -V
 python3 --version
 cargo deny --version || exit 1
 [ -f deny.toml ] || { echo "Missing deny.toml" >&2; exit 1; }
-cargo generate-lockfile || exit 1
+case "$#:${1-}" in
+  0:)
+    cargo generate-lockfile || {
+      echo "To build a Cargo.lock you reviewed, run ci/gate.sh --locked." >&2
+      exit 1
+    }
+    ;;
+  1:--locked)
+    if [ ! -s Cargo.lock ] || [ ! -f Cargo.lock ]; then
+      echo "Put a nonempty reviewed Cargo.lock in the checkout root." >&2
+      exit 1
+    fi
+    cargo fetch --locked || {
+      echo "Check the error above and keep --locked. If Cargo.lock needs updating, run chmod u+w Cargo.lock, then cargo update --workspace to keep versions that still fit. Review the changes and run chmod a-w Cargo.lock before retrying." >&2
+      exit 1
+    }
+    ;;
+  *) echo "Usage: ci/gate.sh [--locked]" >&2; exit 1 ;;
+esac
+sha256sum Cargo.lock || exit 1
 cargo deny --locked --workspace check advisories sources || exit 1
 cargo metadata --locked --no-deps --format-version 1 | python3 -c '
 import json, sys

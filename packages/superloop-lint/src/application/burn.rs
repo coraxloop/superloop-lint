@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Torrust project contributors
 
 use super::{
-    BurnReport, BurnWritePlan, ExecutionPlan, Finding, ReportedFinding, Severity, census,
+    BurnReport, BurnWritePlan, ExecutionPlan, Finding, ReportedFinding, Severity,
     reported_burn_family, verify,
 };
 use crate::observation::{StageDescriptor, StageMode, WorkCounter, add};
@@ -67,8 +67,9 @@ pub fn with_reads(plan: BurnWritePlan<'_>, write: bool, cache: &mut FamilyReads)
         let list = run.list();
         let (taken, census_findings) = {
             let _stage = crate::observation_span!("burn.census").entered();
-            census(
+            crate::burn::census_in(
                 root,
+                plan.control().execution().workspace(),
                 list,
                 plan.control().topology().corpus(),
                 plan.control().topology().partition().attribution(),

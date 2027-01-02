@@ -471,6 +471,22 @@ pub fn scan_code_citations(
     source: &str,
     assets: &[&CoveredAsset],
 ) -> (Vec<CodeCitation>, Vec<Finding>) {
+    scan_commentary(path, source, assets, Scope::Production)
+}
+
+#[derive(Clone, Copy)]
+enum Scope {
+    OutsideWorkspace,
+    Member,
+    Production,
+}
+
+fn scan_commentary(
+    path: &Path,
+    source: &str,
+    assets: &[&CoveredAsset],
+    area: Scope,
+) -> (Vec<CodeCitation>, Vec<Finding>) {
     if crate::python::is_python(path) {
         return scan_python_citations(path, source, assets);
     }
@@ -521,7 +537,7 @@ pub fn scan_code_citations(
                     &index,
                     offset,
                     trimmed,
-                    context,
+                    (context, area),
                     &mut citations,
                     &mut findings,
                 );
@@ -637,7 +653,7 @@ fn scan_python_citations_with(
                     &locations,
                     offset,
                     line,
-                    context,
+                    (context, Scope::Member),
                     &mut citations,
                     &mut findings,
                 );
@@ -737,7 +753,7 @@ fn read_line(
     index: &crate::finding::LineIndex<'_>,
     base: usize,
     line: &str,
-    context: Context,
+    (context, area): (Context, Scope),
     citations: &mut Vec<CodeCitation>,
     findings: &mut Vec<Finding>,
 ) {
@@ -759,7 +775,7 @@ fn read_line(
                     continue;
                 }
 
-                if label.kind() == CONST_KIND {
+                if matches!(area, Scope::Production) && label.kind() == CONST_KIND {
                     // The constant profile's bare spans are its own census
                     // wherever they stand: its identity mints, the generated
                     // pins beneath them, and the orphans it reports itself. Its
@@ -784,7 +800,12 @@ fn read_line(
                 } else if stands_in_parenthesis(line, &span) {
                     Finding::MalformedCommentaryCitation { label, location }
                 } else {
-                    Finding::UnwarrantedCommentaryMint { label, location }
+                    Finding::UnwarrantedCommentaryMint {
+                        outside_member: matches!(area, Scope::OutsideWorkspace)
+                            && matches!(label.kind(), TEST_KIND | CLAIM_KIND | CONST_KIND),
+                        label,
+                        location,
+                    }
                 });
             }
             Reading::Occurrence { form, label } => citations.push(CodeCitation {
@@ -946,7 +967,12 @@ pub fn take_planned_code_citations(
                 let standing = by_source
                     .get(path)
                     .map_or(&[] as &[&CoveredAsset], Vec::as_slice);
-                let (read, reported) = scan_code_citations(path, &text, standing);
+                let scope = match source.area() {
+                    None => Scope::OutsideWorkspace,
+                    Some(crate::profile::Area::Unit) => Scope::Production,
+                    Some(_) => Scope::Member,
+                };
+                let (read, reported) = scan_commentary(path, &text, standing, scope);
                 citations.extend(read);
                 findings.extend(reported);
             }
@@ -1064,7 +1090,12 @@ mod tests {
         let source = format!("// a comment naming {ACUTE}sec:demo:witnesses{ACUTE} bare\n");
         let (_citations, findings) = scan_code_citations(Path::new("a.rs"), &source, &[]);
 
-        let [Finding::UnwarrantedCommentaryMint { label, location }] = findings.as_slice() else {
+        let [
+            Finding::UnwarrantedCommentaryMint {
+                label, location, ..
+            },
+        ] = findings.as_slice()
+        else {
             panic!("expected one unwarranted commentary mint, got {findings:?}");
         };
 

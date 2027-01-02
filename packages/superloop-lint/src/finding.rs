@@ -1138,6 +1138,8 @@ pub enum Finding {
     UnwarrantedCommentaryMint {
         /// The label the bare span names.
         label: Label,
+        /// Whether a profile could own this definition outside the current workspace.
+        outside_member: bool,
         /// Where the span stands.
         location: Location,
     },
@@ -1705,6 +1707,8 @@ impl Finding {
         let message = if error.kind() == std::io::ErrorKind::NotFound {
             let advice = crate::repair::missing_input(&path, false);
             format!("Tracked but missing. {advice} The count is unknown.")
+        } else if error.kind() == std::io::ErrorKind::InvalidData {
+            "This is not UTF-8 text. Convert it to UTF-8 or add an ignore row in .linter/shape.toml to exclude it from every check. The count is unknown.".to_owned()
         } else {
             format!("{error}. Restore access and retry. The count is unknown.")
         };
@@ -2859,10 +2863,20 @@ impl fmt::Display for Finding {
             } => {
                 write!(formatter, "{location}: near-miss span `{text}`: {reason}")
             }
-            Self::UnwarrantedCommentaryMint { label, location } => write!(
+            Self::UnwarrantedCommentaryMint {
+                label,
+                location,
+                outside_member: true,
+            } => write!(
+                formatter,
+                "{location}: {label} stands outside src/ and tests/ of every workspace package, so its definition is not checked. If the package belongs here, keep the label, stage its Cargo.toml and check members and exclude in the root Cargo.toml. For a copy or a package with its own .linter folder, add an ignore row in .linter/shape.toml. In a build script or example, move the item under src/ or tests/, or drop the acutes."
+            ),
+            Self::UnwarrantedCommentaryMint {
+                label, location, ..
+            } => write!(
                 formatter,
                 "{location}: bare span of {label} stands in commentary, which no census warrants: \
-                 parenthesise it to cite, or drop the acutes to display it"
+                 parenthesise it to cite a label defined elsewhere, or drop the acutes to display it"
             ),
             Self::MalformedCommentaryCitation { label, location } => write!(
                 formatter,
