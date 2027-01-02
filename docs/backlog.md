@@ -50,13 +50,21 @@ Distinguish a reserved name from a Git store. For a nested checkout, name the ou
 
 **Done when.** Direct elapsed_micros matches completion and repeated build artifacts agree byte for byte.
 
-### Shorten the guide (M, 25 December)
+### Find answers faster in the guide (M, 25 December)
 
-**Need.** Reference material interrupts a first check.
+Move the longer examples and build details into the reference. Keep a short answer at each old heading. Check that the examples work and the links still reach the answer.
 
-**Change.** Aim for 2,200–2,600 words covering first check, authoring, regeneration, participation, debt, output and licence. Move the area register, build inputs and extended examples into package docs/areas.md, docs/build-inputs.md and docs/reference.md. Cover coverage scopes, tracked reach, observations and build timing. Consolidate refusal-locations into allowance-maintenance and own-policies into test-claims. Preserve export-prefix examples and rename rationale before retiring it. Account for legacy-and-housekeeping recommendations. Keep refused-patterns, span-observation and historical performance evidence.
+### Where should a test explain what it protects? (M, 2 January 2027)
 
-**Done when.** Examples work, labelled decisions, stakes and anchors survive once, help links resolve and packaging includes the pages with unchanged area coverage.
+Consider moving each area’s reason into its module header so readers can find it beside the code. Keep one place to look up all areas.
+
+### Help readers report a change in Markdown meaning (S, 2 January 2027)
+
+Give integrity refusals the same public and private reporting directions as writer refusals. Use the repository address supplied by the build.
+
+### Can the last line of standard error be shorter? (M, 2 January 2027)
+
+On 2 January 2027, version 0.48.0 at `a7da100` wrote 12,548 bytes to standard error for a duplicate on one Markdown page and 17,217 bytes for this checkout. The last line can push the reason for failure off screen. Ask which details callers need on every invocation before changing the shared output contract.
 
 ### Parse table rows once (S, 25 December)
 

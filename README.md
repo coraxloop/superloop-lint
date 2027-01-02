@@ -40,6 +40,8 @@ Keep `Cargo.lock` from this folder with your build. For a fresh selection, repea
 
 If an old release stops building, try the newest release. [Report the failure](CONTRIBUTING.md) with the command, its output and the `Cargo.lock` it wrote. For releases and installations for others, follow the [release checklist](docs/concepts/install-form.md).
 
+You need Python 3 to check this checkout. Try [First check](packages/superloop-lint/README.md#first-check--secindexlinterfirst-check) to catch a broken reference and fix it.
+
 See [For maintainers](CONTRIBUTING.md#for-maintainers) for the checks required for changes and releases.
 
 Before each release and after changes to dependencies, platform code or file access, check that the linter library and binaries compile for Windows. Run this check after `ci/gate.sh` in the same checkout. With the target installed, run `cargo check --locked --target x86_64-pc-windows-msvc -p superloop-lint --lib --bins`. On Linux with nightly Rust and its matching `rust-src` component, you can instead run `cargo check --locked -Zbuild-std=std,panic_abort --target x86_64-pc-windows-msvc -p superloop-lint --lib --bins`. Record compilation separately from running the program on Windows.

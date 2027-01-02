@@ -14,14 +14,14 @@ Paths below are relative to this repository. The cited files contain the impleme
 - `packages/superloop-lint/src/engine.rs` searches other owners' registries using the same reach obstacle function. A missing same-owner citation becomes wanting-import when a reachable owner minted it, blocked-import when the candidate is forbidden, or ordinary unresolved when no candidate exists. Ownership separation therefore changes citation spelling as well as permission. `depend.rs` harvests actually cited registered local owners for policy prerequisites; permission alone does not demand activation of every potentially reachable target.
 - `packages/superloop-lint/src/layers.rs` forbids root prose imports from all other local owners, regardless of whether the target has a crate. Imported external registries are exempt. Crateless reach diagnostics point to `may_cite`; crate-bearing reach diagnostics retain manifest guidance.
 
-This preserves exclusive attribution, explicit applicability, registered resolution and nontransitive reach under (`[rule:lintcontracts:ownership]`) and (`[rule:lintcontracts:references]`). It does not provide independent architectural evidence for prose edges: authors declare that authority.
+This preserves exclusive attribution, explicit applicability, registered resolution and nontransitive reach under (`rule:lintcontracts:ownership`) and (`rule:lintcontracts:references`). It does not provide independent architectural evidence for prose edges: authors declare that authority.
 
 ## Contract wording
 
-Under (`[req:conformance:current-owner-prefixes]`), repository prose may be partitioned among several crateless owners with one designated root; their prefixes come from declarations rather than member manifests. Under (`[rule:lintcontracts:ownership]`), crate-bearing reach is reconciled with manifests in both directions, while an edge with a crateless endpoint is declared in `may_cite`. Every owner structurally reaches a crate-bearing root, while a crateless root requires a declared edge. Root prose cites no other local owner's heads.
+Under (`req:conformance:current-owner-prefixes`), repository prose may be partitioned among several crateless owners with one designated root; their prefixes come from declarations rather than member manifests. Under (`rule:lintcontracts:ownership`), crate-bearing reach is reconciled with manifests in both directions, while an edge with a crateless endpoint is declared in `may_cite`. Every owner structurally reaches a crate-bearing root, while a crateless root requires a declared edge. Root prose cites no other local owner's heads.
 
 ## Empty partitions
 
 `packages/superloop-lint/src/application.rs` emits NothingGoverned if every activation has zero attributed paths; otherwise it groups zero-attribution activations by owner into one advisory listing affected policies. It separately deduplicates empty policy-surface warnings by policy. Owner emptiness differs from a policy selecting no relevant files in a populated owner.
 
-An owner declared ahead of its files has one missing partition share. The advisory groups that cause while per-pair counts remain in the structured report. Empty owners do not imply non-application: (`[rule:lintcontracts:declarations]`) makes applicability an authored decision.
+An owner declared ahead of its files has one missing partition share. The advisory groups that cause while per-pair counts remain in the structured report. Empty owners do not imply non-application: (`rule:lintcontracts:declarations`) makes applicability an authored decision.

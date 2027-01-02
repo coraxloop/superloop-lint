@@ -13,6 +13,8 @@ Build separately for each destination with its own tools. Start with a clean che
 
 Run `SUPERLOOP_LINT_RELEASE_TAG=vX.Y.Z ci/gate.sh` with the verified tag. Stop on failure. Keep the first error and `Cargo.lock` if Cargo wrote one.
 
+Optional: to check a public commit at build time, set `SUPERLOOP_LINT_PUBLIC_COMMIT` to its full commit ID. The build checks that claim against the checkout. The installed program reads the identity compiled into it.
+
 If an advisory names a fix less than seven days old, copy the first `Cargo.lock` outside the checkout. Set `CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE` to an age that admits the fix, run `cargo generate-lockfile` and copy the new `Cargo.lock` outside too. Compare the two copies. Review every other change and record it with the age and the reason. Rerun the command above with the same setting. It selects the versions again, so install the result only if its `Cargo.lock` matches the copy you reviewed.
 
 Releases before 0.43.0 include the exact `Cargo.lock` they used. From 0.43.0 onward, if you have the `Cargo.lock` from the original build, start with that. Otherwise use a separate clean checkout to diagnose a failure. Run `CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE="N days" cargo generate-lockfile`. Replace `N` with the whole days since release plus seven. This can bring back known faults and only approximates the original selection. Use the result for comparison only.

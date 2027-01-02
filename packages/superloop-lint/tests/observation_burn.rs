@@ -119,7 +119,10 @@ fn failed_maintenance_publication_discloses_possible_write() {
         .output()
         .expect("maintenance output");
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("burn did not finish. Exit 1."));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("burn did not finish; see any earlier error messages. Exit 1.")
+    );
     assert!(String::from_utf8_lossy(&output.stderr).contains("list file may already have changed"));
 }
 

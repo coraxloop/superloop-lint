@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.48.1
+
+You can keep your current settings and commands. Checks give the same results and reports keep the same format.
+
+- The last line on standard error now tells you where to look when a command fails. For exit 3, read the report. For exit 1, look for earlier error messages. Your log settings can hide them. If your program compares the words of these messages, use the exit status and, for formatter refusals, `rejected[].kind` instead.
+- If the Markdown writer cannot preserve a block, `fmt` now points to `CONTRIBUTING.md` for a small public example and `SECURITY.md` for a possible security fault. A build without a repository address says it declares no reporting route.
+- Try [First check](packages/superloop-lint/README.md#first-check--secindexlinterfirst-check) to find and fix a broken reference. The checkout’s own citations now pass without warnings.
+- If you have only the program, [try one Markdown file](packages/superloop-lint/README.md#set-up-a-project) without Git or Cargo.
+- Find instructions by [task](packages/superloop-lint/docs/reference.md) and read [what the tests protect](packages/superloop-lint/docs/areas.md). The guide corrects the advice on turning on checks, reading failures and refreshing generated tables.
+
 ## 0.48.0
 
 ### What may change for you

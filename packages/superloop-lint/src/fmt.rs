@@ -548,6 +548,16 @@ fn serialize_markdown(
     serialize_events(source, &events, fence_width, first_line, first_byte)
 }
 
+fn writer_reporting_routes(repository: &str) -> String {
+    let repository = repository.trim();
+    if repository.is_empty() {
+        return "This build declares no public or private reporting route.".to_owned();
+    }
+    format!(
+        "See {repository} for CONTRIBUTING.md (public examples) and SECURITY.md (private reports of possible security faults)."
+    )
+}
+
 fn serialize_events(
     source: &str,
     events: &[(Event<'_>, Range<usize>)],
@@ -589,13 +599,18 @@ fn serialize_events(
                 });
             // This state always has footnote context, so only lists can defer it.
             let caveat = if state.has_deferred_blocks() {
-                " a reference-dependent list retained later blocks, so this line may precede the failing block;"
+                " A reference-dependent list retained later blocks, so this line may precede the failing block."
             } else {
                 ""
             };
+            let routes = writer_reporting_routes(env!("CARGO_PKG_REPOSITORY"));
             FormatError {
                 message: format!(
-                    "the file was not changed; the block{location} could not be preserved ({error}), although the document is valid Markdown;{caveat} reduce a copy to the smallest excerpt that still refuses with the same error; if you built this yourself, that excerpt is your test case for the Markdown writer in packages/pulldown-cmark-to-cmark; otherwise share only non-private content with the person who supplied this build, together with its build record's source commit and binary SHA-256; this package declares no public issue route"
+                    "the file was not changed; the block{location} could not be preserved ({error}). Your document is valid Markdown.{caveat} \
+                     Reduce a copy to the smallest excerpt that gives the same error. \
+                     Built it yourself? Test the Markdown writer with that excerpt. \
+                     Share only a non-private excerpt with the build record's source commit and binary SHA-256. \
+                     Never send the whole document. {routes}"
                 ),
                 kind: FormatErrorKind::Serialization(
                     state.pending_source_start().map(|start| first_byte + start),
@@ -1386,6 +1401,14 @@ mod tests {
     /// ´test:unit:writer-refusals-put-the-reader-first´
     #[test]
     fn writer_refusals_put_the_reader_first() {
+        assert_eq!(
+            super::writer_reporting_routes(""),
+            "This build declares no public or private reporting route."
+        );
+        assert_eq!(
+            super::writer_reporting_routes("https://example.org/fork"),
+            "See https://example.org/fork for CONTRIBUTING.md (public examples) and SECURITY.md (private reports of possible security faults)."
+        );
         let mut failures = Vec::new();
         for (source, deferred) in [
             ("Before.\n\n*x*\n", false),
@@ -1433,13 +1456,12 @@ mod tests {
                 (
                     "clear action",
                     !cause.contains("retain it locally")
-                        && cause
-                            .contains("reduce a copy to the smallest excerpt that still refuses")
-                        && cause.contains("your test case for the Markdown writer in packages/pulldown-cmark-to-cmark"),
+                        && cause.contains("Reduce a copy to the smallest excerpt")
+                        && cause.contains("Test the Markdown writer with that excerpt"),
                 ),
                 (
                     "writer event before action",
-                    matches!((cause.find("reduce a copy"), cause.find("first differing input event")), (Some(action), Some(detail)) if detail < action),
+                    matches!((cause.find("Reduce a copy"), cause.find("first differing input event")), (Some(action), Some(detail)) if detail < action),
                 ),
             ] {
                 if !holds {
@@ -1510,24 +1532,20 @@ mod tests {
                         rejection.cause
                     );
                     assert!(rejection.cause.contains("first differing input event in the preferred rendering: start of Emphasis"), "{}", rejection.cause);
-                    assert!(
-                        rejection
-                            .cause
-                            .contains("smallest excerpt that still refuses with the same error")
-                    );
-                    assert!(rejection.cause.contains(
-                        "share only non-private content with the person who supplied this build"
-                    ));
-                    assert!(
-                        rejection
-                            .cause
-                            .contains("this package declares no public issue route")
-                    );
-                    assert!(
-                        rejection
-                            .cause
-                            .contains("build record's source commit and binary SHA-256")
-                    );
+                    let cause = &rejection.cause;
+                    assert!(cause.contains("Your document is valid Markdown."));
+                    assert!(cause.contains("smallest excerpt that gives the same error"));
+                    assert!(cause.contains("Share only a non-private excerpt"));
+                    assert!(cause.contains("build record's source commit and binary SHA-256"));
+                    assert!(cause.contains("Never send the whole document."));
+                    let repository = env!("CARGO_PKG_REPOSITORY").trim();
+                    if repository.is_empty() {
+                        assert!(cause.ends_with("no public or private reporting route."));
+                    } else {
+                        assert!(cause.contains(repository));
+                        assert!(cause.contains("CONTRIBUTING.md (public examples)"));
+                        assert!(cause.contains("SECURITY.md (private reports"));
+                    }
                     assert!(!rejection.cause.contains("reference-dependent list"));
                     assert!(rejection.cause.starts_with("the file was not changed;"));
                 }

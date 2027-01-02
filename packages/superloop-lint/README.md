@@ -1,30 +1,210 @@
-# Estate Label Linter · `guide:indexlinter:overview`
+# superloop-lint · `guide:indexlinter:overview`
 
-The estate's label-calculus linter for repository prose and source code.
+`superloop-lint` finds broken references in your documents. It shows you which line points to a missing section. A reference here is a name in backticks with parentheses around it. The heading it points to carries the same name, as “First check” does below. The program also formats Markdown.
 
-Its contracts and conformance documents are in this repository's `docs/spec/` directory under their original labels. The shared machine-output specification remains in the tools repository.
-
-Every result and stderr record names the running build in `identity`, including informational results and refusals before a normal report exists. Both `--version` and `-V` emit one JSON version record on stderr with a readable message and the same identity. The artifact measurement comes from the running image, not a neighbouring build record; execute-only installs retain their commands and report a null digest with reason `unreadable`. Platforms without a running-image handle report `no-running-image-handle`. Unverified source provenance is explicitly unknown. The public envelope is defined in the tools repository’s ``docs/spec/output.md``; adding identity changes neither clean calculations nor exit statuses.
-
-When Python source is read, `runtime.python` names the implementation and version reported by the reader process, without a path. This is observed evidence separate from the build identity. An invocation that observes different readers refuses rather than attributing both to one interpreter; it publishes no result or success stamp. Non-Python operations need no interpreter and carry no runtime member. Build reports retain runtime evidence and remain byte-stable for equal input, build and runtime.
-
-Copyright (c) 2026 Torrust project contributors. Licensed under GPL-3.0-or-later; see [LICENSE-CODE](../../LICENSE-CODE).
-
-Declare the repository carrier explicitly at top level in `.linter/owners.toml` with `root_owner = "OWNER"`, replacing `OWNER` with a name registered in `owners`. A root-files partition alone does not declare the carrier; paths outside every partition use this explicit root owner for label attribution while partition coverage still reports them. Assembly publication checks use `assembly.publications-current`.
-
-An optional top-level `nested = [{ owner = "EXAMPLES", root = "docs/examples", reason = "Fictional instance tree checked as its own corpus" }]` row in `.linter/owners.toml` names a registered owner, a normalized relative directory inside its partitions containing a tracked `.linter/owners.toml` and a loadable `.linter/` snapshot, and a nonempty reason; the configuration report lists these rows.
-
-Source evidence is compiled into the executable. `source_tree` identifies the checked commit's tree so equal public source can be recognized across different commit histories; it excludes dirty edits. Cargo observes clean, dirty or unknown source; `SUPERLOOP_LINT_RELEASE_TAG` requests release identity for a matching clean-HEAD tag, and `SUPERLOOP_LINT_PUBLIC_COMMIT` can supply an explicitly checked public commit. Source archives without Git can build with unknown identity but cannot verify an explicit commit claim. Neither variable is read by the running linter. Use the ignored `target/` directory for in-tree output; arbitrary unignored output still counts as dirty. The build observer watches Git metadata and indexed or existing nonignored files, excluding generated output. Newly created untracked files are observed on the next build-script run; they do not relabel an existing executable.
-
-Build and install this standalone linter using the [repository release procedure](../../README.md#build-and-install-a-release). When qualifying a tools release, keep its `superloop-pack` cut compatible with the linter's identity envelope and strict citation-sites reader.
+[Read a refusal](#read-a-refusal--secindexlinterread-a-refusal) · [Choose label checks](#choose-label-checks) · [Look up a task](docs/reference.md) · [Explore test areas](docs/areas.md)
 
 ## First check · `sec:indexlinter:first-check`
 
-Run `superloop-lint check --help` for the setup entry point. The examples below use a POSIX shell and run from the project directory throughout. Put `superloop-lint`, Git and Python 3 on PATH. Selected Python tests need an interpreter that supports isolated mode, string AST constants, end positions and the syntax under inspection. See [Python test reading](#python-test-reading).
+**Have only the program?** Try [Set up a project](#set-up-a-project) in an empty folder.
 
-The linter runs Git to read revisions, list tracked paths and check the working tree for changes. It uses `rev-parse`, NUL-separated `ls-files`, `config` and `status`, with optional locks, hooks, the file system monitor, submodule recursion and lazy fetching disabled. It runs Python to read selected tests as described above. The tests also use Git to create repositories and call `sh`, `bash` and `mkfifo`.
+**Have the folder you built it in?** Start there. You need Git and Python 3 on your PATH. Add a blank line and this line at the end of `README.md`.
 
-The first command creates a new temporary directory. Stay there for the demonstration. This example tracks one Rust package, writes its test matrix, then checks the result.
+```md
+See (`sec:demo:nowhere`).
+```
+
+Save the file. In Bash, send the log to a file so you can see the report.
+
+```sh
+superloop-lint check 2> ../check.log
+```
+
+Look near the end of the report. Under `findings` you’ll see one failure. It names the file and line and says “citation of sec:demo:nowhere resolves nowhere”. The command exits 3.
+
+Remove both lines, save and run the same command again. Now `findings` is empty. The command exits 0.
+
+No report? Open `../check.log`. Read `fields.message` on the first line. If the program can’t find Python 3, you’ll see “Python reader refused the command”. If you see “no .linter directory”, go back to the folder where you built the program. Both errors give exit 1. If your shell can’t find `superloop-lint`, use `target/release/superloop-lint` in its place.
+
+### Read a refusal · `sec:indexlinter:read-a-refusal`
+
+Look at the exit status on the last line of standard error.
+
+- **Exit 3** means there’s something to fix. In the report, read the `message` in each `findings` row where `severity` is `failure` and `tolerated` is absent or false. For `fmt --check`, see `changed` and `rejected`. For `census`, see `refusals`.
+- **Exit 1** means the command failed. Look for `fields.message` in earlier lines of standard error. `RUST_LOG=off` can hide the error. Check what changed before repeating a write.
+- **Exit 2** means the arguments were refused. Read the command’s help.
+- **Exit 0** means the check passed. Inspect warnings in the report.
+
+Fix the file and run the same command again. Paths start at the folder you gave with `--root` or, by default, the current folder. Run suggested commands from the original folder. Ask whoever keeps the rules before accepting exceptions.
+
+To print just the failures from a long check report, run
+
+```sh
+superloop-lint check 2> ../check.log | python3 -c 'import json, sys
+for f in json.load(sys.stdin)["findings"]:
+    if f["severity"] == "failure" and not f.get("tolerated"):
+        print(f["message"], "\n")'
+```
+
+This gives you Python’s exit status in most shells. Run the check on its own for the linter’s status. If Python reports a JSON error, check whether the linter wrote a report. See exit 1 above.
+
+See [How to read a finding](docs/reference.md#how-to-read-a-finding) for suggested repairs and commands.
+
+## Set up a project
+
+You need only the program and a shell such as Bash. The first command makes a new folder and takes you there. The five files in `.linter` say which files to read and what to check.
+
+Paste this into your shell. The last two headings give the same name to two sections.
+
+```sh
+demo=$(mktemp -d) && cd "$demo" || exit 1
+mkdir .linter
+cat > .linter/shape.toml <<'EOF'
+namespace = "org.example.linter.shape"
+version = [1, 0, 0]
+universe = "as-written"
+ignore = []
+EOF
+cat > .linter/owners.toml <<'EOF'
+namespace = "org.example.linter.owners"
+version = [1, 0, 0]
+root_owner = "DEMO"
+owners = ["DEMO"]
+partitions = [{ name = "all", owner = "DEMO", pattern = '*PATHCHAR' }]
+may_cite = []
+EOF
+cat > .linter/environments.toml <<'EOF'
+namespace = "org.example.linter.environments"
+version = [1, 0, 0]
+reserved_kinds = ["test"]
+reserved_extensions = []
+environments = [{ environment = "Section", kind = "sec" }, { environment = "Table", kind = "tab" }]
+extensions = []
+EOF
+cat > .linter/policies.toml <<'EOF'
+namespace = "org.example.linter.policies"
+version = [1, 0, 0]
+policies = [
+  { owner = "DEMO", policy = "labels.mints-well-formed" },
+  { owner = "DEMO", policy = "labels.mints-unique" },
+  { owner = "DEMO", policy = "labels.citations-local-resolve" },
+]
+omitted_label_checks = [{ owners = ["DEMO"], policies = ["labels.mints-kind-conform", "labels.citations-import-form", "labels.citations-imported-resolve", "labels.citations-layer-conform", "labels.generated-regions-conform"] }]
+EOF
+cat > .linter/lists.toml <<'EOF'
+namespace = "class.linter.lists"
+version = [1, 0, 0]
+[DEMO."labels.mints-well-formed"]
+allowances = []
+[DEMO."labels.mints-unique"]
+allowances = []
+[DEMO."labels.citations-local-resolve"]
+allowances = []
+EOF
+cat > notes.md <<'EOF'
+# Notes
+
+## Storage · `sec:demo:storage`
+
+Save a copy.
+
+## Backup · `sec:demo:storage`
+EOF
+superloop-lint check
+```
+
+The check exits 3. It shows both places that define the same name. We call that name a label.
+
+Replace the last heading with this line. The parentheses turn the second definition into a reference to the first.
+
+```md
+See (`sec:demo:storage`).
+```
+
+Run `superloop-lint check` again. It exits 0. Change `storage` to `storag` in the reference alone and try again. It exits 3 because the name is missing. Put the final letter back.
+
+These are the five files.
+
+- `shape.toml` selects files. Here `as-written` reads files on disk, including files Git ignores.
+- `owners.toml` gives each file to a group called an owner. Here DEMO owns them all. `*PATHCHAR` matches any path.
+- `environments.toml` pairs kinds of headings with the first part of a name. Here Section goes with `sec`.
+- `policies.toml` turns on three checks for DEMO. They check how names are written, whether each name is unique and whether references within that group resolve.
+- `lists.toml` has a table for each active check. Accepted exceptions go there.
+
+For a project with no `.linter`, return to its root in the same shell and copy the five files.
+
+```sh
+mkdir -p .linter && cp "$demo"/.linter/*.toml .linter/
+```
+
+Replace `DEMO` in owners, policies and lists with one uppercase owner name. In a Git repository, set `universe = "git-tracked"` in `.linter/shape.toml`. That keeps build output out of the check unless you track it. To skip vendored files, replace `ignore = []` with this row.
+
+```toml
+ignore = [{ name = "vendored", pattern = '%s"vendor/" *PATHCHAR' }]
+```
+
+In `owners.toml`, give that owner the whole tree with `*PATHCHAR`. Keep the environment file as written for ordinary Markdown.
+
+DEMO lists the five checks it leaves off in `omitted_label_checks`. Owners can share a row. Split the row before changing just one owner. Remove a row when its last owner or check goes away.
+
+In a Git repository, stage the declarations and any new files you want checked. Run `superloop-lint check`. Fix what it finds. If something must stay for now, you can count it as an exception. Ask whoever keeps the rules first. This audit shows what would be recorded. It leaves the files alone.
+
+```sh
+audit=$(mktemp)
+superloop-lint burn --audit --owner DEMO --policy labels.mints-well-formed >"$audit"
+cat "$audit"
+```
+
+If you approve the remaining exceptions, run the following commands with your owner name. Repair any finding that the policy cannot admit.
+
+```sh
+accepted=$(mktemp)
+superloop-lint burn --append --owner DEMO --policy labels.mints-well-formed >"$accepted"
+git diff -- .linter/lists.toml
+cat "$accepted"
+```
+
+### Choose a policy · `sec:indexlinter:choose-a-policy`
+
+Add the activation to `.linter/policies.toml` and the matching owner and policy table to `.linter/lists.toml`. For a policy that admits typed exceptions, start its table with `allowances = []`. The table shows prerequisites for the same owner.
+
+|Policy|What it checks|Requires|
+|------|--------------|--------|
+|`labels.mints-well-formed`|Label syntax|None|
+|`profile.tests-conform`|Derived test labels|`labels.mints-well-formed`|
+|`projection.test-matrices-current`|Folder test tables|`profile.tests-conform`|
+|`projection.test-indexes-current`|In-file test tables|`profile.tests-conform`|
+|`profile.claims-conform`|Test statements|`labels.mints-well-formed` and `profile.tests-conform`|
+
+### Choose label checks
+
+Update every copy of the linter before adding `omitted_label_checks`.
+
+To turn on a check, add its row to `policies` in `.linter/policies.toml` and its table to `.linter/lists.toml`. Run `check`. The `omitted_label_checks` finding prints the corrected list. It also offers to turn on the remaining checks.
+
+To read the edits without JSON escapes, run
+
+```sh
+superloop-lint check --root . | python3 -c 'import json, sys
+for f in json.load(sys.stdin)["findings"]:
+    if f["code"] == "omitted_label_checks": print(f["message"], "\n")'
+```
+
+|Check|What it checks|
+|-----|--------------|
+|`labels.mints-unique`|A label has one definition in its owner.|
+|`labels.mints-kind-conform`|Written labels respect reserved kinds.|
+|`labels.citations-local-resolve`|Local citations reach a definition.|
+|`labels.citations-import-form`|Imports stand in parentheses and name another owner.|
+|`labels.citations-imported-resolve`|Imported citations resolve in the named owner.|
+|`labels.citations-layer-conform`|Imports follow the declared dependency direction.|
+|`labels.generated-regions-conform`|Generated regions cite labels correctly.|
+
+## Make a test matrix
+
+Start in a fresh folder with Git and Cargo available. This example tracks one Rust package. Stay here for the rename and repair.
+
+Use a POSIX shell with Git, Cargo, Python 3 and `superloop-lint` on your PATH. Selected Python tests need an interpreter that supports isolated mode, string AST constants, end positions and the syntax under inspection. See [Python test reading](#python-test-reading--secindexlinterpython-test-reading).
 
 ```sh
 demo=$(mktemp -d) && cd "$demo" || exit 1
@@ -102,67 +282,11 @@ print(json.load(sys.stdin)["failures"])' <"$result"
 fi
 ```
 
-Expect two zeroes, the exit status and the number of failures. The five tracked declaration files in `.linter` answer five questions. Shape selects the files. Owners assigns each path to one partition and names the root carrier. The environment file maps document heads to label kinds. The policy file activates checks by owner. Each activation needs its own table in the lists file. In a partition, `*PATHCHAR` matches zero or more path characters, including slashes, spaces and non-ASCII bytes. Git must know the new paths before the check can see them.
-
-**In an existing project**, stay in the same shell and return to your project’s root. If it has no declarations, copy just the five TOML files from the example’s `.linter` directory.
-
-```sh
-mkdir -p .linter && cp "$demo"/.linter/*.toml .linter/
-```
-
-Keep your package manifest and sources. Replace `DEMO` in owners, policies and lists with one uppercase owner name. In shape, keep the tracked universe. If no check should read vendored files, replace `ignore = []` in `.linter/shape.toml` with this row.
-
-```toml
-ignore = [{ name = "vendored", pattern = '%s"vendor/" *PATHCHAR' }]
-```
-
-In owners, give that owner the whole tree with `*PATHCHAR`. Keep the environment file as written for ordinary Markdown.
-
-DEMO names the seven checks it leaves off so you can see what a passing result covers. Owners that leave off the same checks can share a row. Remove each check as you enable it. Remove the owner when all seven are on. An allowance requires an active owner and policy pair.
-
-To start with syntax alone, keep the omissions row and the syntax activation with its list table. Stage the declarations and any new files you want checked. Run `check` as above. Each owner and policy together form a maintenance pair. To keep today’s eligible findings temporarily, inspect the audit, append only for that pair and review the diff before committing it.
-
-```sh
-audit=$(mktemp)
-superloop-lint burn --audit --owner DEMO --policy labels.mints-well-formed >"$audit"
-cat "$audit"
-```
-
-If you approve the remaining exceptions, run the following commands with your owner name. Repair any finding that the policy cannot admit.
-
-```sh
-accepted=$(mktemp)
-superloop-lint burn --append --owner DEMO --policy labels.mints-well-formed >"$accepted"
-git diff -- .linter/lists.toml
-cat "$accepted"
-```
-
-### Choose a policy · `sec:indexlinter:choose-a-policy`
-
-Add the activation to `.linter/policies.toml` and the matching owner and policy table to `.linter/lists.toml`. For a policy that admits typed exceptions, start its table with `allowances = []`. The table shows prerequisites for the same owner.
-
-|Policy|What it checks|Requires|
-|------|--------------|--------|
-|`labels.mints-well-formed`|Label syntax|None|
-|`profile.tests-conform`|Derived test labels|`labels.mints-well-formed`|
-|`projection.test-matrices-current`|Folder test tables|`profile.tests-conform`|
-|`projection.test-indexes-current`|In-file test tables|`profile.tests-conform`|
-|`profile.claims-conform`|Test statements|`labels.mints-well-formed` and `profile.tests-conform`|
-
-### Read a refusal · `sec:indexlinter:read-a-refusal`
-
-Keep the report outside the checkout. Use a fresh file for each invocation, even for previews. You can run a repair in a terminal. Direct mode prints JSON there and the last observation on standard error ends with the command outcome and exit status. If you passed `--root`, edit paths relative to that directory. Otherwise the command uses the current directory. Run suggested argument arrays from the directory in which you ran the original command.
-
-- Exit 0 means the check passed. Inspect warnings in the report.
-- Exit 1 means the command could not answer. Read the JSON lines on stderr. For a missing declaration directory, select the directory containing `.linter` or create the five files above.
-- Exit 2 means the arguments were refused. Read the command’s help.
-- Exit 3 means the check completed with failures. Read `findings` in the report. Start with the file and location in the first message.
-
-A refusal on stderr puts its advice in `fields.repair`. For a finding with `repair.kind` equal to `edit`, make the change in the message. If the text is absent, the diagnosis itself gives the edit. An optional `preview_argv` previews a follow-up writer. For `command`, run `argv` directly. For `accept`, first read the whole selected maintenance pair. Both arrays start with the executable. For `none`, inspect the reported input before choosing an edit. Keep each argument intact, including spaces in paths. A build can publish a stable report and an empty success stamp together with `--write-report FILE --write-stamp FILE`. A failing verdict still publishes its report. Only success refreshes the stamp.
+Expect two zeroes. The command succeeded and the report lists zero failures.
 
 ### Correct a test · `sec:indexlinter:correct-a-test`
 
-The first two lines below rename `double_three` to `twice_three`. To fix the label manually, check after the rename. Replace just the final documentation line with `/// ´test:unit:twice-three´`. The delimiters are acute accents. Keep the sentence above it. To try the sweep, leave the old label in place after renaming the function. Stage the rename so you can undo just the sweep. In a real project, stage only the intended changes. Review which files the preview covers. The writer can fix some sites while refusing others. Inspect the diff, repeat the check and repair any remaining sites.
+Start in the [Rust example](#make-a-test-matrix). The first two lines below rename `double_three` to `twice_three`. To fix the label manually, check after the rename. Replace just the final documentation line with `/// ´test:unit:twice-three´`. The delimiters are acute accents. Keep the sentence above it. To try the sweep, leave the old label in place after renaming the function. Stage the rename so you can undo just the sweep. In a real project, stage only the intended changes. Review which files the preview covers. The writer can fix some sites while refusing others. Inspect the diff, repeat the check and repair any remaining sites.
 
 ```sh
 sed 's/fn double_three/fn twice_three/' src/lib.rs >src/new.rs
@@ -176,7 +300,7 @@ for row in json.load(sys.stdin)["findings"]:
 cat "$preview"
 ```
 
-After reviewing the preview, apply the sweep. The check can exit 3 because the rename left the generated matrix stale. Follow the next section to refresh it.
+After reviewing the preview, apply the sweep. The check can exit 3 because the rename left the generated matrix stale. Follow [Refresh a matrix](#refresh-a-matrix--secindexlinterrefresh-a-matrix) to refresh it.
 
 ```sh
 changes=$(mktemp)
@@ -191,39 +315,19 @@ for row in json.load(sys.stdin)["findings"]:
 
 If you meant a different test, check its documented label before editing the citation. Pass `--allow-dirty` to `fix` only if you intend to review a mixed diff. To reduce a limit after fixing the listed sites, use `burn --audit` for the same owner and policy and review the proposed reduction before running `burn --write`.
 
-A policy applies to a file when the owner of the file you would edit to fix the finding has activated that policy. The linter reads comments in Rust sources and Python tests for every owner. Near misses, unclosed commentary fences, malformed commentary citations and unwarranted commentary mints belong to `labels.mints-well-formed`. Citations and generated occurrences belong to their respective policies. An incomplete read still blocks answers that need it. Remove a check’s name from `omitted_label_checks` and run `check`. It prints the rows and tables to add. A package can contain files with different owners. Enable test, claim and to-do checks for the owner of the source file. Enable the folder matrix for the owner of its README. Tests in other owners’ files still supply rows. A name such as `parses_URL` gives no label. The matrix counts tests it leaves out for this reason. The source owner can rename the test to `parses_url` and add its label.
+A policy applies to a file when the owner of the file you would edit to fix the finding has activated that policy. The linter reads comments in Rust sources and Python tests for every owner. Near misses, unclosed commentary fences, malformed commentary citations and unwarranted commentary mints belong to `labels.mints-well-formed`. Citations and generated occurrences belong to their respective policies. An incomplete read still blocks answers that need it. A package can contain files with different owners. Enable test, claim and to-do checks for the owner of the source file. Enable the folder matrix for the owner of its README. Tests in other owners’ files still supply rows. A name such as `parses_URL` gives no label. The matrix counts tests it leaves out for this reason. The source owner can rename the test to `parses_url` and add its label.
 
 In `check`, each profile counts files and items whose file owner enabled that profile. Pin counts cover files whose owner enabled the pin check. Coverage counts all covered tests and their claims, including those in files where the checks are off.
 
-With `profile.tests-conform`, `check` looks for tests outside the selected files. Rust functions count when an attribute path ends in the segment `test`, as in `#[tokio::test]`. Each qualifying function counts once. For example, `#[rstest] fn doubles(#[case] n: u8) { assert_eq!(n + n, 2 * n); }` contributes no test. A Rust file that does not parse is passed over without a finding. While a workspace manifest has a fault, `check` does not look for unread tests. If an owner has no selected Rust file, `unread_tests` names one example and counts the others. Otherwise each omitted Rust test file gets its own finding. Move tests under `src/` or `tests/` in a package the root manifest includes. For a nested workspace, running beside its manifest requires its own configuration and covers only that tree.
+With `profile.tests-conform`, `check` looks for tests outside the selected files. Rust functions count when an attribute path ends in the segment `test`, as in `#[tokio::test]`. Each qualifying function counts once. For example, `#[rstest] fn doubles(#[case] n: u8) { assert_eq!(n + n, 2 * n); }` contributes no test. This search skips Rust files it cannot parse. A selected file that fails to parse gets a finding. While a workspace manifest has a fault, `check` does not look for unread tests. If an owner has no selected Rust file, `unread_tests` names one example and counts the others. Otherwise each omitted Rust test file gets its own finding. Move tests under `src/` or `tests/` in a package the root manifest includes. For a nested workspace, running beside its manifest requires its own configuration and covers only that tree.
 
 In `as-written`, `check` does not look for unread tests while a folder cannot be read. For Python, `check` reports one example and a count only when an owner has files named `test_*.py` or `*_test.py` and no Python test file was selected. It checks these names without starting Python. Rename helpers or move tests under `ci/` or `tests/` with the prefix `test_`.
 
 An allowance names the example path and counts all files it represents. A larger group exceeds the allowance. Review the whole owner and policy before accepting growth with `superloop-lint burn --append --owner OWNER --policy profile.tests-conform`. When the example changes, review the new path and retire unused capacity with `burn --write`. Restore access to unreadable files first.
 
-### Choose label checks
-
-Update every copy of the linter before adding `omitted_label_checks`. To read the edits without JSON escapes, run
-
-```sh
-superloop-lint check --root . | python3 -c 'import json, sys
-for f in json.load(sys.stdin)["findings"]:
-    if f["code"] == "omitted_label_checks": print(f["message"], "\n")'
-```
-
-|Check|What it checks|
-|-----|--------------|
-|`labels.mints-unique`|A label has one definition in its owner.|
-|`labels.mints-kind-conform`|Written labels respect reserved kinds.|
-|`labels.citations-local-resolve`|Local citations reach a definition.|
-|`labels.citations-import-form`|Imports stand in parentheses and name another owner.|
-|`labels.citations-imported-resolve`|Imported citations resolve in the named owner.|
-|`labels.citations-layer-conform`|Imports follow the declared dependency direction.|
-|`labels.generated-regions-conform`|Generated regions cite labels correctly.|
-
 ### Refresh a matrix · `sec:indexlinter:refresh-a-matrix`
 
-The package name supplies `demo`. Its `src` folder contributes unit tests. The writer creates `src/README.md` on request and derives this matrix from the test above.
+The package name supplies `demo`. Its `src` folder contributes unit tests. The writer creates `src/README.md` on request and derives this matrix from the test in [Make a test matrix](#make-a-test-matrix). The table shows the original name. After the rename expect `twice-three`.
 
 ```md
 ## Unit test matrix · `tab:demo:unit-test-matrix`
@@ -235,7 +339,7 @@ The package name supplies `demo`. Its `src` folder contributes unit tests. The w
 |(`test:unit:double-three`)||The double of three is six.|
 ```
 
-To cite the matrix in a Markdown paragraph, write ``(`tab:demo:unit-test-matrix`)``. After changing a name or folder level, check citations to the old label. Rows and cells must match in order. Cell padding, outer pipes and delimiter width or alignment can vary. Keep tabs out of the delimiter. If the README is missing, `project --write` can bootstrap it. Track it and any new parts before rechecking. Write ``\|`` for a literal pipe even inside a code span in a table cell. The checker compares indexes and pins byte for byte.
+To cite the matrix in a Markdown paragraph, write ``(`tab:demo:unit-test-matrix`)``. After changing a name or folder level, check citations to the old label. Rows and cells must match in order. Cell padding, outer pipes and delimiter width or alignment can vary. Keep tabs out of the delimiter. If the README is missing, `project --write` can bootstrap it. Track it and any new parts before rechecking. Write ``\|`` for a literal pipe even inside a code span in a table cell. Indexes must match exactly apart from LF and CRLF. Pins compare labels.
 
 Preview by omitting `--write`. Review the preview before regenerating. Assembly applies to projects declaring parts.
 
@@ -256,9 +360,19 @@ cat "$result"
 
 ## Overview · `sec:indexlinter:readme-overview`
 
+The linter’s contracts and conformance documents are in [the specification folder](../../docs/spec/). The shared machine-output specification remains in the tools repository.
+
+Declare the repository carrier explicitly at top level in `.linter/owners.toml` with `root_owner = "OWNER"`, replacing `OWNER` with a name registered in `owners`. A root-files partition alone does not declare the carrier; paths outside every partition use this explicit root owner for label attribution while partition coverage still reports them. Assembly publication checks use `assembly.publications-current`.
+
+An optional top-level `nested = [{ owner = "EXAMPLES", root = "docs/examples", reason = "Fictional instance tree checked as its own corpus" }]` row in `.linter/owners.toml` names a registered owner, a normalized relative directory inside its partitions containing a tracked `.linter/owners.toml` and a loadable `.linter/` snapshot, and a nonempty reason; the configuration report lists these rows.
+
+When qualifying a tools release, keep its `superloop-pack` cut compatible with the linter's identity envelope and strict citation-sites reader.
+
+The linter runs Git to read revisions, list tracked paths and check the working tree for changes. It uses `rev-parse`, NUL-separated `ls-files`, `config` and `status`, with optional locks, hooks, the file system monitor, submodule recursion and lazy fetching disabled. It runs Python to read selected tests.
+
 Configuration discovery lists `.linter/` once and refuses a directory or entry read error with its location. Restore access and rerun the command; an unreadable entry is never treated as an absent declaration. Unknown entry names are reported in sorted order.
 
-This package is the checker the label calculus names as its gate. It reads the corpus's authored prose, Rust sources and selected Python test sources, harvests every mint into its owner's registry, resolves every citation against those registries, validates every environment head against the kind registry read from the record's own tables, and reports what does not hold. Beside the gate it runs the inventory profiles for tests, to-do notices and declared constants, the claim census of the test documentation policy, the burn registers that ratchet a migration down to zero, and three generated surfaces — ADR-T-017's two projections, the in-file test index and per-folder test matrix, plus ADR-T-018's constant pins — which it verifies against their derived content and rewrites on request. Indexes compare bytes after line ending conversion and constant pins compare trimmed documentation lines; folder matrices ignore table-cell padding, optional outer pipes, and valid delimiter width or alignment while keeping cell content, row order and row count exact. Equivalent matrix layouts are preserved by the writer.
+The checker reads kinds from `.linter/environments.toml`. It checks heads where `labels.heads-conform` is active. It also runs the active inventory profiles for tests, to-do notices and declared constants, the claim census of the test documentation policy, the burn registers that ratchet a migration down to zero, and three generated surfaces — ADR-T-017's two projections, the in-file test index and per-folder test matrix, plus ADR-T-018's constant pins — which it verifies against their derived content and rewrites on request. Indexes compare bytes after line ending conversion and pins compare labels; folder matrices ignore table-cell padding, optional outer pipes, and valid delimiter width or alignment while keeping cell content, row order and row count exact. Equivalent matrix layouts are preserved by the writer.
 
 Matrix freshness derives names from full package names when the optional owner-names document is absent. A governed package whose name cannot derive a label owner reports `underivable_package_name`. A present document must contain exactly one text `name-prefix-ignore` entry; malformed naming inputs refuse configuration even without matrix activation. Matrix writing can create a folder README or append to one without a matrix, and repairing a wrong matrix level can rename its label and require citation edits.
 
@@ -268,11 +382,11 @@ A test statement is the introductory text before the first trimmed `# ` heading,
 
 Keep a cited label on a line with words when those words belong to the statement; a line holding only a label is omitted when the statement is read.
 
-The commands divide by whether they judge. The check, the assembly, the burn census, the Meson graph census, the projection verification, `fmt --check` and the fix sweep exit 3 when their reports carry failures or, for formatter check, files that would change; formatter write mode likewise exits 3 when it records a rejection, while successfully applying guarded changes exits zero. The report, the coverage and the shape commands describe and exit zero however long their listings run, because a mint nobody cites, a promise nobody has kept and a long environment are all ordinary and none of them is a defect.
+A Markdown writer refusal now has the kind `serialization_failure` instead of `source_parse_failure`. The message says the file is unchanged and the document is valid Markdown. It gives the block’s starting line when known. The zero-width `input_range` marks its byte start. A list that depends on a reference can delay several blocks. In that case the line can precede the problem. When the writer cannot keep the original spelling, it names the first differing input event if it can. It leaves out the document text.
 
-Formatter compatibility: a Markdown writer refusal is `serialization_failure`, replacing its former `source_parse_failure` classification. It first says the file was not changed, then names the block's starting line and a zero-width `input_range` at its known byte start. Before recovery advice, a lossless-spelling refusal names the first differing input event in the preferred rendering when available, without document text, and asks the author to reduce a copy to the smallest excerpt that still refuses, with the same writer detail, and share only non-private content with whoever supplied the build, together with its build record's source commit and binary SHA-256. The package declares no public issue route; a self-builder uses the excerpt as a test case for the Markdown writer in ``packages/pulldown-cmark-to-cmark``. A public repository or issue/contact metadata declaration needs the package owner's actual destination, not an invented maintainer address. Footnote context is supplied before serialization so ordinary blocks keep independent spellings and locations. Reference-dependent lists can still retain later blocks; the diagnostic states this limitation only after an actual deferral, and the start is not an identified offending cell. Ambiguous table-header and table-row refusals retain `source_parse_failure`, name the row's line and give its content byte range excluding CR and LF. All locations refer to the complete original file, including overlay slots. An integrity-guard refusal says the document is valid Markdown and directs a self-builder to a regression test in ``packages/superloop-lint/src/fmt.rs``; other readers can report a non-private excerpt with the build record's source commit and binary SHA-256. A rejected file is never overwritten, and the remaining files are still processed; the output contract defines the categories and unchanged statuses (``rule:output:linter-findings-status``).
+Reduce a copy to the smallest excerpt that gives the same writer error. If you built the program, use it to test the Markdown writer. Share only a non-private excerpt with the build record’s source commit and binary SHA-256. Keep the whole document private. For a possible security fault read [SECURITY](../../SECURITY.md) first. For a public example follow [Contributing](../../CONTRIBUTING.md). The message points to these files in the repository named by the build. If the address is empty, the message says the build declares no reporting route.
 
-Every judging command result carries its wall time as top-level `elapsed_micros`, and its completion log line carries the same wall.
+Ambiguous table-header and table-row refusals retain `source_parse_failure`, name the row's line and give its content byte range excluding CR and LF. All locations refer to the complete original file, including overlay slots. An integrity-guard refusal says the document is valid Markdown and directs a self-builder to a regression test in ``packages/superloop-lint/src/fmt.rs``; other readers can report a non-private excerpt with the build record's source commit and binary SHA-256. A rejected file is never overwritten, and the remaining files are still processed; the output contract defines the categories and unchanged statuses (``rule:output:linter-findings-status``).
 
 Package attribution follows the declared partition's attribution of the package manifest, uses the declared root owner for the root package and carrier, and falls back to package-derived ownership only for uncovered packages. Test, claim and to-do checks, and the test and to-do fixes, select each file by its own owner.
 
@@ -372,6 +486,10 @@ Python reading requires a working Python interpreter that supports isolated mode
 
 `superloop-lint fix --profile test --root ROOT` previews a Python docstring sweep; `--write` applies it after staging your changes. A workspace discovery failure holds all Python edits. A failed test census holds Python edits for the affected owner because another file can hide a duplicate name. It leaves an already correct site byte-identical, even if its quote spelling is outside the writer's subset. It inserts a triple-double-quoted first-statement docstring in a block suite with none, adds a label line to an ordinary multiline triple-quoted docstring with a reliable source map, and replaces a wrong sole test attestation only when that final line is physically isolated. It refuses an earlier misplaced test attestation, a one-line docstring needing expansion, a one-line suite, prefixed or concatenated strings, ambiguous source spans, and a final line mixing a test label with authored words. A final line with one claim occurrence beside ordinary words keeps those words and receives the new label below. The finding names the expected label and the precise limitation. Before writing, it rereads the candidate and checks test identities and expected labels, code outside docstrings, every unedited docstring's value, and the edited docstring's authored lines after removing the new label and separator or checking the replaced sole attestation. If any candidate edit is rejected, the entire file stays unchanged; repairable sites in other files still proceed. Its report keeps correct sites unchanged and earlier local refusals intact, while each tentative edit becomes a refusal naming the file's cause and that site's expected label.
 
+## Format Markdown
+
+`superloop-lint fmt FILE` rewrites a Markdown file. Use `superloop-lint fmt --check FILE` to see what would change.
+
 If `fmt` cannot inspect, list, read or write a path, it continues with the others and exits 3 with a report. A folder can appear in `rejected`. In write mode `changed` lists completed edits. Check mode lists proposed edits without trying to write. An explicit link, special file or file with the wrong extension stops the request before edits with exit 1.
 
 After a failed write to an existing file, `fmt`, `project`, `fix` and `assemble` check the saved text against the file, try to put it back if needed and check again. Keep a good copy. Termination, concurrent edits or a second disk failure can leave a partial file.
@@ -380,13 +498,23 @@ For each file that would change, `fmt --check` gives the first differing line an
 
 ## Judging command output · `sec:indexlinter:judging-command-output`
 
+Which commands can exit 3? The check, `public-set`, the assembly, the burn census, the Meson graph census, the projection verification, `fmt --check` and the fix sweep exit 3 when their reports carry failures or, for formatter check, files that would change; formatter write mode likewise exits 3 when it records a rejection, while successfully applying guarded changes exits zero. The report, the coverage and the shape commands describe and exit zero however long their listings run, because a mint nobody cites, a promise nobody has kept and a long environment are all ordinary and none of them is a defect.
+
+Direct reports from `check`, `project`, `assemble`, `fmt` and plain `burn` include `elapsed_micros`. Build reports omit it.
+
+Every result and stderr record names the running build in `identity`, including informational results and refusals before a normal report exists. Both `--version` and `-V` emit one JSON version record on stderr with a readable message and the same identity. The artifact measurement comes from the running image, not a neighbouring build record; execute-only installs retain their commands and report a null digest with reason `unreadable`. Platforms without a running-image handle report `no-running-image-handle`. Unverified source provenance is explicitly unknown. The public envelope is defined in the tools repository’s ``docs/spec/output.md``; adding identity changes neither clean calculations nor exit statuses.
+
+When Python source is read, `runtime.python` names the implementation and version reported by the reader process, without a path. This is observed evidence separate from the build identity. An invocation that observes different readers refuses rather than attributing both to one interpreter; it publishes no result or success stamp. Non-Python operations need no interpreter and carry no runtime member. Build reports retain runtime evidence and remain byte-stable for equal input, build and runtime.
+
+Source evidence is compiled into the executable. `source_tree` identifies the checked commit's tree so equal public source can be recognized across different commit histories; it excludes dirty edits. Cargo observes clean, dirty or unknown source; `SUPERLOOP_LINT_RELEASE_TAG` requests release identity for a matching clean-HEAD tag, and `SUPERLOOP_LINT_PUBLIC_COMMIT` can supply an explicitly checked public commit. Source archives without Git can build with unknown identity but cannot verify an explicit commit claim. Neither variable is read by the running linter. Use the ignored `target/` directory for in-tree output; arbitrary unignored output still counts as dirty. The build observer watches Git metadata and indexed or existing nonignored files, excluding generated output. Newly created untracked files are observed on the next build-script run; they do not relabel an existing executable.
+
 `check --root ROOT`, `project --root ROOT`, `assemble --root ROOT`, `fmt --check PATH...` and `census --root ROOT --declared FILE --excluded FILE --pattern REGEX [--required FILE]` have direct mode when neither output flag is present: their JSON report goes to standard output, including at a terminal. With `--write-report FILE --write-stamp FILE`, they use build mode: the JSON report is published atomically and compare-if-changed, then an empty success stamp is touched; standard output stays empty. A completed verdict with failures exits 3, publishes its report and leaves the stamp untouched. A lone output flag is a usage error, and an existing nonempty stamp is refused without changing its bytes. Check build reports omit measured wall time so equal results keep equal bytes.
 
 `project --write`, `assemble --write` and `fmt` without `--check` write sources and refuse the output pair. The informational `report`, `coverage` and `shape` commands take no output pair.
 
-A refused configuration leaves stdout empty and exits 1. Each reported defect has one stderr JSON record. Its `message` and `refusal` name the file to edit relative to `--root`, or say that no single file is at fault; `file` carries the same address when one exists. Nested defects name the full child path, and a nested defect with no single file names its corpus. Command-line input paths keep the caller's spelling. The `kind` remains `the declared configuration is not a snapshot`. Completed checks still publish their usual JSON report.
+A refused configuration leaves stdout empty and exits 1. Each reported defect has one stderr JSON record. Its `fields.message` and `fields.refusal` name the file to edit relative to `--root`, or say that no single file is at fault; `fields.file` carries the same address when one exists. Nested defects name the full child path, and a nested defect with no single file names its corpus. Command-line input paths keep the caller's spelling. The `fields.kind` remains `the declared configuration is not a snapshot`. Completed checks still publish their usual JSON report.
 
-Every `check` attempt except one that panics ends with one identified `kind: observation` JSON line on stderr after semantic publication has been attempted, even when tracing is disabled or the check refuses before a report. A usage error instead ends with an `unadmitted` observation. The bounded stage tree names entered work, inclusive elapsed nanoseconds, outcome and failure class. Seven actual-work counters are measured: running-image read attempts and bytes, label-carrier read attempts, successful files and bytes, read failures, and entered evaluator batches. Twelve further counter names are explicitly unmeasured; an absent stage means its work was not reached. Loss flags mark omitted detail. Default INFO also reports bounded coarse stage completions; these progress records are supplementary. Capture stderr as JSON lines and select the `observation` kind for the final account. Help, version and other commands retain their existing records. Library callers may wrap a check in `record_operation` and receive the observation beside its unchanged result without process output. The boundary and build separation are specified at (`[TOOLS-inv:output:observation-never-judges]`) and (`[TOOLS-inv:output:observation-stays-out-of-build-artifacts]`) in the tools repository’s ``docs/spec/output.md``.
+Each admitted command ends standard error with an `observation` record. If the command line cannot be parsed, the record’s `operation` is `unadmitted`. Library callers can use `record_operation` to get the observation alongside the result without process output. Look in `counter_scope` for what it measured and `unmeasured` for what it left out. The boundary and build separation are specified at (`[TOOLS-inv:output:observation-never-judges]`) and (`[TOOLS-inv:output:observation-stays-out-of-build-artifacts]`) in the tools repository’s ``docs/spec/output.md``.
 
 Run `superloop-lint public-set --class included --out FILE` at the repository root or pass `--root DIR`. Git supplies the tracked names and `public-set.toml` selects them. Use `--class excluded` for the remaining names. On exit 0, FILE contains sorted root-relative UTF-8 paths, one per line. An empty class gives an empty file. Split the list only at line feeds. A tracked path can be missing from the checkout. A submodule counts as one path. Stage a new `public-set.toml` before listing paths. FILE may be new or an existing regular file. Its folder must exist and Git must not track FILE. The command replaces it in one rename. Standard output reports `class`, `paths` (the count written) and `findings` as JSON.
 
@@ -435,13 +563,13 @@ Both check and burn reports carry top-level `public_pack`. Their per-family burn
 
 ## Writing a label in prose · `sec:indexlinter:writing-a-label-in-prose`
 
-A single-backtick span holding a bare label and nothing else mints the label where it stands, so writing that bare span twice in participating prose creates a duplicate mint that the check refuses. Parentheses hugging the same span cite the label the owner minted elsewhere; when the span's interior brackets another owner's registered prefix before the label, those parentheses cite that owner's mint. An import-shaped span without those parentheses is reported rather than read as text. A doubled-delimiter span or a fenced block exhibits the label as text and makes neither a mint nor a citation. Any other span matching no occurrence form is ordinary text, so commands, paths and file names can use the same delimiters. Ordinary code spans and doubled-delimiter spans contribute their interior words to a heading's title or an opening bold run's name; occurrence spans, near misses and import-shaped spans do not. A bold run whose first word is in code font opens no head, even if later words could name an environment.
+A bare label in single backticks defines it. A second definition fails where `labels.mints-unique` is on. A definition away from a head fails where `labels.heads-conform` is on. Put parentheses tight around the span to cite a definition. For another owner, put its registered prefix in brackets before the label inside the span. An import without parentheses fails where `labels.citations-import-form` is on. A doubled-delimiter span or a fenced block exhibits the label as text and makes neither a mint nor a citation. Any other span matching no occurrence form is ordinary text, so commands, paths and file names can use the same delimiters. Ordinary code spans and doubled-delimiter spans contribute their interior words to a heading's title or an opening bold run's name; occurrence spans, near misses and import-shaped spans do not. A bold run whose first word is in code font opens no head, even if later words could name an environment.
 
 ```md
 The witness is minted at `sec:demo:witnesses`, cited at (`sec:demo:witnesses`), and exhibited at ``sec:demo:witnesses``.
 ```
 
-In the worked line, the first span mints the witness where it stands, the parenthesised second span cites that mint without minting again, and the doubled-delimiter third span exhibits its spelling without making an occurrence. Standing in running prose, that first span would also be reported as a mint that heads nothing, because a mint pairs only with a heading or with a paragraph that opens on a bold environment name; a label is minted at its head and cited everywhere else. A second bare span of the same label anywhere in the owner's participating prose is reported as a duplicate mint; refer to it again with the parenthesised form.
+In the worked line, the first span mints the witness where it stands, the parenthesised second span cites that mint without minting again, and the doubled-delimiter third span exhibits its spelling without making an occurrence. Use a heading for a definition where head checks apply. Put parentheses around later uses to cite it.
 
 Source comments use corresponding acute-delimited forms with the same reading at warranted mint positions and in citations; in a comment, a parenthesis carrying prose beside the label is a malformed citation and is reported rather than read as text, while in Markdown prose such a parenthesis does not hug the span, which therefore reads as a bare mint.
 
@@ -475,7 +603,7 @@ A first-level Markdown heading is read as the environment `Document`, irrespecti
 
 ## Allowance declarations · `sec:indexlinter:allowance-declarations`
 
-By default, every declared owner with attributed Markdown sources, including the root and crateless owners, must activate ``labels.mints-well-formed`` with its paired list; otherwise configuration fails rather than silently omitting that owner's prose.
+If an owner has participating Markdown files and lacks `labels.mints-well-formed`, look for `inactive_prose_owner` in the report. The check exits 3.
 
 An optional top-level `non_participating = [{ owner = "UPSTREAM", reason = "Unchanged upstream archive" }]` relation in ``.linter/owners.toml`` exempts each named owner from label checks in prose and comments. Each row requires a unique registered owner and a nonempty reason, and that owner must activate no ``labels.*`` policy, including deferred policies. Its paths remain in the partition and census and in every other activated policy. Configuration reports list non-participating rows when present. This is an explicit declaration of upstream status, not a content-integrity attestation.
 
@@ -507,210 +635,14 @@ If a cited file moved, check the text that cites it. Move a row to a new owner b
 
 `git-tracked` selects names from the index. It ignores untracked files. Readers report a selected file deleted locally. Restore it or stage its deletion. For a sparse checkout, include the file first. The linter reads any regular file present despite a sparse mark. The universe `as-written` takes checkout paths but does not inspect version control, so a file excluded by Git but not by the declared ignore relation can change the count between machines; `tracked-exclusive` takes the tracked base and holds the checkout to it after declared ignores, with `untracked_path` naming an uncovered checkout path and `missing_tracked_path` naming a tracked path absent from the checkout. An indexed row selected by a policy with no reader for that file holds the pair for manual review. A listed SPDX or interchange path still needs a regular file. Restore a missing file before checking its allowance. The tracked-exclusive walk ignores special files, which Git cannot store as tracked entries. A device or pipe replacing a tracked file is reported as `missing_tracked_path`; inspect that path's file type and restore the tracked file. A corpus that needs one declaration to give one number on every machine declares `tracked-exclusive`, because neither side can change unseen. A file outside a sparse checkout is reported as `traversal_failure` with the command that restores it.
 
-## The area register · `sec:indexlinter:area-register`
-
-Every claim this package mints names an area, and this register says what each area is for. The requirement it answers is ADR-T-017, The test documentation policy: an owner minting claims carries one register in its own prose, an entry per area, whose head prose states the stake — what is lost if claims of this area fail.
-
-The stake is the one thing about an area that no census can compute and no individual claim states, because a claim says what the system does rather than why anyone should care that it does it. This owner is a peculiar case and the entries say so where it matters: because the package is the gate, the shallow answer for every area is that the gate stops meaning what it says, and the entries below are written to say instead what specifically stops being checkable and what a corpus would then quietly accumulate.
-
-The areas are named after the modules that mint in them, with three exceptions worth knowing when a reader goes looking for the source: the owner area lives in the workspace-discovery module, the check area in the engine, and the report area is split across the finding taxonomy and the report envelope. That split makes the report area a genuine mixture, and the projection area — the largest here, covering two artefacts that share a staleness discipline and little else — is the clearest candidate for a split of its own. An unregistered area is a report line rather than a finding, so a claim minted in a new one is admitted and counted, and this register is what catches up.
-
-**Section (adoption)** · `sec:indexlinter:area-adoption`
-
-If this fails: the corpus loses its account of who owns what. Every resolution judgment runs through the signature, so a prefix mapping to no owner, or to two, decides whether an imported citation reaches a registry or reaches nothing — and a partition that leaves a source unowned quietly excuses that source from the calculus rather than failing it. Participation rides here too, and it now carries one datum rather than two: a document assembled from parts is read past, because its mints stand in the parts it was assembled from.
-
-**Section (assembly)** · `sec:indexlinter:area-assembly`
-
-If this fails: a document published from parts stops being those parts. Membership is checked both ways because the likely accident is writing a new part and forgetting to list it, which looks exactly like having finished; freshness is checked by exact byte comparison because a publication nobody republished is a document describing an older corpus. Lose either and a part is silently dropped from a publication, or an edited part sits unpublished indefinitely while the committed document reads plausibly and says something its own sources no longer say. The draft marker is the one deliberate suspension, and it suspends freshness alone.
-
-If an indexed parts directory is missing while the index still names parts inside it, restore the directory, include it in the checkout or stage its deletion with `git rm -r` and the directory name.
-
-**Section (burn)** · `sec:indexlinter:area-burn`
-
-If this fails: the migration loses its ratchet. A register kept per file is what stops one document paying for another's regression, and it is checked in both directions, so a register allowed to overstate becomes a document about a corpus that no longer exists and the floor it was meant to be turns into a ceiling nobody has measured. The recognisers are the lint's own for the same reason: a census counting references its own way would drift from the gate's notion of what a reference is, and the tallies would keep falling while the debt stayed exactly where it was. Where a family censuses owner shares rather than the whole corpus, a register row is owned through the partition's attribution: when registering a crate as an owner re-cuts the partition, a row now attributed elsewhere makes the loader refuse the whole declaration, an audit names it as the `owner_path_mismatch` anomaly, and every append is refused while it stands, so the row leaves its former owner's table and the new owner records the debt by its own append, because silently following the re-cut would certify for the new owner debt it never counted.
-
-A path-count ratchet row may carry `kept = "reason"` when its occurrences are settled and retained, such as text a machine reads or prints. Its reason must contain non-whitespace text. The census still counts the file, and the ratchet still refuses growth above its ceiling and a stale ceiling above the census; lowering moves that ceiling to the census. Only debt accounting changes: the report retains `registered` and divides it into `kept` and `owed`, so zero `owed` obtained by marking rows remains visible as marking because `kept` is reported beside it.
-
-**Section (carrier)** · `sec:indexlinter:area-carrier`
-
-If this fails: the checker judges a corpus that is not the one on disk. Everything downstream — minting, resolution, head validation — is drawn from whatever the carrier gathered, so a directory quietly skipped is a tree exempted from the calculus, and a document silently admitted is prose held to rules nobody meant it to meet. The distinction carrying the most weight is absence against unreadability: a tree that simply is not there costs nothing, while a tree that cannot be read must become a finding, because an unreadable corpus reported as an empty one passes every check there is.
-
-**Section (census)** · `sec:indexlinter:area-census`
-
-If this fails: the inventory stops being the tests that actually run. The census is read from the abstract syntax rather than from the bytes, so a test attribute inside a string literal, a macro body or a comment is never mistaken for the real thing, and files are enumerated rather than module declarations followed — the alternative visits one shared support module once per target and invents collisions that exist nowhere in the source. It also records the positions and indentation a later pass writes against, so an error here surfaces as a sweep laying lines in the wrong place rather than as a miscount.
-
-**Section (check)** · `sec:indexlinter:area-check`
-
-If this fails: a citation stops meaning that somebody said the thing. The two passes are kept strictly apart so that the order the corpus is traversed in decides nothing; resolution is total so that a label-shaped span reaching no mint fails rather than lapsing into text; and derived labels are seeded before the harvest so that prose citing a test breaks when the test is renamed instead of leaving a quiet lie behind. Weaken any of the three and the corpus goes on checking clean while accumulating references to statements nobody made, which is the exact condition the calculus exists to prevent. A declaration that activates nothing reports `nothing_governed` once beside any label-calculus findings, because the check still reads Rust files under src/ and tests/ in packages discovered through the root Cargo.toml and selected Python test files for the labels they derive and the citations they carry whatever is activated, while prose joins that harvest only for an owner activating `labels.mints-well-formed`; a declaration the loader refused receives no such report, because the command has already refused it rather than measured a corpus.
-
-**Section (claim)** · `sec:indexlinter:area-claim`
-
-If this fails: what a test establishes stops being written down where the test is. The claim is authored rather than derived, so nothing computes it and nothing recovers it once the placement rules stop holding: a claim below the derived label, sharing its line with other words, or stacked two to a comment is a statement the projections will render wrongly or not at all. Shared coverage rests on the mint-and-citation distinction, so losing that turns a scenario covered many times over back into something a reader must count by hand across many files.
-
-**Section (cli)** · `sec:indexlinter:area-cli`
-
-If this fails: the gate becomes unusable from anything but a human's eyes. The check, assembly, burn census and projection verification decide and exit accordingly; report, coverage and shape describe without judging and exit zero however long their listings run, which is what keeps advisory information out of the pass-or-fail decision. The sweep's refusal over a dirty tree is the other guarantee: a mechanical edit across thousands of files is reviewable only against a clean baseline.
-
-**Section (comment)** · `sec:indexlinter:area-comment`
-
-If this fails: the linter reads its own fixtures as the corpus's debt. A string literal may carry anything, and these sources carry plenty holding exactly the shapes the registers count — a reject table, a test's expected output, a URL whose authority is introduced by two solidi — so a scanner reading a string as commentary produces a census that can never reach zero without renaming the code. The quiet failures are the awkward cases: a leading quote opening a lifetime rather than a literal swallows everything up to the next quote in the file, and a raw string closing early takes the rest of its line with it.
-
-**Section (constant)** · `sec:indexlinter:area-constant`
-
-If this fails: a value stops being answerable to the argument that fixed it. The pin is what makes a change loud — every citation of a value dangles in the commit that moves it — so a derivation that is not injective, or a program that accepts a shape it cannot encode, turns that alarm into a silence, and a corpus goes on citing a number the code no longer holds. The census is the other half: a declaration the census misses is a value nobody can adopt, and a local or a test fixture the census wrongly reads is a warrant demanded where no record could ever exist.
-
-**Section (coverage)** · `sec:indexlinter:area-coverage`
-
-If this fails: the corpus loses the instrument the scenario matrix retired behind. An intent is a statement written down in prose that no test yet carries, and the join between the two registries is the whole of the evidence that nothing was dropped when a document full of promises stopped existing. Nothing here moves an exit status, deliberately, so an error is invisible in the verdict and shows only as a reviewer being told a promise is kept when no test establishes it — or being steered by figures computed from some corpus other than the one the gate judged.
-
-**Section (fix)** · `sec:indexlinter:area-fix`
-
-If this fails: labels go back to being maintained by hand at a scale where nobody can maintain them. The sweep's whole licence is that it writes labels and never rewrites prose: every edit is a whole line inserted, a line replaced when that line was nothing but an attestation, or a notice's own marker line rebuilt from the parts its reader already parsed — no byte before the marker moved and no continuation line read at all — and a place it cannot reach any of those ways is handed back to its author rather than guessed at. Lose that boundary and a mechanical pass edits somebody's sentences across thousands of files at once. Idempotence is what makes the sweep safe to run at all, since one whose second pass differed from its first could never be trusted with the first.
-
-**Section (graph)** · `sec:indexlinter:area-graph`
-
-If this fails: outline review loses its instrument without losing its exit status, which is the worst way to lose one. None of these questions is a rule and none can be — a mint nothing cites is often exactly right, since whole genres of environment are minted to be flipped in place or pinned later — so the listings are advisory and a long one is something a reviewer reads rather than something a run fails on. The derived inventory stays out of every listing for arithmetic reasons: admit it and the orphan listing runs to thousands with the handful anybody wanted buried somewhere inside.
-
-**Section (head)** · `sec:indexlinter:area-head`
-
-If this fails: an environment stops having an identity. Minting and heading are two halves of one act, so a head carrying no label names nothing a citation could reach, and a label standing away from every head names nothing at all — and both failures read, in the source, as perfectly ordinary prose. The recognition has to be narrow in both directions at once: a paragraph merely opening in bold is how running text stresses its first words, and reading every one of those as an environment head would find heads throughout prose that heads nothing, while missing the real shape leaves whole documents unlabelled and unremarked.
-
-**Section (label)** · `sec:indexlinter:area-label`
-
-If this fails: nothing downstream can trust the shape of what it holds. A value of the label type exists only for text matching the grammar exactly, which is what lets every later stage read a kind, an area or a name off the value instead of splitting the text again and disagreeing about the result. Rendering back to the source text is what keeps a label written into a report or a projection the same string its author wrote. Labels compare by kind, then area, then name. `export` sorts the printed labels, so `sec:a0:x` comes before `sec:a:x`.
-
-**Section (layers)** · `sec:indexlinter:area-layers`
-
-If this fails: a corpus cites what it never took on, and repo-wide policy stops being common. The empty may-cite relation is dormant and reconciles nothing, while one row wakes the reconciliation of every crate-bearing member against its manifest, because declaring reach commits to the whole graph and a declaration left partial would hide the rest of it. The root corpus's prose refuses every package-prefix import, even one its manifest reaches, before a declared row can admit it, because repo-wide policy resting on a package's private premise would cease to be common; it may cite an imported owner's published policy along a declared may-cite row, because that row takes the other repository's premise on as common policy. Every member reaches the crate-bearing root without a manifest edge, sideways imports between crate-bearing members follow manifest edges (a crateless endpoint needs an explicit row), and reach is reflexive but never transitive, because common policy must be citable by every member while an unstated second hop cannot license an import.
-
-Self reach and reach to a crate-bearing root are supplied during reconciliation, so neither needs a ``may_cite`` row. Explicit rows restating either are refused; owners with no other manifest edges need no source row. A root is crate-bearing when it owns a workspace package, including a member of a virtual workspace. A crateless root still needs explicit reach rows, and sideways manifest edges must still be declared.
-
-An imported owner is a crateless endpoint of the may-cite relation: a citing owner, including the root corpus's prose, needs an explicit ``may_cite`` row to reach it, and without one a resolved citation raises the ordinary ``unreached_import`` finding. It has no partition or manifest in the importing tree, so the reach reconciliation counts its declared edge as reach but does not compare that edge with a manifest dependency; the crate-bearing subrelation remains the one reconciled in both directions. The layer counters count an import from the root to any other owner as ``downward_imports``, including an admitted imported-owner citation, and an import between two non-root owners as ``sideways_imports``; imported mints resolve citations without entering this tree's mint count. The owner-reconciliation pin counts the declared owners as the manifest-derived owners, the repository owner and the imported owners, sorts rows aimed at imported owners with the crateless rows outside manifest comparison, and asserts that no imported owner receives a manifest edge. The declared-surface pin keeps its exact table of declaration documents, treats ``.linter/imports/`` as the registry loader's directory rather than a document, and adds imported owners to its owner count without adding partitions or declaration documents.
-
-A local crateless owner's Markdown mints enter its declared owner's registry when ``labels.mints-well-formed`` is activated, and a prefixed citation resolves there before an explicit ``may_cite`` row admits it; a sibling ``.md.j2`` template contributes no second mint.
-
-**Section (legacy)** · `sec:indexlinter:area-legacy`
-
-If this fails: retiring a notation buys nothing, because the retired forms can still be written. The recognizer reads a source for the shapes the campaign leaves behind, and what holds a corpus to them is the burn ratchet: each family is enumerated per file in a register that may only shrink, over the surface its own list names. A per-document register in the checker was the earlier arrangement and it retires, because the ratchet already says which sources are counted and says it where the corpus can read it. Where a form may stand is as much of the rule as what it looks like: a form in code font is a token exhibited rather than a reference made, which is what lets the campaign's own documents name what they ban.
-
-**Section (occurrence)** · `sec:indexlinter:area-occurrence`
-
-If this fails: the difference between establishing a statement and referring to one stops being carried by the notation. Parentheses alone separate a mint from a citation, and brackets alone name another owner, so a reader confusing the forms either invents mints throughout ordinary prose or lets a cross-owner citation pass unresolved for the loss of two characters. Totality is what keeps the calculus safe to adopt: a span matching no form is ordinary text, so prose may quote commands, paths and file names in the same delimiters without any of them becoming an occurrence a run can fail on.
-
-**Section (outline)** · `sec:indexlinter:area-outline`
-
-If this fails: an outline and its document drift apart while readers still trust the outline.
-
-Enable `labels.outlines-conform` for the page that holds the table. Only rows on pages with the policy on count as coverage. `unclaimed_head` points to the first row tracking the document and tells you where to find the omitted heading.
-
-Name each head once in `Head` and give its repository path in `Document`. Track all labelled heads in each document you name. Use double backticks for both cells and for the optional `Entry` label minted on this page.
-
-For example, suppose `docs/guide.md` has just one labelled heading.
-
-```text
-## Setting up · `sec:guide:setup`
-```
-
-The outline can give both the heading and a summary.
-
-```text
-| Head | Document | Head title | Title |
-| --- | --- | --- | --- |
-| ``sec:guide:setup`` | ``docs/guide.md`` | Setting up | Setup |
-```
-
-`Head title` promises the written name, including any environment name such as **Rule (Setting up)**. Keep case, numbers, punctuation and quotes. Formatting and spacing do not count. In a `#` heading, the name ends at the first `·`. A label cited in a name is left out, but its parentheses stay. If the label kind differs from `sec` and the next paragraph opens with a bold name without its own label, use that name. An empty cell is reported. Use `Title` for your own words. For `stale_head_title`, prefer updating the cell because an allowance for the label also accepts later renames.
-
-When the `assembly.md` of a declared publication has a row for one of its listed parts, add a tracking row for each labelled heading of every listed part on that page. `untracked_part` points to its `Part` row. For a selection, move the outline to another page. Rows for other documents do not count. A manifest without rows for its own parts is left alone. Edit the table yourself. Neither `fix` nor `project --write` updates it.
-
-**Section (owner)** · `sec:indexlinter:area-owner`
-
-If this fails: the signature stops matching the tree it describes. Prefixes are computed from crate names by one rule rather than transcribed, so a package joins the corpus by joining the workspace and nobody writes a prefix by hand at a mint; the record's own table of owners is checked against the computed set rather than believed, which is the only thing keeping the document and the workspace from drifting apart unremarked. A manifest that cannot be read has to be reported rather than passed over, because owners going missing quietly means a run over a damaged tree reports a smaller corpus and calls it clean.
-
-The owner file lists both local and imported prefixes in ``owners``. Local owners take named ``partitions`` of this tree; imported owners instead use ``imports = [{ registry = ".linter/imports/example.toml", renames = { EXAMPLE = "EXAMPLE" } }]`` and cannot take a partition. An imported alias cannot claim a local package name, even when the optional owner naming file is absent or has an empty prefix. A registry path is repository-relative and may stand anywhere under the root; ``.linter/imports/`` is the snapshot convention. The loader reads each registry before a command runs and refuses unreadable or malformed files and unknown namespaces or major versions. For each kind used by an imported label, the import and this corpus must share an environment name when both declare names for that kind; ordinary and extension rows both count. A refusal names the registry, kind and both name sets. Change this corpus's kind declaration to share a name, or choose a compatible registry. Imported mints resolve citations but do not enter this tree's mint counts.
-
-**Section (profile)** · `sec:indexlinter:area-profile`
-
-If this fails: a test's label stops being a fact about the test. The area comes from where the file sits and the name from the identifier with its separators rewritten, and nothing else feeds either, so a classification reading module nesting instead of the file would make a label change whenever somebody reorganised a source. Attestation is the sharper edge: the label at the standard place attests the derivation rather than naming the test, so a renamed function whose label was not updated must fail — otherwise a citation reaches a label that describes nothing any more, and the prose that cited it goes on reading as though it did.
-
-**Section (projection)** · `sec:indexlinter:area-projection`
-
-If this fails: the generated tables stop being owned by the labels and start being owned by whoever last typed in them. Both projections are compared byte for byte, so a hand-edit is indistinguishable from staleness and is treated as staleness: reported by the check, overwritten by the sweep. Recognition is by exact header row or by label rather than by position, which is what lets an author add a paragraph above a table without the generator losing track of its own region, and what leaves the corpus's many hand-written test tables as a migration backlog rather than as failures on the day the machinery lands.
-
-**Section (prose)** · `sec:indexlinter:area-prose`
-
-If this fails: the checker reads documentation as bytes rather than as prose, and the participation rule collapses with it. Delimiter pairing and block structure must be settled before any span's interior is read, or an occurrence inside a quotation or split across a wrapped list item reads differently from the same occurrence in a plain paragraph. The display boundary is what makes the calculus writable at all: a fenced block or a doubled-delimiter span exhibits a token without meaning it, so a document may show mints and citations while making neither, and an unpaired delimiter costs its own block rather than the whole file.
-
-**Section (registry)** · `sec:indexlinter:area-registry`
-
-If this fails: the vocabulary of environments stops being the recorded one. The classification relation is read from the decision record's own tables rather than transcribed, and the embedded edition is held against the committed document, so the two cannot drift apart unnoticed — a transcription would go stale in silence, and head validation would then reject names the record plainly catalogues. Presentation reduction is where the subtlety sits: prose must be free to qualify, number and nest a name without stepping outside the vocabulary, while a name catalogued in its own right has to beat the reduction that would strip it back to something it is not.
-
-``superloop-lint export --root . --owner EXAMPLE --out labels.toml`` writes one local owner's labels in label order as deterministic TOML. Its ``namespace`` is ``class.linter.labels`` and its version identifies the format edition; an import under another namespace is refused with both the offending and expected namespaces. The ``source`` carries the owner and the exporting tree's full Git commit or ``unknown`` outside a checkout, ``kinds`` carries the declared environment, extension and reserved-kind relations, and each inline ``labels`` row names the label, its head, kind and repository-relative file. Unused kinds and reservation differences do not prevent an import.
-
-Export refuses before writing if any selected label row would be malformed for the registry reader; the refusal names each invalid label, its file and the row's problem.
-
-The generic repository's bare checkout requires the public-pack snapshot configuration for export: run `superloop-lint --public-pack --burn-input "$BURN" export --root . --owner ORCHESTRATION --out "$LABELS"` from that checkout. `$BURN` is a nonempty burn-values file outside the exporting tree, prepared from the generic repository's `docs/examples/linter/public-pack-burn.toml`; the public-pack burn contract governs its validation (`sec:indexlinter:public-pack-burn-contract`). Export without the snapshot configuration can refuse before writing labels, and a consumer's previously committed import does not establish that it matches the current generic label set.
-
-**Section (report)** · `sec:indexlinter:area-report`
-
-`check` joins findings from several checks. A finding on line 7 can precede one on line 1.
-
-If this fails: a reader cannot act on what the run found. Locations count lines and columns from one and count columns in characters, so a reported position can be typed straight into an editor rather than landing past the text an accented letter displaced, and an offset beyond the end clamps rather than costing the whole run. The finding variants are kept apart on purpose because the repairs differ — one the sweep writes, one it rewrites, one only renaming fixes, one nothing may paper over — and the stable codes beside them are what let a consumer select the findings it cares about without parsing sentences. The configuration object's `activations` list carries one entry per activated pair — its owner, its policy, the `paths` the declared partition attributes to that owner, the `surface_paths` the policy's own declared surface reaches over the participating corpus where its census domain declares one, the `findings` this binary ties back to the pair, and `tolerated`, the findings among them a typed subject allowance admits — beside `unattributed_findings`, the findings no pair produced, so that an activation governing nothing reads differently from one that measured a share and found nothing in it. The report's top-level `tolerated` totals admitted findings; an admitted finding keeps its `severity` and carries `tolerated: true`.
-
-A finding's class is its `code` member.
-
-|Code|Meaning|
-|----|-------|
-|``omitted_label_checks``|Failure for an owner whose declared omissions differ from its inactive label checks. The first message gives the shared edit.|
-|``incomplete_allowance_comparison``|An open comment fence prevents the linter from comparing unused allowances.|
-|``inactive_prose_owner``|Failure naming an owner, its Markdown source count, and the missing ``labels.mints-well-formed`` activation.|
-
-The ``unresolved_citation`` finding names the searched owner and registered prefix for an imported label missing from that owner's registry; an unknown prefix remains ``unregistered_prefix``.
-
-The report's `burn.declared` counts the burn lists declared by activated migration policies, not the policies themselves, with one list per family and every family named in `burn.families`.
-
-Every catalogued burn family accepts an optional ``exclude`` ABNF pattern beside ``prose`` and ``code`` on its owner table, including the root owner's table for a corpus-spanning census. The census subtracts exactly the matching paths before reading either surface, retains its derived owner-share exclusions, and reports both in ``burn.families[].excluded``. An exclusion belongs only to that policy; omitting it preserves the existing census, and a malformed pattern refuses the declaration.
-
-A policy document copied from another corpus keeps that corpus's `prose`, `code`, and `exclude` surface paths until they are rewritten; when a burn policy censuses those paths, the report exposes them as `burn.families[].prose`, `burn.families[].code`, and `burn.families[].excluded`.
-
-**Section (retired)** · `sec:indexlinter:area-retired`
-
-If this fails: hundreds of references outlive the document that gave them meaning. Nothing outside the retired matrix defines what its ninetieth scenario is, or which promises one of its named divisions covers, so once that document goes a reference to either names nothing at all — and these references sit in test comments and planning prose where they read perfectly naturally. The bounds are what make the family countable: an unbounded rule would sweep up every mark and number in the corpus, giving the register a floor it could never reach, because reaching zero would mean rewriting prose that was never about the matrix.
-
-**Section (shape)** · `sec:indexlinter:area-shape`
-
-If this fails: the standard for a well-shaped record goes back to having no numbers attached to it. Nothing here is a rule and nothing may become one — a long environment may be exactly right, and a short one may be the sharpest paragraph in the corpus — so the report raises no finding and the reader decides. What gives the numbers their meaning is that the band comes from the documents the corpus already considers well shaped rather than from a constant somebody typed, and that divisions are measured apart, since a section heading whose next block is a subsection heads little but its own line.
-
-**Section (snapshot)** · `sec:indexlinter:area-snapshot`
-
-If this fails: a command stops having one coherent declaration snapshot to judge. The loader must distinguish absence from unreadability, keep the required surface closed, bind policy instance documents to their declared schemas, and join every owner-indexed list to a live activation; otherwise a command can silently run a partial policy or apply one corpus's declarations as another's.
-
-The five required declaration documents — `owners.toml`, `environments.toml`, `policies.toml`, `lists.toml` and `shape.toml` — are found by filename. The namespaces of owners, environments, policies and shape are parsed and discarded, so these four kinds may keep corpus-owned identities such as ``org.example.linter.owners``. The lists envelope must be ``class.linter.lists``. Every ``policy-*.toml`` instance must carry a namespace beginning with ``class.linter.policy.`` followed by its declared domain; a catalogued policy's compiled identity fixes that domain unchanged across corpora. The loader refuses foreign lists and policy-instance namespaces before checking, naming the offending namespace and the expected identity or prefix. Renaming a document's file does not change its namespace identity.
-
-Deployment keys shorten an instance namespace by removing the validated lists namespace's ``class.linter`` prefix; the remaining ``policy.<domain>`` component and the set entry identify the deployment. Policy activation is declared separately in ``policies.toml``. An instance under a corpus-owned prefix does not supply the catalogued policy's parameters or census surface and is refused rather than skipped; a genuinely absent census surface still receives the missing-surface finding. Corpora adopting this format rename lists, policy-instance and import-registry envelopes to the format namespaces while retaining their four corpus-owned core envelopes.
-
-For an uncatalogued policy, an activation row may add ``programme = { package = "packages/NAME", binary = "NAME" }`` with a tracked repository directory and a nonempty binary name to defer checking and interpretation of its ``path_counts`` or ``allowances`` rows to that repository's own programme, explicitly reported in ``deferred`` and ``deferred_policies`` beside ``clean``, which judges only the catalogued policies.
-
-Deferral covers the activation row and its list only: the published linter still decodes every ``policy-*.toml`` document under ``.linter/`` and refuses a namespace outside ``class.linter.policy.``, so a repository programme keeps its own parameter documents in its package rather than in ``.linter/``.
-
-The `lists.toml` document is indexed by owner and every list pairs with a live activation, so it must be rewritten when the owner set changes. The writer preserves the contents and position of deferred rows, retains active family containers, and removes stale catalogued entries. In either mode the retained envelope ends before an inline owner, so a canonical rewrite does not duplicate that owner key. Malformed source refuses without a write; strict command preflight still refuses stale pairs, which `rewrite_lists` can prune in the text it returns from an already compiled plan.
-
-Activations are per owner, with one pair for each owner and policy.
-
-**Section (todo)** · `sec:indexlinter:area-todo`
-
-If this fails: the deficiency backlog stops being measurable. A notice has no identifier the language gives it, so its author's own opening words are the identifier — the alternative, a slug written beside the label, is authorship wearing a derivation's clothes and lets the two disagree. Only the marker's own line feeds the name, which is what lets a reader confirm a label against the line it stands on and what stops re-wrapping a long notice re-deriving its label. The check and the register read through one recogniser for the reason the ratchet needs: two counters would eventually disagree about what a notice is.
+Look up commands, owners, outlines and reports in [the reference](docs/reference.md). Read [what the tests protect](docs/areas.md) to see why each check matters.
 
 ## License · `sec:indexlinter:readme-license`
 
 Copyright (c) 2024 The Torrust Developers.
 
+Copyright (c) 2026 Torrust project contributors. Licensed under GPL-3.0-or-later; see [LICENSE-CODE](../../LICENSE-CODE).
+
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3 or any later version.
 
 See [LICENSE-CODE](../../LICENSE-CODE) for details.
-
-The binary dispatcher exposes `export`, `citation-sites`, `check`, `census`, `report`, `coverage`, `shape`, `assemble`, `burn`, `project`, `fix` and `fmt`. `check`, `census`, `report`, `coverage` and `shape` inspect their subjects. `export` publishes the selected labels; `citation-sites` emits the check recognizer's resolved citation sites as versioned JSON (`class.linter.citation-sites` 1.0.0) for the public cut, carrying addresses and paths but no document text; `assemble --write` and `project --write` regenerate their declared outputs; `burn --audit` and `burn --append` publish burn evidence; `fix --write` and ordinary `fmt` change their named subjects, while `fmt --check` inspects them. Build report and stamp publication requires the explicit pair `--write-report FILE --write-stamp FILE`; direct checking creates neither output. No old report or stamp option is accepted.
-
-A notice header may carry one well-formed parenthesized ownership citation before or after its derived label, ahead of the summary colon. The citation stays out of the summary and derived name, remains visible to citation resolution, and survives the notice sweep. The sweep places the derived label before the ownership citation, including when the label was absent. Ordinary qualifiers retain their existing position after the marker; a citation inside the summary remains summary text.
-
-The list writer removes the full assignment for stale dotted family and singleton keys. Before replacing a list file it parses the rendered TOML; an active dotted singleton that would duplicate a table refuses and leaves the source unchanged. A missing or unreadable source also refuses.

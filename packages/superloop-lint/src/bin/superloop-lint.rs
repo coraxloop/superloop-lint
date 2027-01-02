@@ -603,8 +603,8 @@ fn finish_observation(
     let status = selected_exit_code(code);
     let result = match status {
         0 => "completed",
-        3 => "completed with failures",
-        1 => "did not finish",
+        3 => "completed with failures, listed in the report",
+        1 => "did not finish; see any earlier error messages",
         _ => "refused",
     };
     record.message = format!("{command} {result}. Exit {status}.");

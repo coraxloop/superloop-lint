@@ -6,7 +6,7 @@ An author partitions prose among short local owners such as CONCEPT, DESIGN and 
 
 Declare an optional repository export prefix in the owners declaration. Once adopted, every exported local owner, including the root, is named by joining that prefix and its local name with a hyphen. Local citations and partitions retain their names. Prefixes reduce accidental collisions; they are not globally registered identities and cannot guarantee uniqueness between repositories. Admission checks the resulting names in each importer.
 
-This feature serves (`[rule:lintcontracts:ownership]`) and (`[rule:lintcontracts:references]`): ownership and reach remain declared, and encountering a label creates neither an owner nor a permission. These rules do not prescribe the proposed wire format. Snapshot validation and versioned declarations rest on (`[rule:lintcontracts:snapshot]`) and (`[rule:lintcontracts:declarations]`); deterministic export serves (`[rule:lintcontracts:projections]`). No new invariant is proposed.
+This feature serves (`rule:lintcontracts:ownership`) and (`rule:lintcontracts:references`): ownership and reach remain declared, and encountering a label creates neither an owner nor a permission. These rules do not prescribe the proposed wire format. Snapshot validation and versioned declarations rest on (`rule:lintcontracts:snapshot`) and (`rule:lintcontracts:declarations`); deterministic export serves (`rule:lintcontracts:projections`). No new invariant is proposed.
 
 ## Publication and naming
 
